@@ -43,7 +43,7 @@ def test_dispatch_translates_input_and_output(monkeypatch):
 
     async def fake_call(server_url, tool_name, arguments, headers=None):
         captured.update(server_url=server_url, tool_name=tool_name, arguments=arguments, headers=headers)
-        return {"status_code": 200, "data": {"rawMaterialId": "RM-001", "unit": "吨", "extra": "丢"}}
+        return {"rawMaterialId": "RM-001", "unit": "吨", "extra": "丢"}
 
     monkeypatch.setattr(executor, "_mcp_call_tool", fake_call)
     result = asyncio.run(executor._call_engine_mcp(
@@ -53,9 +53,8 @@ def test_dispatch_translates_input_and_output(monkeypatch):
     assert captured["tool_name"] == "query_raw_materials"
     # 输入映射：换名，未映射字段原样透传（与 HTTP 型同口径——_translate_input 非白名单）
     assert captured["arguments"] == {"rawMaterialName": "高强度钢板", "未映射字段": "不进下游"}
-    # 输出映射：换名 + 白名单（extra 未映射被丢弃）
-    assert result["status_code"] == 200
-    assert result["data"] == {"材料编号": "RM-001", "单位": "吨"}
+    # 输出映射：换名 + 白名单（extra 未映射被丢弃）；出口包统一信封
+    assert result == {"success": True, "data": {"材料编号": "RM-001", "单位": "吨"}, "error": None}
 
 
 def test_downstream_error_passthrough(monkeypatch):
@@ -77,11 +76,11 @@ def test_execute_behavior_routes_mcp_engine(monkeypatch):
                         lambda oid: (data, "生产调度", "原材料采购和库存"))
 
     async def fake_call(server_url, tool_name, arguments, headers=None):
-        return {"status_code": 200, "data": {}}
+        return {}
 
     monkeypatch.setattr(executor, "_mcp_call_tool", fake_call)
     result = asyncio.run(executor.execute_behavior(1, "queryRawMaterial", {}))
-    assert result["status_code"] == 200
+    assert result["success"] is True
 
 
 def test_target_headers_forwarded(monkeypatch):
@@ -90,7 +89,7 @@ def test_target_headers_forwarded(monkeypatch):
 
     async def fake_call(server_url, tool_name, arguments, headers=None):
         captured["headers"] = headers
-        return {"status_code": 200, "data": {}}
+        return {}
 
     monkeypatch.setattr(executor, "_mcp_call_tool", fake_call)
     de = _de(target={"server_url": "http://x/mcp", "tool_name": "t",
@@ -105,7 +104,7 @@ def test_target_headers_forwarded(monkeypatch):
 def test_映射值重复时告警(monkeypatch, caplog):
     """同一映射值被两个源字段指向 → 翻译时后者覆盖前者，warn-only 留痕（设计期难自查）。"""
     async def fake_call(server_url, tool_name, arguments, headers=None):
-        return {"status_code": 200, "data": {}}
+        return {}
 
     monkeypatch.setattr(executor, "_mcp_call_tool", fake_call)
     with caplog.at_level(logging.WARNING):
@@ -114,9 +113,9 @@ def test_映射值重复时告警(monkeypatch, caplog):
 
 
 def test_输出映射全未命中时告警(monkeypatch, caplog):
-    """响应根结构与 target.response 声明不一致（裸数组 vs result[*].x）→ 白名单滤空并告警。"""
+    """映射目标路径与真实响应根结构不一致（裸数组 vs result[*].x）→ 白名单滤空并告警。"""
     async def fake_call(server_url, tool_name, arguments, headers=None):
-        return {"status_code": 200, "data": [{"rawMaterialId": "RM-1"}]}
+        return [{"rawMaterialId": "RM-1"}]
 
     monkeypatch.setattr(executor, "_mcp_call_tool", fake_call)
     de = _de(output_mapping={"data": "result", "data[*].rawMaterialId": "result[*].rawMaterialId"})
@@ -129,7 +128,7 @@ def test_输出映射全未命中时告警(monkeypatch, caplog):
 def test_正常白名单过滤不误报零命中(monkeypatch, caplog):
     """有字段被丢弃但仍有映射命中（或未配映射）时，不得触发零命中告警。"""
     async def fake_call(server_url, tool_name, arguments, headers=None):
-        return {"status_code": 200, "data": {"rawMaterialId": "RM-1", "extra": "丢"}}
+        return {"rawMaterialId": "RM-1", "extra": "丢"}
 
     monkeypatch.setattr(executor, "_mcp_call_tool", fake_call)
     with caplog.at_level(logging.WARNING):
@@ -148,3 +147,49 @@ def test_deleted_engine_type_raises(monkeypatch):
                         lambda oid: (data, "生产调度", "原材料采购和库存"))
     with pytest.raises(ValueError, match="已删除的 SQL 型"):
         asyncio.run(executor.execute_behavior(1, "queryRawMaterial", {}))
+
+
+# ─── 统一信封（2026-12-04，见 specs/2026-12-04-unified-envelope.md）──────────────
+
+def test_目标信封解包后只映射data(monkeypatch):
+    """目标是统一信封时，映射只看 data 内部，信封字段不进结果。"""
+    async def fake_call(server_url, tool_name, arguments, headers=None):
+        return {"success": True, "data": {"rawMaterialId": "RM-001", "unit": "吨"}, "error": None}
+
+    monkeypatch.setattr(executor, "_mcp_call_tool", fake_call)
+    result = asyncio.run(executor._call_engine_mcp(_de(), {}))
+    assert result == {"success": True, "data": {"材料编号": "RM-001", "单位": "吨"}, "error": None}
+
+
+def test_目标业务失败原样透传不映射(monkeypatch):
+    """业务拒绝走成功通道回 success=False：不重试、不映射、不补壳。"""
+    failure = {"success": False, "data": None, "error": {"code": "1001", "message": "库存不足"}}
+
+    async def fake_call(server_url, tool_name, arguments, headers=None):
+        return dict(failure)
+
+    monkeypatch.setattr(executor, "_mcp_call_tool", fake_call)
+    assert asyncio.run(executor._call_engine_mcp(_de(), {})) == failure
+
+
+def test_envelope为none时整包当data(monkeypatch):
+    """第三方负载自带 success 字段：显式 none 后整包当 data，不被误剥成信封。"""
+    async def fake_call(server_url, tool_name, arguments, headers=None):
+        return {"success": False, "msg": "任务完成", "rawMaterialId": "RM-1"}
+
+    monkeypatch.setattr(executor, "_mcp_call_tool", fake_call)
+    de = _de(target={"server_url": "http://x/mcp", "tool_name": "t", "envelope": "none"},
+             output_mapping={"状态": "success", "编号": "rawMaterialId"})
+    result = asyncio.run(executor._call_engine_mcp(de, {}))
+    assert result["data"] == {"状态": False, "编号": "RM-1"}
+
+
+def test_envelope为success_data_error但形状不符报错(monkeypatch):
+    """配置声称对方包信封、实际没包 → 报配置错，不静默降级成空结果。"""
+    async def fake_call(server_url, tool_name, arguments, headers=None):
+        return {"rawMaterialId": "RM-1"}
+
+    monkeypatch.setattr(executor, "_mcp_call_tool", fake_call)
+    de = _de(target={"server_url": "http://x/mcp", "tool_name": "t", "envelope": "success_data_error"})
+    with pytest.raises(ValueError, match="target.envelope"):
+        asyncio.run(executor._call_engine_mcp(de, {}))

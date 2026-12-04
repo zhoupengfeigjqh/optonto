@@ -10,22 +10,23 @@
  * - `data-engine/MappingModal.tsx`：输入/输出映射（同构弹窗，两处复用）
  * - `data-engine/ConnectTestModal.tsx`：连接测试
  * - `data-engine/BehaviorEditModal.tsx`：行为参数/返回结构编辑
- * - `data-engine/SmartActionModals.tsx`：智能对齐/智能映射的确认与结论
+ * - `data-engine/SmartActionModals.tsx`：智能映射的确认与结论
  */
 import { useEffect, useState } from 'react';
 import { Button, message } from 'antd';
 import { EditOutlined, PlayCircleOutlined } from '@ant-design/icons';
 import {
-  getDataEngines, createDataEngine, updateDataEngine, analyzeMapping, callBehavior, smartAlign,
+  getDataEngines, createDataEngine, updateDataEngine, analyzeMapping, callBehavior,
   getBehaviors, updateBehavior, DataEngine, TargetApiConfig, Behavior,
 } from '@/api/client';
 import ResizableTable from '@/components/ResizableTable';
 import { clickableProps } from '@/utils/a11y';
 import {
   flattenFields, flattenFieldTypes, emptyEngine, emptyTarget,
-  hasTargetEndpoint, hasTargetSchema, countMappedFields,
+  hasTargetEndpoint, hasTargetTool, countMappedFields,
   buildConnectFormValues, coerceConnectParams,
 } from './data-engine/data-engine-helpers';
+import { fetchTargetSchema, type TargetSchema } from './data-engine/target-schema';
 import TargetConfigModal from './data-engine/TargetConfigModal';
 import MappingModal from './data-engine/MappingModal';
 import ConnectTestModal from './data-engine/ConnectTestModal';
@@ -66,11 +67,6 @@ export default function DataEngineTable({ ontologyId, activeTab }: Props) {
   const [connectRequired, setConnectRequired] = useState<Record<string, boolean>>({});
   const [connectResult, setConnectResult] = useState<any>(null);
   const [connectLoading, setConnectLoading] = useState(false);
-
-  // smart align modal
-  const [smartAlignOpen, setSmartAlignOpen] = useState(false);
-  const [smartAlignBehaviorName, setSmartAlignBehaviorName] = useState('');
-  const [smartAlignLoading, setSmartAlignLoading] = useState(false);
 
   // smart mapping confirm modal
   const [smartMappingOpen, setSmartMappingOpen] = useState(false);
@@ -119,6 +115,19 @@ export default function DataEngineTable({ ontologyId, activeTab }: Props) {
     setTargetOpen(true);
   };
 
+  /**
+   * 实时读取目标工具结构（2026-12-04 方案 B：结构不落盘，唯一权威是工具 schema）。
+   * 失败降级为空结构并提示——映射/连接测试仍可打开，只是目标侧无可选字段。
+   */
+  const loadTargetSchema = async (target: TargetApiConfig, action: string): Promise<TargetSchema> => {
+    try {
+      return await fetchTargetSchema(target);
+    } catch (e: any) {
+      message.warning(`无法读取目标工具结构（${action}）：${e.message}`);
+      return { params: {}, response: {} };
+    }
+  };
+
   const saveTargetConfig = async (target: TargetApiConfig) => {
     try {
       const de = await ensureEngine(currentBehavior);
@@ -136,11 +145,13 @@ export default function DataEngineTable({ ontologyId, activeTab }: Props) {
     try {
       const de = await ensureEngine(behaviorName);
       const beh = behaviors.find(b => b.name === behaviorName);
+      // 目标字段实时取自工具 schema（读不到则抛错 → 下方 catch 把原因作为结论展示）
+      const targetSchema = await fetchTargetSchema(de.target);
       const body = {
         onto_input_fields: flattenFields((beh?.params as Record<string, unknown>) || {}),
-        target_input_fields: flattenFields(de.target?.params || {}),
+        target_input_fields: flattenFields(targetSchema.params),
         onto_output_fields: flattenFields((beh?.response as Record<string, unknown>) || {}),
-        target_output_fields: flattenFields(de.target?.response || {}),
+        target_output_fields: flattenFields(targetSchema.response),
       };
       const result = await analyzeMapping(ontologyId, de.name, body);
       setAnalyzeResult(result);
@@ -154,18 +165,6 @@ export default function DataEngineTable({ ontologyId, activeTab }: Props) {
     } finally {
       setSmartMappingLoading(false);
     }
-  };
-
-  const handleSmartAlign = async () => {
-    setSmartAlignLoading(true);
-    try {
-      const de = await ensureEngine(smartAlignBehaviorName);
-      await smartAlign(ontologyId, de.name);
-      message.success('智能对齐完成，请检查结果');
-      setSmartAlignOpen(false);
-      await load();
-    } catch (e: any) { message.error('智能对齐失败: ' + e.message); }
-    finally { setSmartAlignLoading(false); }
   };
 
   // ─── behavior edit ──────────────────────────────────────────────────────
@@ -202,12 +201,12 @@ export default function DataEngineTable({ ontologyId, activeTab }: Props) {
     setCurrentBehavior(behaviorName);
     const beh = behaviors.find(b => b.name === behaviorName);
     const de = await ensureEngine(behaviorName);
+    const targetSchema = await loadTargetSchema(de.target, '输入映射');
     const ontoParams = (beh?.params as Record<string, unknown>) || {};
-    const tgtParams = de.target?.params || {};
     setMappingOntoFields(flattenFields(ontoParams));
-    setMappingTargetFields(flattenFields(tgtParams));
+    setMappingTargetFields(flattenFields(targetSchema.params));
     setOntoFieldTypes(flattenFieldTypes(ontoParams));
-    setTargetFieldTypes(flattenFieldTypes(tgtParams));
+    setTargetFieldTypes(flattenFieldTypes(targetSchema.params));
     setInputMapping(de.input_mapping || {});
     setInputMappingOpen(true);
   };
@@ -216,12 +215,12 @@ export default function DataEngineTable({ ontologyId, activeTab }: Props) {
     setCurrentBehavior(behaviorName);
     const beh = behaviors.find(b => b.name === behaviorName);
     const de = await ensureEngine(behaviorName);
+    const targetSchema = await loadTargetSchema(de.target, '输出映射');
     const ontoResp = (beh?.response as Record<string, unknown>) || {};
-    const tgtResp = de.target?.response || {};
     setMappingOntoFields(flattenFields(ontoResp));
-    setMappingTargetFields(flattenFields(tgtResp));
+    setMappingTargetFields(flattenFields(targetSchema.response));
     setOntoFieldTypes(flattenFieldTypes(ontoResp));
-    setTargetFieldTypes(flattenFieldTypes(tgtResp));
+    setTargetFieldTypes(flattenFieldTypes(targetSchema.response));
     setOutputMapping(de.output_mapping || {});
     setOutputMappingOpen(true);
   };
@@ -268,10 +267,11 @@ export default function DataEngineTable({ ontologyId, activeTab }: Props) {
     setConnectEngine(de);
     setConnectResult(null);
     const beh = behaviors.find(b => b.name === behaviorName);
-    // 必填判据取自目标参数结构（经输入映射换名后查找），初值按类型给占位
+    // 必填判据实时取自目标工具 schema（经输入映射换名后查找）；读不到时仅丢必填标记，仍可测试
+    const targetSchema = await loadTargetSchema(de.target, '连接测试');
     const { params, required } = buildConnectFormValues(
       (beh?.params as Record<string, unknown>) || {},
-      de.target?.params || {},
+      targetSchema.params,
       de.input_mapping || {},
     );
     setConnectParams(params);
@@ -321,10 +321,9 @@ export default function DataEngineTable({ ontologyId, activeTab }: Props) {
       title: '操作', key: 'actions', width: 220,
       render: (_: any, r: any) => {
         const de = getEngine(r._behavior.name);
-        const hasTarget = hasTargetSchema(de.target);
+        const hasTarget = hasTargetTool(de.target);
         return (
         <div className="flex gap-1 items-center">
-          <Button type="link" size="small" disabled={!hasTarget} style={{ color: hasTarget ? undefined : '#64748b' }} onClick={() => { setSmartAlignBehaviorName(r._behavior.name); setSmartAlignOpen(true); }}>智能对齐</Button>
           <Button type="link" size="small" disabled={!hasTarget} style={{ color: hasTarget ? undefined : '#64748b' }} onClick={() => { setSmartMappingBehaviorName(r._behavior.name); setSmartMappingOpen(true); }}>智能映射</Button>
           <Button type="link" size="small" icon={<PlayCircleOutlined />} onClick={() => openConnect(r._behavior.name)}>连接测试</Button>
         </div>
@@ -338,7 +337,7 @@ export default function DataEngineTable({ ontologyId, activeTab }: Props) {
       <div className="flex items-center justify-between mb-4">
         <div>
           <h3 className="text-base font-semibold text-text-primary">API映射</h3>
-          <p className="text-text-muted text-xs mt-0.5">管理本体行为和业务系统接口的数据字段映射。注意：请先在MCP配置这里，连接业务系统提供的MCP服务！！！</p>
+          <p className="text-text-muted text-xs mt-0.5">管理本体行为和业务系统接口的数据字段映射。目标接口固定为平台业务系统 MCP，无需在「MCP配置」页登记。</p>
         </div>
         <div className="flex items-center gap-2">
         </div>
@@ -436,18 +435,6 @@ export default function DataEngineTable({ ontologyId, activeTab }: Props) {
         <p className="text-text-muted text-xs mt-2">匹配仅建立字段对应关系，不会修改任何字段的名称、类型、描述以及是否必要等。匹配完成后可在输入/输出映射弹窗中手动调整。</p>
       </SmartActionConfirmModal>
 
-      {/* ─── Smart Align Modal ──────────────────────────────────────────── */}
-      <SmartActionConfirmModal
-        open={smartAlignOpen}
-        title={`智能对齐 - ${getBehaviorDisplay(smartAlignBehaviorName)}`}
-        okText="确认对齐"
-        loading={smartAlignLoading}
-        onConfirm={handleSmartAlign}
-        onCancel={() => setSmartAlignOpen(false)}
-      >
-        <p className="text-text-primary text-sm">将本体行为输入和输出，与目标API接口对齐。</p>
-        <p className="text-text-muted text-xs mt-2">对齐操作修改修本体行为的数据结构，不会修改结构以外的任何内容。</p>
-      </SmartActionConfirmModal>
     </div>
   );
 }

@@ -80,17 +80,11 @@ export function ConfigModalView({ data, onClose }: ConfigModalProps) {
     <Modal title={data?.title || 'MCP 发布配置'} open={!!data} onCancel={onClose} footer={null} width={600}>
       {data?.note && <p className="text-text-muted text-xs mb-3 whitespace-pre-line">{data.note}</p>}
       <JsonBlock json={data?.json} />
-      {data?.extra?.map(sec => (
-        <div key={sec.label} className="mt-4">
-          <div className="text-text-primary text-xs font-semibold mb-1">{sec.label}</div>
-          <JsonBlock json={sec.json} />
-        </div>
-      ))}
     </Modal>
   );
 }
 
-/** 可复制 JSON 块（配置片段一律可整段复制后粘进「MCP 配置」） */
+/** 可复制 JSON 块（配置片段一律可整段复制后粘进外部 MCP 客户端） */
 function JsonBlock({ json }: { json?: string }) {
   return (
     <div className="relative">

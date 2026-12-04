@@ -1,11 +1,11 @@
-/** 固定 MCP 服务管控 + 自建发布 接口（MCP发布页用）。
- * 
+/** 固定 MCP 服务管控 + 自建发布 + 设计期探针 接口（MCP发布 / 接口映射页用）。
+ *
  * 固定服务键即角色（2026-10-04 语义统一）：
  * - ontology-query   本体查询 MCP 服务（内置对外工具面，只读 list* 查询）
  * - common-function  公共函数 MCP 服务（平台通用算力：发布 + 执行一体，无令牌只读计算）
  * - function-executor 本体函数执行服务（零工具、仅内网）
  * - data-engine      数据引擎执行服务（行为/引擎执行唯一实现，工具面仅内网）
- * 
+ *
  * 自建发布（用户创建的动态容器）走 /api/mcp/published 独立端点，不进固定服务白名单。
  */
 import { request } from './http';
@@ -13,6 +13,20 @@ import { request } from './http';
 /** 平台可管控的 MCP 服务键（core mcp_ctl 白名单）；business 只读 */
 /** 固定服务键即角色：本体查询（对外工具面）/ 函数执行（零工具）/ 数据引擎执行（内网）/ 业务系统 */
 export type McpServiceKey = 'ontology-query' | 'common-function' | 'function-executor' | 'data-engine' | 'business';
+
+/**
+ * 业务系统 MCP（平台固定服务，8004）的容器内地址——**接口映射「目标接口」的唯一来源**。
+ *
+ * 2026-12-04 用户决策（方案 A）：目标接口下拉固定来自这个固定服务，不再要求用户先到
+ * 「MCP 配置」页登记一条业务数据服务。映射保存的是自包含快照（server_url + headers），
+ * 运行期 data-engine-executor 只读快照，本就不依赖配置表。
+ *
+ * 单一来源：`mcp-publish/catalog.ts` 的 business 卡片与 `TargetConfigModal` 均引用此处，
+ * 不在组件里另写字面量。改端口/地址只改这里 + docker-compose 的服务端口。
+ */
+export const BUSINESS_MCP_URL = 'http://optonto-business-mcp:8004/mcp';
+/** 业务系统 MCP 的展示名（目标接口下拉固定项） */
+export const BUSINESS_MCP_NAME = '业务系统 MCP';
 
 export interface McpStatus {
   status: string;
@@ -53,6 +67,43 @@ export const getBusinessMcpTools = async () => {
 
 export const stopMcp = (service: McpServiceKey = 'ontology-query') =>
   request<McpActionResult>(`/api/mcp/${service}/stop`, { method: 'POST' });
+
+// ─── 设计期探针（接口映射「目标接口设置」用；2026-12-04 自 agent-backend 迁入 core）─────
+
+/** MCP 工具元信息（`/api/mcp-probe/tools` 返回，与发布快照同构） */
+export interface MCPToolInfo {
+  name: string;
+  /** 协议 Tool.title（中文名）；老服务缺省，前端从 description 去括号兜底 */
+  title?: string | null;
+  description: string;
+  inputSchema: Record<string, any>;
+  /** 输出 schema（可空；业务系统强制声明，第三方远程通常没有 → 走试调/手工降级链） */
+  outputSchema?: Record<string, any> | null;
+  /** 剥掉 {success,data,error} 后的 data 结构（映射与展示只认这一层；无信封时等于 outputSchema） */
+  dataSchema?: Record<string, any> | null;
+}
+
+export interface MCPTestResult {
+  success: boolean;
+  tools: MCPToolInfo[];
+  error?: string;
+}
+
+/** 只读列出某服务下的工具（临时连接一次，不读平台配置、不写状态） */
+export const listMCPTools = (url: string, headers?: Record<string, string>): Promise<MCPTestResult> =>
+  request<MCPTestResult>(
+    `/api/mcp-probe/tools`,
+    { method: 'POST', body: JSON.stringify({ url, headers }) },
+  );
+
+/** 试调 MCP 工具（无 outputSchema 时真实调一次，从响应反推字段结构） */
+export const callMCPTool = (
+  url: string, toolName: string, args: Record<string, unknown>, headers?: Record<string, string>
+): Promise<{ success: boolean; data?: unknown; error?: string }> =>
+  request(
+    `/api/mcp-probe/call-tool`,
+    { method: 'POST', body: JSON.stringify({ url, tool_name: toolName, arguments: args, headers }) },
+  );
 
 // ─── 自建发布（动态 MCP 容器；core 侧唯一创建路径，镜像白名单收口）─────────────
 
@@ -155,13 +206,11 @@ export const deletePublished = (name: string) =>
  */
 export type McpClientSnippet = Record<string, { type: string; url: string; headers: Record<string, string> }>;
 
-/** 生成可直接粘进「MCP配置」的客户端配置片段（host 省略时用占位符） */
+/** 生成可直接粘进外部 MCP 客户端的配置片段（host 省略时用占位符） */
 export const getPublishedClientConfig = (name: string, host?: string) =>
   request<{
     /** 宿主地址：给平台外的 AI 客户端（Claude / Cursor 等） */
     mcpServers: McpClientSnippet;
-    /** 容器内地址（容器名 + 容器内端口）：给本平台 Agent——它在容器里，localhost 指向自己 */
-    internal_mcpServers?: McpClientSnippet;
   }>(
     `/api/mcp/published/${encodeURIComponent(name)}/client-config${host ? `?host=${encodeURIComponent(host)}` : ''}`,
   );

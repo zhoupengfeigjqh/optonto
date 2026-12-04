@@ -29,6 +29,7 @@ from routers import (
     data_engines_router,
     mcp_ctl_router,
     mcp_publish_router,
+    mcp_probe_router,
     common_functions_router,
     skills_router,
     deploy_router,
@@ -64,6 +65,8 @@ app.include_router(functions_router)
 app.include_router(mcp_ctl_router)
 # 自建发布（动态 MCP 容器）：前缀 /api/mcp/published，刻意与 mcp_ctl 的 /{service}/* 错开
 app.include_router(mcp_publish_router)
+# 设计期 MCP 探针（接口映射选工具/试调提取）：平台内智能体下线后自 agent-backend 迁入
+app.include_router(mcp_probe_router)
 app.include_router(files_router)
 app.include_router(threads_router)
 app.include_router(chat_router)

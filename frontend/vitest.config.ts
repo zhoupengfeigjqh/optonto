@@ -38,50 +38,27 @@ export default defineConfig({
         'src/utils/yaml-segments.ts',
         'src/api/http-error.ts',
         'src/components/ResizableTable.tsx',
-        'src/components/Design/agent/security-confirm-content.ts',
         'src/components/Design/rule/rule-logic.ts',
         'src/components/Design/rule/function-label.ts',
         'src/components/View/instance-graph-model.ts',
         'src/components/Design/data-engine/data-engine-helpers.ts',
-        'src/components/Design/agent/plan-editing.ts',
-        'src/components/Design/agent/execution-log.ts',
         // 本轮拆分产出的展示组件（均已补齐组件级测试）
         'src/components/Design/data-engine/MappingModal.tsx',
         'src/components/Design/data-engine/ConnectTestModal.tsx',
         'src/components/Design/data-engine/BehaviorEditModal.tsx',
         'src/components/Design/data-engine/SmartActionModals.tsx',
         'src/components/Design/data-engine/TargetConfigModal.tsx',
-        'src/components/Design/agent/MessageList.tsx',
-        'src/components/Design/agent/PlanConfirmModal.tsx',
-        'src/components/Design/agent/ExecutionLogDrawer.tsx',
-        'src/components/Design/agent/AgentConversation.tsx',
-        // 2026-10-05 会话层拆分产出。三者均已配齐单测后进门禁（宪法 1.2.0：
-        // 抽出的核心模块 MUST 同时补测并纳入 include，否则「拆出是为了可测、
-        // 却因漏配门禁而从未被测」的空转）。
-        'src/components/Design/agent/use-agent-stream.ts',
-        'src/components/Design/agent/use-confirm-replies.ts',
-        'src/components/Design/agent/sse-events.ts',
-        // 2026-10-06 补齐三个此前无测试、无门禁的模块：
-        //   chat-types是联合类型收窄的唯一依据（守卫失准 → 运行时走错分支且编译器不报错）
-        //   use-confirm-countdown 是 60s 超时边界（超时唯一权威在后端，此处是体验层）
-        //   markdown 的输出直接进 dangerouslySetInnerHTML，escapeHtml 是唯一注入防线
-        'src/components/Design/agent/chat-types.ts',
-        'src/components/Design/agent/use-confirm-countdown.ts',
+        // markdown 的输出直接进 dangerouslySetInnerHTML，escapeHtml 是唯一注入防线
         'src/lib/markdown.ts',
         'src/components/Design/DataEngineTable.tsx',
-        'src/components/Design/AgentApp.tsx',
         // 2026-10-05 收口：行为操作类型推导 / 发布就绪判据 / 固定服务配置片段（均配齐单测）
         'src/components/Design/behavior-op-type.ts',
         'src/components/Design/mcp-publish/readiness.ts',
         'src/components/Design/mcp-publish/config-snippets.ts',
         // 2026-10-05 MCP 发布分页栅格（固定发布 / 自建发布两块共用，一页最多 6 个）
         'src/components/Design/mcp-publish/ServiceGrid.tsx',
-        // 2026-10-05 MCP 配置页纯逻辑（请求头解析/掩码、自建发布配置片段导入）
-        'src/components/Design/mcp-config/server-config.ts',
         // 2026-10-05 固定服务传输模式与客户端 type 映射（卡片展示 + 配置片段的唯一来源）
         'src/components/Design/mcp-publish/catalog.ts',
-        // 2026-10-05 MCP 工具清单弹窗（自 MCPConfig.tsx 抽出以满足 500 行约束）
-        'src/components/Design/mcp-config/ToolsPickerModal.tsx',
         // 2026-11-20 需求汇总版本筛选纯逻辑：抽出即为可测，必须同时进门禁（章程 III）
         'src/components/Design/requirement-version-filter.ts',
         // 2026-11-20 引用存量本体：纯逻辑（缺失判定 / 快照时间 / 选项拼装）+ 从

@@ -11,7 +11,6 @@ import type { DataEngine, TargetApiConfig } from '@/api/client';
 
 export const emptyTarget: TargetApiConfig = {
   data_source_name: '', api_name: '',
-  params: {}, response: {},
 };
 
 /** 拍平为「路径 → 类型」，覆盖 object 嵌套与 array/array[object] 元素（路径带 [*]） */
@@ -143,13 +142,11 @@ export function hasTargetEndpoint(target?: TargetApiConfig | null): boolean {
 }
 
 /**
- * 目标接口是否已声明输入或输出结构。
- * 决定「智能对齐 / 智能映射」是否可用——无结构可对齐时按钮禁用。
+ * 是否已选定目标工具（智能对齐 / 智能映射的前提）。
+ * 结构不再落盘，判据只能是"能定位到工具"：工具名齐备（服务地址缺省时按平台固定服务）。
  */
-export function hasTargetSchema(target?: TargetApiConfig | null): boolean {
-  if (!target) return false;
-  return !!((target.params && Object.keys(target.params).length > 0)
-    || (target.response && Object.keys(target.response).length > 0));
+export function hasTargetTool(target?: TargetApiConfig | null): boolean {
+  return !!target?.tool_name;
 }
 
 /** 已填充的映射条数（按钮文案「已映射 N」）；空值不计。 */

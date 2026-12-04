@@ -7,8 +7,10 @@
 自描述 input/outputSchema（强制，缺一条即启动失败），不知本体/映射/Agent。
 工具字段名一律业务系统原始命名；换名是 data-engine-mcp 映射层的职责。
 
-信封语义：Java 侧 ApiResponse {code, message, data}——code != 0 或 HTTP >= 400
-一律抛错（MCP 层置 isError 穿透）；成功返回 envelope.data 的 JSON 文本。
+信封语义（2026-12-04 统一，见 specs/2026-12-04-unified-envelope.md）：
+出口一律包 {success, data, error}。config 里的 outputSchema 只描述 data（配置层），
+协议层声明由本服务包一层（data_schema_to_output_schema）。失败三分：不可达/超时/HTTP>=500
+抛错（MCP isError，可重试）；业务拒绝（REST 4xx 或 code != 0）回 success=false（不重试）。
 
 修改 tools.yaml 后重启容器生效（重启方式与平台其他固定服务一致：在「MCP发布」页停止/启动）。
 
@@ -31,7 +33,8 @@ for _p in (Path(__file__).resolve().parent.parent / "mcp-shared",):
 from mcp.server import Server
 from mcp.types import TextContent, Tool
 
-from mcp_app import build_mcp_app
+from envelope import data_schema_to_output_schema, fail, ok
+from mcp_app import build_mcp_app, tool_kwargs
 from decls import load_tool_decls
 from timeouts import MCP_CALL_TIMEOUT_S
 
@@ -51,7 +54,10 @@ _PATH_PARAM_RE = re.compile(r"\{([a-zA-Z_][a-zA-Z0-9_]*)\}")
 async def _list_tools() -> list[Tool]:
     return [
         Tool(name=t["name"], description=t["description"],
-             inputSchema=t["inputSchema"], outputSchema=t["outputSchema"])
+             # 配置层只写 data，协议层包一层信封（线上真实形状）
+             outputSchema=data_schema_to_output_schema(t["outputSchema"]),
+             # 中文名走协议标准 Tool.title（老 SDK 自动退化为只有 x-title 投影）
+             **tool_kwargs(t["inputSchema"], title=t.get("title")))
         for t in TOOL_DECLS.values()
     ]
 
@@ -90,32 +96,41 @@ async def handle_call_tool(name: str, arguments: dict) -> list[TextContent]:
         raise RuntimeError(f"业务系统不可达: {e}")
 
     if resp.status_code >= 400:
-        # 业务系统的统一错误体 ApiResponse{code,message}：优先取 message，取不到再退回原文
-        try:
-            err = resp.json()
-        except ValueError:
-            err = None
-        if isinstance(err, dict) and err.get("message"):
-            raise RuntimeError(f"业务系统拒绝: {err['message']}")
-        raise RuntimeError(f"业务系统返回 HTTP {resp.status_code}: {resp.text[:300]}")
+        message = _api_error_message(resp)
+        if resp.status_code >= 500:
+            raise RuntimeError(message)  # 系统故障：可重试
+        # 4xx = 业务系统明确拒绝（参数/状态不合法），重试无效 → 业务失败通道
+        return _respond(fail(resp.status_code, message))
     try:
-        envelope = resp.json()
+        body = resp.json()
     except ValueError:
         raise RuntimeError(f"业务系统返回非 JSON: {resp.text[:300]}")
-    if isinstance(envelope, dict) and "code" in envelope:
-        if envelope["code"] != 0:
-            raise RuntimeError(f"业务系统拒绝: {envelope.get('message') or envelope['code']}")
-        envelope = envelope.get("data")
-    # 协议约束：outputSchema 已声明 → 必须回 structuredContent 且通过 SDK 的 jsonschema 校验；
-    # structuredContent 只能是对象 → 非对象负载（查询类数组）统一包 {"result": [...]}，
-    # 文本通道与 structured 同负载（单一形状，消费方/映射路径都面向它，无双口径）。
-    # 递归剔除 null 字段：可选字段缺省=不存在（同 Jackson NON_NULL 语义），
-    # 避免声明 string 的字段带 null 触发校验失败，也省得 Agent/映射面对垃圾空值。
-    payload = _strip_nulls(envelope)
+    if isinstance(body, dict) and "code" in body:
+        if body["code"] != 0:
+            return _respond(fail(body["code"], body.get("message") or "业务系统拒绝"))
+        body = body.get("data")
+    # data 恒为对象：非对象负载（查询类数组）包进 {"result": [...]}。
+    # 递归剔除 null：可选字段缺省=不存在（同 Jackson NON_NULL 语义），Agent/映射不必面对垃圾空值。
+    payload = _strip_nulls(body)
     if not isinstance(payload, dict):
         payload = {"result": payload}
-    text = json.dumps(payload, ensure_ascii=False, default=str)
-    return [TextContent(type="text", text=text)], payload
+    return _respond(ok(payload))
+
+
+def _api_error_message(resp) -> str:
+    """业务系统统一错误体 ApiResponse{code,message}：优先取 message，取不到退回原文。"""
+    try:
+        err = resp.json()
+    except ValueError:
+        err = None
+    if isinstance(err, dict) and err.get("message"):
+        return f"业务系统拒绝: {err['message']}"
+    return f"业务系统返回 HTTP {resp.status_code}: {resp.text[:300]}"
+
+
+def _respond(payload: dict):
+    """同一份负载走文本与 structuredContent 两个通道（无双口径）。"""
+    return [TextContent(type="text", text=json.dumps(payload, ensure_ascii=False, default=str))], payload
 
 
 def _strip_nulls(v):

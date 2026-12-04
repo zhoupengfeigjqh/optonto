@@ -3,7 +3,8 @@
 职责：把「本体行为」翻译成对外部业务系统的调用——
 
 - **执行链**：行为名 → 反查**就绪**数据引擎（契约 ⑥）→ 映射翻译入参 → 调下游 MCP
-  （``target.server_url`` + ``target.tool_name``）→ 映射翻译出参；
+  （``target.server_url`` + ``target.tool_name``）→ 解目标信封 → 映射翻译 data → 包统一信封
+  （``{success, data, error}``，与本体函数同形；见 specs/2026-12-04-unified-envelope.md）；
 - **执行端点**：``/call-behavior``（按行为名执行）、``/call-engine``（按引擎名直调）。
   路径常量与另两个执行底座同源：``mcp-shared/executor_paths.py``。
 
@@ -22,7 +23,6 @@ core-backend 的 ``/behaviors/{name}/call`` 与 ``/data-engines/{name}/call`` �
 运行：python -m uvicorn server:starlette_app --host 0.0.0.0 --port 8005
 """
 
-import json
 import sys
 from pathlib import Path
 
@@ -54,14 +54,8 @@ async def _list_tools() -> list:
 # ─── 执行入口（REST；自建发布与 core 设计器测试共用同一实现）───────────────────
 
 
-def _envelope_response(result: dict, label: str) -> JSONResponse:
-    """下游目标接口返回错误状态码时，信封 status_code 转成 HTTP 错误码抛给上层。"""
-    if isinstance(result, dict) and result.get("status_code", 200) >= 400:
-        detail_data = json.dumps(result.get("data", ""), ensure_ascii=False)[:500]
-        return JSONResponse(
-            {"detail": f"{label} 执行失败 (下游 HTTP {result['status_code']}): {detail_data}"},
-            status_code=result["status_code"],
-        )
+def _envelope_response(result: dict) -> JSONResponse:
+    """执行结果信封原样返回：失败已由信封 ``success/error`` 表达，不再造第二套 HTTP 错误码。"""
     return JSONResponse(result)
 
 
@@ -86,7 +80,7 @@ async def _handle_call_behavior(request: Request) -> JSONResponse:
         return JSONResponse({"detail": str(e)}, status_code=400)
     except Exception as e:
         return JSONResponse({"detail": f"调用失败: {str(e)}"}, status_code=500)
-    return _envelope_response(result, f"行为 {bname}")
+    return _envelope_response(result)
 
 
 async def _handle_call_engine(request: Request) -> JSONResponse:
@@ -102,7 +96,7 @@ async def _handle_call_engine(request: Request) -> JSONResponse:
         return JSONResponse({"detail": str(e)}, status_code=400)
     except Exception as e:
         return JSONResponse({"detail": f"调用失败: {str(e)}"}, status_code=500)
-    return _envelope_response(result, f"数据引擎 {ename}")
+    return _envelope_response(result)
 
 
 starlette_app = build_mcp_app(

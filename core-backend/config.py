@@ -24,13 +24,11 @@ CONFIG_DIR = BASE_DIR / "config"
 # 会话线程统一存放（.data/threads，与本体目录解耦）
 THREADS_DIR = DATA_DIR / "threads"
 DEMAND_THREADS_DIR = THREADS_DIR / "demand"
-AGENT_THREADS_DIR = THREADS_DIR / "agent"
 
 # Ensure directories exist
 ONTO_MARKET_DIR.mkdir(parents=True, exist_ok=True)
 CONFIG_DIR.mkdir(parents=True, exist_ok=True)
 DEMAND_THREADS_DIR.mkdir(parents=True, exist_ok=True)
-AGENT_THREADS_DIR.mkdir(parents=True, exist_ok=True)
 
 # SQLite 已移除，元数据改用 meta.json 文件存储
 
@@ -77,8 +75,6 @@ from prompts import (  # noqa: E402,F401
     ONTOLOGY_GENERATE_PROMPT_TEMPLATE,
     MAPPING_ANALYSIS_SYSTEM_PROMPT,
     MAPPING_ANALYSIS_PROMPT,
-    ALIGNMENT_SYSTEM_PROMPT,
-    ALIGNMENT_PROMPT,
     FUNCTION_CODE_SYSTEM_PROMPT,
     FUNCTION_CODE_PROMPT,
     RULE_DESIGN_GENERATE_SYSTEM_PROMPT,

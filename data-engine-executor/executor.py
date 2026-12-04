@@ -13,6 +13,7 @@ import json
 import logging
 
 import data_store
+from envelope import AUTO, as_envelope, ok
 from mapper import _translate_input, _translate_output
 from timeouts import MCP_CALL_TIMEOUT_S
 
@@ -31,9 +32,9 @@ async def _mcp_call_tool(server_url: str, tool_name: str, arguments: dict,
     """callTool 下游 MCP：isError/超时/不可达 → RuntimeError（错误穿透，文档 §十）。
 
     headers：target.headers 配置的 HTTP 头（远程 MCP 鉴权，文档 §九.3），连接时携带。
-    返回 {"status_code": 200, "data": <解析后的负载>}，与 http_call 信封同形——
-    文本通道优先（business-mcp 约定文本与 structuredContent 同负载）；
+    返回解析后的负载原文——文本通道优先（business-mcp 约定文本与 structuredContent 同负载）；
     无文本时退 structuredContent（第三方只回 structured 的情形）。
+    它是不是统一信封由调用方按 ``target.envelope`` 判定，这里不做猜测。
     """
     from mcp import ClientSession
     from mcp.client.streamable_http import streamablehttp_client
@@ -58,7 +59,7 @@ async def _mcp_call_tool(server_url: str, tool_name: str, arguments: dict,
                 payload = text
         else:
             payload = result.structuredContent
-        return {"status_code": 200, "data": payload}
+        return payload
 
     try:
         return await asyncio.wait_for(_once(), timeout=MCP_CALL_TIMEOUT + 5)
@@ -106,19 +107,24 @@ async def _call_engine_mcp(engine: dict, params: dict) -> dict:
     for dupe in _check_mapping_duplicates(engine):
         logger.warning("映射值重复（翻译时后者覆盖前者）: %s", dupe)
     translated = _translate_input(params, engine.get("input_mapping") or {})
-    result = await _mcp_call_tool(server_url, tool_name, translated,
-                                  headers=target.get("headers") or None)
+    payload = await _mcp_call_tool(server_url, tool_name, translated,
+                                   headers=target.get("headers") or None)
+    # 解目标信封（口径由 target.envelope 决定）：映射只在 data 内做，信封字段永不参与
+    envelope = as_envelope(payload, target.get("envelope") or AUTO)
+    if not envelope["success"]:
+        # 业务拒绝：原样透传（重试对"业务系统明确说不"没有意义），不映射、不补壳
+        return envelope
     output_mapping = engine.get("output_mapping") or {}
-    raw = result["data"]
-    result["data"] = _translate_output(raw, output_mapping)
-    if output_mapping and _has_content(raw) and not _has_content(result["data"]):
-        # 白名单把映射字段全滤掉：响应根结构大概率与 target.response 声明不一致
-        # （映射目标路径需与响应根键对齐，如声明 result[*].x 时响应根必须是 {"result": [...]}）
+    raw = envelope["data"]
+    translated_out = _translate_output(raw, output_mapping)
+    if output_mapping and _has_content(raw) and not _has_content(translated_out):
+        # 白名单把映射字段全滤掉：映射目标路径与真实 data 结构不一致
+        # （目标路径需与 data 内键对齐，如映射到 result[*].x 时 data 必须是 {"result": [...]}）
         logger.warning(
-            "输出映射未命中任何字段（下游响应 %s 被白名单滤空）：请核对 target.response 的根结构与映射目标路径",
+            "输出映射未命中任何字段（下游 data %s 被白名单滤空）：请核对输出映射的目标路径与工具的 data 结构",
             type(raw).__name__,
         )
-    return result
+    return ok(translated_out)
 
 
 def _find_engine(data: dict, *, engine_name: str | None = None, behavior_name: str | None = None) -> dict | None:
@@ -130,29 +136,6 @@ def _find_engine(data: dict, *, engine_name: str | None = None, behavior_name: s
         if behavior_name is not None and engine.get("behavior_name") == behavior_name:
             return engine
     return None
-
-
-def _check_param_contract(data: dict, engine: dict, behavior_name: str) -> list[str]:
-    """参数契约一致性检查（warn-only，不阻断执行）。
-
-    behaviors[].params / data_engines[].target.params / input_mapping 三份手工对齐，
-    任一边改字段不会自动同步到其余两份。调用前跑一遍，把"必填参数未被目标接口或映射覆盖"
-    的静默漂移记录成警告。返回未覆盖的必填参数名。
-    """
-    beh = next((b for b in data.get("behaviors") or [] if isinstance(b, dict) and b.get("name") == behavior_name), None)
-    if beh is None or engine is None:
-        return []
-    required = [k for k, spec in (beh.get("params") or {}).items() if isinstance(spec, dict) and spec.get("required")]
-    target = engine.get("target") or {}
-    covered = set(target.get("params") or {})
-    covered.update(engine.get("input_mapping") or {})
-    missing = [k for k in required if k not in covered]
-    if missing:
-        logger.warning(
-            "参数契约漂移：行为 %s 的必填参数 %s 未被 data_engine 的 target.params 或 input_mapping 覆盖",
-            behavior_name, missing,
-        )
-    return missing
 
 
 def _ensure_mcp(engine: dict) -> None:
@@ -189,5 +172,4 @@ async def execute_behavior(ontology_id: str, behavior_name: str, params: dict) -
     if engine is None:
         raise ValueError("该行为未绑定数据引擎，请先配置数据引擎")
     _ensure_mcp(engine)
-    _check_param_contract(data, engine, behavior_name)  # warn-only：暴露参数契约漂移
     return await _call_engine_mcp(engine, params)

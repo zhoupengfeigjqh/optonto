@@ -117,7 +117,7 @@ def _stub_executor(monkeypatch) -> list:
 
     async def _fake(oid, bname, params):
         calls.append((oid, bname))
-        return {"status_code": 200, "data": {}}
+        return {"success": True, "data": {}, "error": None}
 
     monkeypatch.setattr(server.executor, "execute_behavior", _fake)
     return calls
@@ -150,4 +150,5 @@ def test_REST入口归属一致时落到执行器(monkeypatch):
     client = TestClient(server.starlette_app)
     resp = client.post("/call-behavior", json={"ontology_id": 1, "behavior_name": "CreateA", "params": {}})
     assert resp.status_code == 200, resp.text
-    assert calls == [(1, "CreateA")]
+    assert calls == [("1", "CreateA")], "入口即归一为字符串（require_ontology_id），全链路只流动字符串"
+    assert resp.json() == {"success": True, "data": {}, "error": None}

@@ -6,7 +6,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   flattenFieldTypes, flattenFields, schemaToParams, inferFromSample, emptyEngine, emptyTarget,
-  hasTargetEndpoint, hasTargetSchema, countMappedFields, isTypeMismatch, unmappedTargetFields,
+  hasTargetEndpoint, hasTargetTool, countMappedFields, isTypeMismatch, unmappedTargetFields,
   buildConnectFormValues, coerceConnectParams, seedArgsFromParamSchema,
 } from './data-engine-helpers';
 
@@ -143,13 +143,17 @@ describe('emptyEngine — 空白引擎', () => {
 
   it('边界：target 为深一层副本，修改互不影响', () => {
     const a = emptyEngine('A');
-    a.target.params = { x: 1 };
-    expect(emptyEngine('B').target.params).toEqual({});
-    expect(emptyTarget.params).toEqual({});
+    a.target.output_fields = ['x'];
+    expect(emptyEngine('B').target.output_fields).toBeUndefined();
+    expect(emptyTarget.output_fields).toBeUndefined();
+  });
+
+  it('目标结构不入配置：emptyTarget 不携带 params/response（方案 B：结构实时探询）', () => {
+    expect(Object.keys(emptyTarget).sort()).toEqual(['api_name', 'data_source_name']);
   });
 });
 
-describe('表格判据 — hasTargetEndpoint / hasTargetSchema / countMappedFields', () => {
+describe('表格判据 — hasTargetEndpoint / hasTargetTool / countMappedFields', () => {
   it('属性传递：任一目标标识字段存在即视为已设置', () => {
     for (const field of ['server_url', 'tool_name', 'api_name', 'data_source_name'] as const) {
       expect(hasTargetEndpoint({ ...emptyTarget, [field]: 'x' })).toBe(true);
@@ -160,17 +164,14 @@ describe('表格判据 — hasTargetEndpoint / hasTargetSchema / countMappedFiel
   it('边界：target 为 null / undefined 时判定为未设置', () => {
     expect(hasTargetEndpoint(null)).toBe(false);
     expect(hasTargetEndpoint(undefined)).toBe(false);
-    expect(hasTargetSchema(null)).toBe(false);
-    expect(hasTargetSchema(undefined)).toBe(false);
+    expect(hasTargetTool(null)).toBe(false);
+    expect(hasTargetTool(undefined)).toBe(false);
   });
 
-  it('属性传递：已声明输入或输出结构即视为可对齐', () => {
-    expect(hasTargetSchema({ ...emptyTarget, params: { a: { type: 'string' } } })).toBe(true);
-    expect(hasTargetSchema({ ...emptyTarget, response: { b: { type: 'string' } } })).toBe(true);
-  });
-
-  it('边界：结构为空对象时不可对齐（区别于字段缺失）', () => {
-    expect(hasTargetSchema({ ...emptyTarget, params: {}, response: {} })).toBe(false);
+  it('智能动作前提：只认工具名（服务地址缺省按平台固定服务兜底）', () => {
+    expect(hasTargetTool({ ...emptyTarget, tool_name: 'query_inventories' })).toBe(true);
+    expect(hasTargetTool({ ...emptyTarget, server_url: 'http://x/mcp' })).toBe(false);
+    expect(hasTargetTool({ ...emptyTarget })).toBe(false);
   });
 
   it('属性传递：只统计已填充的映射条目', () => {

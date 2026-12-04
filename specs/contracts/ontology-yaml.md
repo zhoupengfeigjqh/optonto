@@ -85,9 +85,25 @@
 ### 数据引擎 target 形态与 title（2026-10-31）
 
 - `data_engines[].target` **只有 MCP 形态**：`server_url`（下游 MCP 的 Streamable HTTP 端点）+ `tool_name`（工具名），
-  辅以 `data_source_name` / `api_name` / `params` / `response` / `output_fields` / `headers`。
+  辅以 `data_source_name` / `api_name` / `output_fields` / `envelope` / `headers`。
+- **目标信封识别（2026-12-04）**：`target.envelope` 三态 `auto`（默认，顶层 `success` 为布尔才认作信封）/
+  `success_data_error`（确定对方包信封）/ `none`（整包即 data）。内置 business-mcp 恒为信封；第三方 MCP
+  返回形状不受平台约束，误判（业务负载自带 `success` 字段）时显式设 `none`。执行器只解这一层壳，
+  **信封字段不参与映射**（见 §7）。
   旧 HTTP 型的 `url` / `method` 已从 schema 与前端类型中**删除**：旧文件里的残留键按 Pydantic 默认
   `extra='ignore'` 读时静默丢弃，下次保存即物理消失（不留读时兼容分支，也不回填）。
+- **目标结构不落盘（2026-12-04 方案 B）**：`target` 不再有 `params` / `response`——目标接口的输入/输出结构
+  唯一权威是工具自身的 `inputSchema` / `outputSchema`，设计期由 `/api/mcp-probe/tools` 实时探询
+  （映射弹窗、连接测试必填判据、智能映射均如此），运行期映射只换名不校验 schema。
+  智能对齐已于 2026-12-04 下线：不再由 LLM 改写本体行为结构（目标结构由工具 schema 唯一决定）。
+  工具未声明 `outputSchema` 时，输出字段以 `target.output_fields`（试调提取/手工录入的路径名单）兜底。
+  存量快照（含 `params`/`response` 的旧文件）读时丢弃、下次保存即物理消失；历史存档版本不改写。
+  唯一例外（2026-12-04 用户确认的存量清理）：`原材料采购和库存/ontology_versions/v1.0/data_engines.yaml`
+  已按最小改动删除这两段，同文件的 `url` / `method` 空键与空 `title` 保留原样；此后新建存档仍不改写。
+- **映射口径（2026-12-04 统一信封）**：`input_mapping` / `output_mapping` 的键与值都是**业务负载内部**路径
+  （本体 data 内 ↔ 目标 data 内），信封 `success`/`data`/`error` 不参与；输出侧以探针返回的
+  `dataSchema`（剥壳后的 data 结构，无信封第三方即 `outputSchema` 本身）为基准。查询类表头统一为 `result`，
+  映射形如 `result: result`、`result[*].availableStock: result[*].availableQuantity`。
 - `data_engines[].title` 恒等于所属行为的中文名（`behaviors[].title` 的**派生快照**，唯一权威源是行为）：
   `save_ontology_data` / `save_ontology_version` 写盘前经 `services._sync_engine_titles` 统一刷新，
   行为改中文名后引擎标题自动跟随；无中文名的行为不回落英文 `name`（与 `securities[].title` 同口径）。
@@ -339,7 +355,7 @@ rule_design:
 | :-- | :-- | :-- |
 | `functions[].params[*]` / `functions[].response[*]` | `title` | 首次统一 |
 | `behaviors[].params[*]` / `behaviors[].response[*]` | `title` | 由 `description` 迁移（spec 006 D-2） |
-| `data_engines[].target.params[*]` / `target.response[*]` | `title` | 首次统一 |
+| `data_engines[].target.params[*]` / `target.response[*]` | `title` | 首次统一（2026-12-04 起该两段不再落盘，见 §2「目标结构不落盘」） |
 
 `description` 在参数节点上只剩"补充说明"语义；空值不落盘，**不参与中文名取数，任何一端都不再从它兜底**。
 
@@ -368,7 +384,7 @@ rule_design:
 
 ## 7. 统一返回信封与规则判断函数（2026-09-30）
 
-### 函数统一返回信封（本体函数 + 公共函数，源头在沙箱出口归一）
+### 统一返回信封（本体函数 / 公共函数 / 本体行为 / 目标 MCP 工具，2026-12-04 扩至四类）
 
 ```json
 { "success": true, "data": { …业务数据… }, "error": null }
@@ -390,7 +406,14 @@ rule_design:
 
 **归一化（`mcp-shared/function_runner.py::_normalize_output`，读时兼容）**：新式（带 bool `success`）原样放行；
 旧式 `{"result": …}` 拆包进 `data`（单 result 键取其值，多顶层键整包保留）；裸返回整包作 `data`（stderr 告警）。
-行为（自建发布；2026-10-19 起 8005 零工具）与外部 MCP 工具**不在信封范围**（各有既有消费方 / 源头不受控）。
+
+**范围扩展（2026-12-04）**：本体行为（数据引擎执行器出口）与 `business-mcp` 目标工具同样包此信封；
+配置侧（行为 `response` / 工具 `outputSchema`）只描述 `data` 内容，平台自动包壳。目标侧是否为信封由
+`target.envelope` 判定（§2），非信封目标整包作 `data`。行为原 `{status_code, data}` 形态**已取消**。
+决策与迁移清单见 `specs/2026-12-04-unified-envelope.md`。
+
+**载荷形状**：`data` 恒为对象——数组放进业务字段（查询类为 `data.result`），不使用"根数组"形态；
+这样 `structuredContent`、映射路径与前端拍平三处同一口径。
 
 ### 规则关联函数与判断函数（口径 B：类型即角色 → 真阻断）
 

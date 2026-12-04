@@ -1,4 +1,4 @@
-"""数据引擎（本体行为 → 目标 MCP 工具映射）CRUD 与智能映射/对齐 API。
+"""数据引擎（本体行为 → 目标 MCP 工具映射）CRUD 与智能映射 API。
 
 分层（章程 II）：本模块为接口层，只做参数接收与响应组装；错误一律抛领域异常
 （``errors``），状态码由 ``main.py`` 全局处理器统一映射。
@@ -124,55 +124,6 @@ async def analyze_mapping(ontology_id: str, engine_name: str, body: AnalyzeMappi
         raise
     except Exception as e:
         raise InternalError(f"智能映射失败: {str(e)}")
-
-
-# ─── Smart Align ────────────────────────────────────────────────────────────────
-
-@router.post("/{engine_name}/smart-align")
-async def smart_align(ontology_id: str, engine_name: str):
-    """Use LLM to align ontology behavior params/response field names with target API."""
-    sc_name, on_name = await get_ontology_names(ontology_id)
-    data = load_ontology_data(sc_name, on_name)
-
-    de = next((d for d in data.data_engines if d.name == engine_name), None)
-    if de is None:
-        raise NotFoundError("数据引擎不存在")
-
-    beh = next((b for b in data.behaviors if b.name == de.behavior_name), None)
-    if beh is None:
-        raise NotFoundError("关联的本体行为不存在")
-
-    if not de.target.params and not de.target.response:
-        raise InvalidInputError("目标接口参数和返回结构均为空，无法对齐")
-
-    from config import ALIGNMENT_SYSTEM_PROMPT, ALIGNMENT_PROMPT
-
-    prompt = ALIGNMENT_PROMPT.format(
-        ontology_params=json.dumps(beh.params, ensure_ascii=False),
-        ontology_response=json.dumps(beh.response, ensure_ascii=False),
-        target_params=json.dumps(de.target.params, ensure_ascii=False),
-        target_response=json.dumps(de.target.response, ensure_ascii=False),
-    )
-
-    try:
-        result, stripped = await llm_json(ALIGNMENT_SYSTEM_PROMPT, prompt, 0.3)
-        if result is None:
-            if stripped is None:
-                raise InvalidInputError("未配置 LLM API Key，无法进行智能对齐")
-            raise InternalError(f"LLM 返回格式异常: {stripped[:200]}")
-        aligned_params = result.get("params", beh.params)
-        aligned_response = result.get("response", beh.response)
-
-        # Save aligned params/response back to the behavior
-        beh.params = aligned_params
-        beh.response = aligned_response
-        save_ontology_data(sc_name, on_name, data)
-
-        return {"params": aligned_params, "response": aligned_response}
-    except DomainError:
-        raise
-    except Exception as e:
-        raise InternalError(f"智能对齐失败: {str(e)}")
 
 
 # ─── Data Engine Call ──────────────────────────────────────────────────────────

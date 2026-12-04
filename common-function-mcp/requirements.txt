@@ -5,7 +5,7 @@
 # （No module named 'pandas'）。版本与 ontology-function-executor / ontology-query-mcp 对齐。
 # 上限锚定（2026-11-24）：pandas 4.0 / numpy 3.0 属大版本，函数代码依赖的
 # replace / to_dict / Series 语义存在漂移风险，故锁到下一个大版本；
-# 当前镜像实装 pandas 3.1.1 / numpy 2.5.5，13 个公共函数在容器内全量冒烟通过。
+# 当前镜像实装 pandas 3.1.1 / numpy 2.5.5，14 个公共函数在容器内全量冒烟通过。
 mcp>=1.0.0,<2.0.0
 uvicorn>=0.30.0
 starlette>=0.37.0

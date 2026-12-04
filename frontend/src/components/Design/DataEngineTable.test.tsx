@@ -16,15 +16,14 @@ vi.mock('@/api/client', () => ({
   updateDataEngine: vi.fn(),
   analyzeMapping: vi.fn(),
   callBehavior: vi.fn(),
-  smartAlign: vi.fn(),
   getBehaviors: vi.fn(),
   updateBehavior: vi.fn(),
 }));
-vi.mock('@/api/agent-client', () => ({
-  getMCPConfig: vi.fn(),
-  listMCPTools: vi.fn(),
-  callMCPTool: vi.fn(),
-}));
+vi.mock('@/api/mcp', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/api/mcp')>();
+  // 只替掉两条探针：BUSINESS_MCP_URL / NAME 常量保持真值（目标接口弹窗按它拼请求）
+  return { ...actual, listMCPTools: vi.fn(), callMCPTool: vi.fn() };
+});
 // JsonEditor（CodeMirror）在 jsdom 下无意义，替换为 textarea 探针，便于注入非法 JSON
 vi.mock('@/components/JsonEditor', () => ({
   default: ({ value, onChange }: any) => (
@@ -34,7 +33,7 @@ vi.mock('@/components/JsonEditor', () => ({
 
 import DataEngineTable from './DataEngineTable';
 import * as api from '@/api/client';
-import * as agentApi from '@/api/agent-client';
+import * as mcpApi from '@/api/mcp';
 
 // 本文件要渲染 antd Table 并反复开合多个 Modal/Select，是全套里最重的文件（单跑约 3 分钟、
 // 并发下更久）。给本文件单独放宽超时，避免被其他文件抢占 CPU 时误报超时。
@@ -48,20 +47,27 @@ const behaviors = [
 const engines = [
   {
     name: 'QueryInventory', behavior_name: 'QueryInventory', title: '',
-    target: { server_url: 'http://biz:8004/mcp', tool_name: 'query_inventories', params: { q: { type: 'string' } }, response: {} },
+    target: { server_url: 'http://biz:8004/mcp', tool_name: 'query_inventories' },
     input_mapping: { 原材料编号: 'rawMaterialId', 数量: 'qty' },
     output_mapping: {},
   },
 ];
 
+/** 目标工具的实时 schema（方案 B：映射/连接测试每次打开向服务取，不落盘） */
+const targetTool = {
+  name: 'query_inventories', description: '查询库存',
+  inputSchema: { type: 'object', required: ['rawMaterialId'], properties: { rawMaterialId: { type: 'string' } } },
+  outputSchema: { type: 'object', properties: { result: { type: 'array', items: { type: 'object', properties: { stock: { type: 'integer' } } } } } },
+};
+
 function mockLoaded() {
   vi.mocked(api.getBehaviors).mockResolvedValue(behaviors as any);
   vi.mocked(api.getDataEngines).mockResolvedValue(engines as any);
-  vi.mocked(agentApi.getMCPConfig).mockResolvedValue({ servers: [] } as any);
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(mcpApi.listMCPTools).mockResolvedValue({ success: true, tools: [targetTool] } as any);
 });
 
 describe('DataEngineTable — 属性传递', () => {
@@ -86,13 +92,14 @@ describe('DataEngineTable — 属性传递', () => {
     expect(await screen.findByText('已映射2')).toBeInTheDocument();
   });
 
-  it('有目标结构时智能对齐/智能映射可用，无结构时禁用', async () => {
+  it('已选目标工具时智能映射可用，未选时禁用', async () => {
     mockLoaded();
     render(<DataEngineTable ontologyId={1} activeTab="api-mapping" />);
     await screen.findByText('查询库存');
-    const smartAlignBtns = screen.getAllByRole('button', { name: '智能对齐' });
-    expect(smartAlignBtns[0]).toBeEnabled();   // QueryInventory 有 target.params
-    expect(smartAlignBtns[1]).toBeDisabled();  // CreatePurchaseRecord 无结构
+    const smartMappingBtns = screen.getAllByRole('button', { name: '智能映射' });
+    expect(smartMappingBtns[0]).toBeEnabled();   // QueryInventory 已选 query_inventories
+    expect(smartMappingBtns[1]).toBeDisabled();  // CreatePurchaseRecord 无目标工具
+    expect(screen.queryByRole('button', { name: '智能对齐' })).not.toBeInTheDocument();
   });
 });
 
@@ -154,6 +161,16 @@ describe('DataEngineTable — 边界条件', () => {
     expect(await screen.findByText(/加载失败: 后端不可达/)).toBeInTheDocument();
   });
 
+  it('目标工具结构读取失败时映射弹窗仍可打开并告警（目标侧无可选字段）', async () => {
+    mockLoaded();
+    vi.mocked(mcpApi.listMCPTools).mockResolvedValue({ success: false, tools: [], error: '服务未响应' } as any);
+    render(<DataEngineTable ontologyId={1} activeTab="api-mapping" />);
+    await screen.findByText('查询库存');
+    fireEvent.click(screen.getByText('已映射2'));
+    expect(await screen.findByText(/输入映射 - 查询库存/)).toBeInTheDocument();
+    expect(await screen.findByText(/无法读取目标工具结构（输入映射）：服务未响应/)).toBeInTheDocument();
+  });
+
   it('activeTab 为 data-engines 时同样加载（两个页签共用同一数据）', async () => {
     mockLoaded();
     render(<DataEngineTable ontologyId={1} activeTab="data-engines" />);
@@ -163,31 +180,7 @@ describe('DataEngineTable — 边界条件', () => {
 
 // ─── 各操作链路的处理器（覆盖编排逻辑，含已有引擎与需新建引擎两条路径）────────
 
-describe('DataEngineTable — 智能对齐 / 智能映射', () => {
-  it('确认智能对齐后调用对齐接口并刷新列表', async () => {
-    mockLoaded();
-    vi.mocked(api.smartAlign).mockResolvedValue({} as any);
-    render(<DataEngineTable ontologyId={1} activeTab="api-mapping" />);
-    await screen.findByText('查询库存');
-
-    fireEvent.click(screen.getAllByRole('button', { name: '智能对齐' })[0]);
-    fireEvent.click(await screen.findByRole('button', { name: '确认对齐' }));
-    await waitFor(() => expect(vi.mocked(api.smartAlign)).toHaveBeenCalledWith(1, 'QueryInventory'));
-    // 完成后重新拉取（load 被再次调用）
-    await waitFor(() => expect(vi.mocked(api.getBehaviors).mock.calls.length).toBeGreaterThan(1));
-  });
-
-  it('智能对齐失败给出错误提示', async () => {
-    mockLoaded();
-    vi.mocked(api.smartAlign).mockRejectedValue(new Error('对齐服务异常'));
-    render(<DataEngineTable ontologyId={1} activeTab="api-mapping" />);
-    await screen.findByText('查询库存');
-
-    fireEvent.click(screen.getAllByRole('button', { name: '智能对齐' })[0]);
-    fireEvent.click(await screen.findByRole('button', { name: '确认对齐' }));
-    expect(await screen.findByText(/智能对齐失败: 对齐服务异常/)).toBeInTheDocument();
-  });
-
+describe('DataEngineTable — 智能映射', () => {
   it('确认智能映射后调用分析接口并展示结论弹窗', async () => {
     mockLoaded();
     vi.mocked(api.analyzeMapping).mockResolvedValue({ status: 'ok', message: '字段一一对应，可直接映射', issues: [] } as any);

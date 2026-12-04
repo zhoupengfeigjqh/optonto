@@ -206,7 +206,7 @@ business-mcp 承载 `POST/PUT/DELETE` 写接口，其未映射的原始工具一
 | 3 | 删除方法选择 | engine_type=MCP 后无意义，schema+前端同删 |
 | 4 | 删除复制本体参数 | schema 自动提取后无此需求 |
 | 5 | 删除智能解析 | schema 来自 listTools 权威源，不再粘贴文档 |
-| 6 | 编辑输入/输出=自动提取 schema | 输入用 `inputSchema`；输出按 §九 降级链提取 |
+| 6 | 编辑输入/输出=自动提取 schema | 输入用 `inputSchema`；输出按 §九 降级链提取。**2026-12-04 方案 B 修订**：结构只在弹窗内实时预览，不再写入 `target.params` / `target.response` |
 | 7 | 输入/输出映射、智能对齐、智能映射不变 | `analyze-mapping` LLM 逻辑不动，输入从手工名单升级为真实 schema |
 
 **DB 映射不变**：SQL 引擎同名占位 + `AS` 别名约定原样。
@@ -225,12 +225,19 @@ business-mcp 承载 `POST/PUT/DELETE` 写接口，其未映射的原始工具一
 **2. outputSchema 降级链**（第三方远程 MCP 几乎不声明 outputSchema）：
 
 ```
-有 outputSchema     → 自动提取（首选；自家 business-mcp 强制声明）
-无，但可调通        → 「试调提取」按钮：拿样例参数真实 callTool 一次，从响应反推字段
-调不通/不愿调       → 手工录入字段（兜底，存入 target.output_fields）
+有 outputSchema     → 实时读取（首选；自家 business-mcp 强制声明）
+无，但可调通        → 「试调提取」按钮：拿样例参数真实 callTool 一次，从响应反推字段名单
+调不通/不愿调       → 手工录入字段名单（兜底，存入 target.output_fields）
 ```
 
-三种来源对映射与运行期完全透明——映射只是键值对，运行期不校验 schema。**编辑输入/输出保留手工编辑能力**。
+三种来源对映射与运行期完全透明——映射只是键值对，运行期不校验 schema。
+
+**2026-12-04 方案 B 修订（目标结构不落盘）**：原实现把 `inputSchema`/`outputSchema` 转成平台结构后存进
+`target.params` / `target.response`，形成工具 schema 的第二份副本；工具改字段后副本不会自我校验，只会静默过期
+（实测已漂移：`integer` vs `number`、工具未声明的 `createdAt`/`updatedAt`、多一层 `{code,result}` 包裹）。
+现改为：`target` 只记 `server_url` + `tool_name`（+ 兜底 `output_fields`），映射弹窗 / 连接测试必填判据 /
+智能映射 / 智能对齐每次使用时向服务 listTools 实时取结构；`smart-align` 由 core 实时探询后把工具 schema
+直接喂给 LLM。代价：设计期这些操作依赖目标服务在线（运行期链路不受影响，执行器从未读过该结构）。
 
 **3. 鉴权扩展（前置缺口，阶段三补）**
 远程 MCP 大多需认证（Bearer token / OAuth）。mcp-config 服务条目加 `headers` 字段，MCPClient 连接时携带；data-engine-executor 的 MCP 客户端同样支持。

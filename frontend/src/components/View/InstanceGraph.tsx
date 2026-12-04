@@ -122,7 +122,13 @@ export default memo(function InstanceGraph({ ontologyId }: Props) {
         if (v !== undefined && v !== null && v !== '') params[k] = v;
       }
       const resp = await callBehavior(ontologyId, behaviorName, params);
-      setResultRows(extractRows(resp));
+      // 统一信封：业务失败走 success=false（不是异常），行取 data 内的结构
+      if (resp.success === false) {
+        message.error('查询失败: ' + (resp.error?.message || '业务系统拒绝'));
+        setResultRows([]);
+        return;
+      }
+      setResultRows(extractRows(resp.data ?? resp));
     } catch (e: any) {
       message.error('查询失败: ' + e.message);
       setResultRows([]);
@@ -238,7 +244,11 @@ export default memo(function InstanceGraph({ ontologyId }: Props) {
             addReason(reasons, `关系「${relLabel}」查询失败：${res.reason?.message ?? '未知错误'}`);
             return;
           }
-          for (const row of extractRows(res.value)) {
+          if (res.value?.success === false) {
+            addReason(reasons, `关系「${relLabel}」查询失败：${res.value.error?.message ?? '业务系统拒绝'}`);
+            return;
+          }
+          for (const row of extractRows(res.value?.data ?? res.value)) {
             const key = instanceKey(t.neighborConcept, row);
             if (!key) continue; // 空行丢弃
             const conceptCount = [...nodes.values()].filter(n => n.concept === t.neighborConcept).length;

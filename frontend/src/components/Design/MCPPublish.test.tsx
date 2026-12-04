@@ -31,7 +31,6 @@ vi.mock('@/api/client', () => ({
   getBehaviors: vi.fn(),
   getDataEngines: vi.fn(),
 }));
-vi.mock('@/api/agent-client', () => ({ getMCPConfig: vi.fn() }));
 
 import MCPPublish from './MCPPublish';
 import * as api from '@/api/client';
@@ -135,22 +134,20 @@ describe('MCPPublish', () => {
     expect(screen.queryByText('svc-7')).toBeNull();   // 第 7 个在第 2 页
   });
 
-  it('自建发布「查看配置」给出两段片段：宿主地址（外部客户端）+ 容器内地址（平台 Agent）', async () => {
+  it('自建发布「查看配置」只给一段宿主地址片段（平台内 Agent 已下线）', async () => {
     vi.mocked(api.listPublished).mockResolvedValue({ services: [publishedSvc] } as any);
     vi.mocked(api.getPublishedClientConfig).mockResolvedValue({
       mcpServers: { 'order-query': { type: 'http', url: 'http://h:8030/mcp', headers: { 'X-MCP-Token': 'tk' } } },
-      internal_mcpServers: {
-        'order-query': { type: 'http', url: 'http://optonto-mcp-publish-x:8100/mcp', headers: { 'X-MCP-Token': 'tk' } },
-      },
     } as any);
     render(<MCPPublish ontologyId={1} />);
     switchTo('自建发布');
     await waitFor(() => expect(screen.getByText('order-query')).toBeTruthy());
 
     fireEvent.click(screen.getByRole('button', { name: '查看配置' }));
-    await waitFor(() => expect(screen.getByText(/本平台 Agent（容器内地址/)).toBeTruthy());
-    expect(screen.getByText(/h:8030\/mcp/)).toBeTruthy();
-    expect(screen.getByText(/optonto-mcp-publish-x:8100\/mcp/)).toBeTruthy();
+    await waitFor(() => expect(screen.getByText(/h:8030\/mcp/)).toBeTruthy());
+    // 容器内地址不再展示：没有平台内 Agent 消费它
+    expect(screen.queryByText(/optonto-mcp-publish-x:8100\/mcp/)).toBeNull();
+    expect(screen.queryByText(/容器内地址/)).toBeNull();
   });
 
   it('自建发布「查看工具」：弹窗列出快照工具并标注快照语义', async () => {

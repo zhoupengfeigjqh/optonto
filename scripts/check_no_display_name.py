@@ -30,8 +30,6 @@ TOKEN_RE = re.compile(r"display_name|displayName|DISPLAY_NAME|displayLabel|displ
 
 CODE_DIRS = [
     "core-backend",
-    "agent-backend/src",
-    "agent-backend/scripts",
     "frontend/src",
     "mcp-shared",
     "ontology-query-mcp",
@@ -61,7 +59,7 @@ def _is_whitelisted(rel: str) -> bool:
 
 def _skip_dir(path: Path) -> bool:
     parts = set(path.parts)
-    return bool(parts & {"node_modules", "dist", "build", "__pycache__", ".git", ".opt-agent"})
+    return bool(parts & {"node_modules", "dist", "build", "__pycache__", ".git"})
 
 
 def scan_code() -> list[str]:

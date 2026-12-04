@@ -33,6 +33,8 @@ interface Props {
 export default function ConnectTestModal({
   open, engine, behaviorLabel, params, required, result, loading, paramLabel, onParamChange, onSend, onClose,
 }: Props) {
+  // 统一信封：业务失败是 success=false + error（调用方 catch 的异常则只有 error 字段）
+  const failed = Boolean(result) && (result.success === false || (result.error != null));
   return (
     <Modal
       title={engine ? `连接测试 - ${behaviorLabel}` : '连接测试'}
@@ -76,8 +78,10 @@ export default function ConnectTestModal({
             <div>
               <span className="text-text-muted text-xs mb-1 block">响应结果</span>
               <pre className="bg-dark-bg border border-dark-border rounded p-3 text-xs font-mono max-h-64 overflow-y-auto whitespace-pre-wrap">
-                {result.error ? (
-                  <span className="text-red-400">{result.error}</span>
+                {failed ? (
+                  <span className="text-red-400">
+                    {typeof result.error === 'string' ? result.error : (result.error?.message || '调用失败')}
+                  </span>
                 ) : (
                   <span className="text-accent-green">{JSON.stringify(result, null, 2)}</span>
                 )}

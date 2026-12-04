@@ -50,12 +50,6 @@ export interface FixedServiceDef {
    * 无协议端点（transport='none'）的服务没有片段，故缺省。
    */
   clientKey?: string;
-  /**
-   * **容器内**可达地址（容器名 + 容器内端口 + 端点）：同一服务有两套地址，用途相反——
-   * `endpoint` 的宿主地址给平台外客户端；本字段给本平台 Agent（它在容器里，localhost 指向自己）。
-   * 无协议端点的服务缺省。
-   */
-  internalEndpoint?: string;
   /** 协议端点形态（卡片展示 + 配置片段 type 的唯一来源） */
   transport: FixedTransport;
   role: string;
@@ -65,16 +59,16 @@ export const FIXED_SERVICES: FixedServiceDef[] = [
   {
     key: 'ontologyQuery', title: '本体查询 MCP 服务', service: 'ontology-query',
     endpoint: 'http://{host}:8002/mcp', exposure: '对外', publishTools: true,
-    clientKey: 'optonto-ontology-query', internalEndpoint: 'http://optonto-ontology-query-mcp:8002/mcp',
+    clientKey: 'optonto-ontology-query',
     transport: 'streamable',
     role: '回答「本体里有什么」：概念 / 关系 / 函数清单 / 行为清单 / 流程 / 安全配置 / 花名册（只读、无副作用）。',
   },
   {
     key: 'commonFunction', title: '公共函数 MCP 服务', service: 'common-function',
     endpoint: 'http://{host}:8007/mcp', exposure: '对外', publishTools: true,
-    clientKey: 'optonto-common-function', internalEndpoint: 'http://optonto-common-function-mcp:8007/mcp',
+    clientKey: 'optonto-common-function',
     transport: 'streamable',
-    role: '平台级通用算力（filterData / aggregateData / dateDiff 等 7 个）：无本体归属、跨场景共享、纯计算。发布与执行一体——本服务内直接执行，无需转发。',
+    role: '平台级通用算力（filterData / aggregateData / joinData / dateDiff 等）：无本体归属、跨场景共享、纯计算。发布与执行一体——本服务内直接执行，无需转发。',
   },
   {
     key: 'functionExecutor', title: '本体函数执行服务', service: 'function-executor',
@@ -91,7 +85,7 @@ export const FIXED_SERVICES: FixedServiceDef[] = [
   {
     key: 'business', title: '业务系统 MCP', service: 'business',
     endpoint: 'http://{host}:8004/mcp', exposure: '对外', publishTools: true,
-    clientKey: 'optonto-business', internalEndpoint: 'http://optonto-business-mcp:8004/mcp',
+    clientKey: 'optonto-business',
     transport: 'streamable',
     role: '业务侧集成边缘：模拟外部业务系统（直连 business-backend）。与其他固定服务同权，可启停。',
   },

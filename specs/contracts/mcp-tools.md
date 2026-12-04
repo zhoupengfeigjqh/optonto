@@ -9,7 +9,7 @@
 | 服务 | 容器 / 端口 | 对外发布工具 | 职责（一句话） |
 |---|---|---|---|
 | **本体查询 MCP 服务**（固定） | `optonto-ontology-query-mcp` / 8002 | ✅ 内置对外工具面之一 | 回答「本体里有什么」：`list*` 八件套（含 6 个 `listOnto*`），只读无副作用 |
-| **公共函数 MCP 服务**（固定） | `optonto-common-function-mcp` / 8007 | ✅ 13 个公共函数工具（数量以 `functions.json` 为准） | 平台级通用算力（日期/过滤/聚合/分组）：**无本体归属、跨场景共享、纯计算**；**发布 + 执行一体**（本服务内直接 exec，不转发） |
+| **公共函数 MCP 服务**（固定） | `optonto-common-function-mcp` / 8007 | ✅ 14 个公共函数工具（数量以 `functions.json` 为准） | 平台级通用算力（日期/过滤/聚合/分组/关联）：**无本体归属、跨场景共享、纯计算**；**发布 + 执行一体**（本服务内直接 exec，不转发） |
 | **本体函数执行服务**（固定） | `optonto-ontology-function-executor` / 8006（仅内网） | ❌ 零工具（`transport=none`） | **仅本体函数**执行的唯一实现（`/execute-ontology-function`：ontology_id 必填 + 归属一致性校验） |
 | **数据引擎执行服务**（固定） | `optonto-data-engine-executor` / 8005（仅内网） | ❌ 零工具（`transport=none`，2026-10-19 起） | **本体行为**执行的唯一实现（`/call-behavior`）+ 引擎直调（`/call-engine`）；映射翻译 → 下游 MCP |
 | **业务系统 MCP**（固定） | `optonto-business-mcp` / 8004 | ✅ 外部形态（无平台标记） | 业务侧集成边缘：直连业务系统；**与其他固定服务同权，可启停**（2026-10-04 用户决策）。⚠️ **须在「MCP 配置」标记 `business_data: true`**——否则其原始写接口会以「其他MCP工具」身份进 Agent 目录，可被规划成零确认的函数子任务（见下） |
@@ -404,4 +404,5 @@ inputSchema["x-title"] = 同一个 title           ← 平台内投影（agent �
 
 | 日期 | 变更 | 影响面 / 上线要求 |
 |---|---|---|
+| 2026-12-04 | ① 本体行为 / 目标 MCP 工具的返回统一为 `{success,data,error}`（原 `{status_code,data}` 与裸业务体取消）；② 工具 `outputSchema` 配置层只描述 `data`，协议声明由服务端包信封；③ `target.envelope` 三态识别第三方形状 | 决策见 `specs/2026-12-04-unified-envelope.md`。行为工具对外返回形状变更属破坏性变更：**须同批重建 8004 / 8005 / core 镜像，并重建所有运行中的自建发布容器**；外部客户端需按新形状消费 |
 | 2026-11-16 | ① 本体函数执行端点 `/execute-function` **更名为 `/execute-ontology-function`**；② 四个执行端点路径收进 `mcp-shared/executor_paths.py`（唯一权威来源） | 理由：`function` 一词有二义（本体函数 vs 公共函数），环境变量名早已消歧为 `ONTOLOGY_FUNCTION_EXECUTOR_URL`，路径当时未跟上；兄弟端点 `/execute-common-function` 本就带命名空间，裸 `function` 是四端点孤例。同步面：三个执行服务端 `Route(...)`、`publish_upstream`、core 四个 router、前端 `config-snippets`、`EndpointPathCase` 护栏。**上线须同批重建 8005 / 8006 / 8007 / 门面镜像，并重建所有运行中的自建发布容器**——路径随镜像烘焙，旧容器会继续打旧路径（404） |

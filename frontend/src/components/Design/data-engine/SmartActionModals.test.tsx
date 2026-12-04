@@ -67,8 +67,8 @@ describe('AnalyzeResultModal — 事件触发与边界', () => {
 
 function setupConfirm(overrides: Record<string, unknown> = {}) {
   const props = {
-    open: true, title: '智能对齐 - 查询库存', okText: '确认对齐', loading: false,
-    onConfirm: vi.fn(), onCancel: vi.fn(), children: <p>将本体行为与目标接口对齐</p>,
+    open: true, title: '智能映射 - 查询库存', okText: '确认映射', loading: false,
+    onConfirm: vi.fn(), onCancel: vi.fn(), children: <p>将本体字段与目标字段映射</p>,
     ...overrides,
   };
   render(<SmartActionConfirmModal {...(props as any)} />);
@@ -78,14 +78,14 @@ function setupConfirm(overrides: Record<string, unknown> = {}) {
 describe('SmartActionConfirmModal', () => {
   it('属性传递：渲染标题、说明文案与自定义确认按钮文案', () => {
     setupConfirm();
-    expect(screen.getByText('智能对齐 - 查询库存')).toBeInTheDocument();
-    expect(screen.getByText('将本体行为与目标接口对齐')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '确认对齐' })).toBeInTheDocument();
+    expect(screen.getByText('智能映射 - 查询库存')).toBeInTheDocument();
+    expect(screen.getByText('将本体字段与目标字段映射')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '确认映射' })).toBeInTheDocument();
   });
 
   it('事件触发：确认 / 取消分别回传', () => {
     const props = setupConfirm();
-    fireEvent.click(screen.getByRole('button', { name: '确认对齐' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认映射' }));
     expect(props.onConfirm).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: '取 消' }));
     expect(props.onCancel).toHaveBeenCalledTimes(1);

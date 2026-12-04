@@ -3,37 +3,8 @@ networks:
     driver: bridge
 
 services:
-  # ─── Agent 后端 (pi-agent-core) ──────────────────────────────────
-  optonto-agent-backend:
-    build:
-      context: ./agent-backend
-      dockerfile: Dockerfile
-    image: optonto-agent-backend
-    container_name: optonto-agent-backend
-    ports:
-      - "8003:8003"
-    depends_on:
-      - optonto-core-backend
-    volumes:
-      # .data 目录（读写，权限由 PathAccessController 代码层控制）
-      - ./.data:/app/.data
-      # 共享配置（DEEPSEEK_API_KEY 等）
-      - ./config:/app/config
-    env_file:
-      - ./config/.env
-    environment:
-      - TZ=Asia/Shanghai
-      - DATA_DIR=/app/.data
-      - THREADS_DIR=/app/.data/threads
-      - MEMORY_DIR=/app/.data/memory
-      - PORT=8003
-      - MCP_CONFIG_PATH=/app/config/mcp-config.json
-      # 内置本体查询 MCP 地址（内置对外工具面之一，只读查询）
-      - MCP_BUILTIN_URL=http://optonto-ontology-query-mcp:8002/mcp
-      # 内置公共函数 MCP 地址（内置固定项，与本体查询 MCP 同权：恒存在/恒启用/恒全选）
-      - MCP_BUILTIN_COMMON_FUNCTION_URL=http://optonto-common-function-mcp:8007/mcp
-    networks:
-      - optonto-net
+  # 平台内智能体（agent-backend:8003）已于 2026-12-04 下线：
+  # 平台只做「本体建模 + MCP/技能供给」，设计期 MCP 探针已迁入 core（/api/mcp-probe/*）。
 
   # ─── MySQL 数据库 ────────────────────────────────────────────
   optonto-mysql:
@@ -101,7 +72,6 @@ services:
     depends_on:
       - optonto-frontend
       - optonto-core-backend
-      - optonto-agent-backend
     networks:
       - optonto-net
 

@@ -11,14 +11,14 @@ import type { DataEngine } from '@/api/client';
 
 const mcpEngine = {
   name: 'QueryInventory', behavior_name: 'QueryInventory', title: '',
-  target: { server_url: 'http://biz:8004/mcp', tool_name: 'query_inventories', params: {}, response: {} },
+  target: { server_url: 'http://biz:8004/mcp', tool_name: 'query_inventories' },
   input_mapping: {}, output_mapping: {},
 } as unknown as DataEngine;
 
 /** 未配置目标（无 server_url / tool_name）的引擎：仅用于空态展示 */
 const unconfiguredEngine = {
   name: 'Unconfigured', behavior_name: 'Unconfigured', title: '',
-  target: { params: {}, response: {} },
+  target: { data_source_name: '', api_name: '' },
   input_mapping: {}, output_mapping: {},
 } as unknown as DataEngine;
 

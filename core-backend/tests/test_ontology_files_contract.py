@@ -161,6 +161,43 @@ class TestFieldMigration(ContractCase):
         self.assertEqual(data.behaviors[0].to_status, "")
 
 
+class TestTargetSchemaNotPersisted(ContractCase):
+    """契约 §2 数据引擎 target 形态（2026-12-04 方案 B：结构不落盘）
+
+    目标输入/输出结构的唯一权威是工具自身的 inputSchema/outputSchema（设计期实时探询）；
+    旧文件里的 params/response 残留键按 Pydantic extra='ignore' 读时丢弃，保存后物理消失。
+    """
+
+    def write_legacy_target(self) -> None:
+        self.write_ontology([{"name": "B1"}])
+        self.write_overlay("data_engines.yaml", "data_engines", [{
+            "name": "e1",
+            "behavior_name": "B1",
+            "target": {
+                "server_url": "http://x/mcp",
+                "tool_name": "query_b",
+                "params": {"materialCode": {"type": "string"}},
+                "response": {"result": {"type": "array"}},
+            },
+        }], wrap=True)
+
+    def test_旧结构快照读时丢弃(self) -> None:
+        self.write_legacy_target()
+        target = self.load().data_engines[0].target
+        self.assertFalse(hasattr(target, "params"))
+        self.assertFalse(hasattr(target, "response"))
+        self.assertEqual(target.tool_name, "query_b")   # 端点字段照常保留
+
+    def test_保存后结构快照物理消失(self) -> None:
+        self.write_legacy_target()
+        services.save_ontology_data(SC, ON, self.load())
+        written = yaml.safe_load((self.onto_dir / "data_engines.yaml").read_text(encoding="utf-8"))
+        engines = written["data_engines"] if isinstance(written, dict) else written
+        self.assertNotIn("params", engines[0]["target"])
+        self.assertNotIn("response", engines[0]["target"])
+        self.assertEqual(engines[0]["target"]["tool_name"], "query_b")
+
+
 class TestOpType(ContractCase):
     """契约 §3 操作类型推导（_resolve_op_type）——2026-09-07 起引擎不参与推导，空即 query"""
 

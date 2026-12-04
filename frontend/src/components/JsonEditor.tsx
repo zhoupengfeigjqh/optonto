@@ -11,9 +11,11 @@ interface Props {
   value: string;
   onChange: (value: string) => void;
   className?: string;
+  /** 只读：用于「结构预览」这类实时探询结果，能看层级但不能改（无 onChange 语义） */
+  readOnly?: boolean;
 }
 
-export default function JsonEditor({ value, onChange, className = '' }: Props) {
+export default function JsonEditor({ value, onChange, className = '', readOnly = false }: Props) {
   const editorRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChange);
@@ -45,10 +47,15 @@ export default function JsonEditor({ value, onChange, className = '' }: Props) {
           keymap.of(defaultKeymap),
           json(),
           oneDark,
-          EditorView.editable.of(true),
+          EditorView.editable.of(!readOnly),
           EditorView.theme({
             '&': { backgroundColor: 'transparent', height: '100%' },
-            '.cm-scroller': { fontFamily: "'Fira Code', 'Consolas', monospace", fontSize: '13px' },
+            // 固定高度容器内滚动（结构预览可能很长）
+            '.cm-scroller': {
+              fontFamily: "'Fira Code', 'Consolas', monospace",
+              fontSize: '13px',
+              overflow: 'auto',
+            },
             '.cm-content': { caretColor: '#e2e8f0', padding: '16px' },
             '&.cm-focused': { outline: 'none' },
             '.cm-gutters': { backgroundColor: 'transparent', borderRight: '1px solid rgba(255,255,255,0.05)' },

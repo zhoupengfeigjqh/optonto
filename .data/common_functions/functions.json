@@ -539,5 +539,72 @@
         "dateField"
       ]
     }
+  },
+  {
+    "name": "joinData",
+    "title": "数据关联",
+    "description": "按一个或多个同名字段把左右两个 JSON 记录集关联（inner / left / right）。关联字段为 null 或缺失的记录不参与匹配（SQL NULL 语义，两侧都是 null 也不算相等）；多对多按乘积展开；关联方式 left 保留未匹配的左记录（右表字段补 null），right 保留未匹配的右记录（左表字段补 null）；关联字段两侧等值，输出只保留一列；其余同名字段冲突时右表字段改名为「字段名_right」（仍冲突再加 _2、_3…）。不做类型转换（1 与 \"1\" 不匹配）。返回关联后的记录数组及条数。",
+    "response": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          },
+          "title": "关联结果",
+          "description": "关联后的记录数组"
+        },
+        "count": {
+          "type": "integer",
+          "title": "条数",
+          "description": "关联结果条数"
+        }
+      }
+    },
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "left": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          },
+          "title": "左数据集",
+          "description": "JSON 记录数组（对象列表）"
+        },
+        "right": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          },
+          "title": "右数据集",
+          "description": "JSON 记录数组（对象列表）"
+        },
+        "on": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "title": "关联字段",
+          "description": "一个或多个关联字段名，左右两侧同名"
+        },
+        "join_type": {
+          "type": "string",
+          "enum": [
+            "inner",
+            "left",
+            "right"
+          ],
+          "title": "关联方式",
+          "description": "inner=只保留匹配（默认）；left=保留全部左记录；right=保留全部右记录"
+        }
+      },
+      "required": [
+        "left",
+        "right",
+        "on"
+      ]
+    }
   }
 ]

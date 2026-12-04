@@ -578,16 +578,25 @@ class FunctionItem(BaseModel):
 
 
 class TargetApiConfig(BaseModel):
-    """目标 MCP 工具配置（引擎唯一形态 = MCP；url/method 属已删除的 HTTP 型，2026-10-31 移除）"""
+    """目标 MCP 工具配置（引擎唯一形态 = MCP；url/method 属已删除的 HTTP 型，2026-10-31 移除）。
+
+    结构（输入/输出字段）**不落盘**：唯一权威是工具自身的 inputSchema/outputSchema，
+    设计期由 ``/api/mcp-probe/tools`` 实时探询，运行期由执行器直连工具（映射只换名，不校验 schema）。
+    """
     data_source_name: str = Field("", description="数据源名称")
     api_name: str = Field("", description="接口名称")
-    params: dict = Field(default_factory=dict, description="输入参数")
-    response: dict = Field(default_factory=dict, description="输出结构")
     # 下游 MCP 服务与工具（落盘自包含，不引用外部注册表；引擎唯一形态=MCP）
     server_url: str = Field("", description="下游 MCP 服务地址（Streamable HTTP 端点，必填）")
     tool_name: str = Field("", description="下游 MCP 工具名（必填）")
     output_fields: list[str] = Field(default_factory=list, description="目标输出字段（无 outputSchema 时手工/试调录入，设计期参照）")
+    envelope: str = Field("auto", description="目标返回信封口径：auto | success_data_error | none（第三方 MCP 形状不受控时显式覆盖）")
     headers: dict = Field(default_factory=dict, description="连接下游 MCP 携带的 HTTP 头（远程鉴权，可选）")
+
+    @field_validator("envelope", mode="before")
+    @classmethod
+    def _norm_envelope(cls, v):
+        """值域外静默归一为 auto（值域类由 Pydantic 归一，不抛 422）。"""
+        return v if v in ("auto", "success_data_error", "none") else "auto"
 
 
 class DataEngineItem(BaseModel):

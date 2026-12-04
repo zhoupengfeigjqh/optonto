@@ -53,6 +53,12 @@ _SAMPLE_PARAMS = {
     "median": {"data": _ROWS, "field": "amount"},
     "std": {"data": _ROWS, "field": "amount"},
     "lastRecord": {"data": _ROWS, "dateField": "date"},
+    "joinData": {
+        "left": [{"id": 1, "region": "A"}, {"id": 2, "region": "B"}],
+        "right": [{"id": 1, "amount": 10}],
+        "on": ["id"],
+        "join_type": "inner",
+    },
 }
 
 

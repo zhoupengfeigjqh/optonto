@@ -15,6 +15,7 @@ from .ontology_refs import router as ontology_refs_router
 from .data_engines import router as data_engines_router
 from .mcp_ctl import router as mcp_ctl_router
 from .mcp_publish import router as mcp_publish_router
+from .mcp_probe import router as mcp_probe_router
 from .common_functions import router as common_functions_router
 from .skills import router as skills_router
 from .deploy import router as deploy_router

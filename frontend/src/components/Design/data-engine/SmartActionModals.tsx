@@ -1,12 +1,10 @@
 'use client';
 
 /**
- * 智能动作相关弹窗（自 DataEngineTable.tsx 抽取）。
+ * 智能映射相关弹窗（自 DataEngineTable.tsx 抽取）。
  *
- * 三个弹窗同属「智能对齐 / 智能映射」这一组能力，逻辑上内聚，故收在一个模块：
  * - AnalyzeResultModal：智能映射的分析结论（状态标签 + 结论 + 问题清单）
- * - SmartMappingConfirmModal：智能映射前的确认说明
- * - SmartAlignConfirmModal：智能对齐前的确认说明
+ * - SmartActionConfirmModal：智能映射前的确认说明
  *
  * 均为纯展示组件：结果与 loading 由父组件持有。
  */
@@ -63,7 +61,7 @@ interface ConfirmModalProps {
   children: React.ReactNode;
 }
 
-/** 智能动作的确认弹窗（说明文案 + 确认/取消），智能映射与智能对齐共用。 */
+/** 智能映射的确认弹窗（说明文案 + 确认/取消）。 */
 export function SmartActionConfirmModal({
   open, title, okText, loading, onConfirm, onCancel, children,
 }: ConfirmModalProps) {

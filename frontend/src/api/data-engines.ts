@@ -1,17 +1,23 @@
 /** 数据引擎（映射执行配置）接口 —— 自原 client.ts 拆出，行为不变。 */
 import { request } from './http';
 
+/** 目标接口配置：只记「调哪个工具的哪个端点」，不记工具的字段结构。
+ *
+ * 结构（输入/输出字段）唯一权威是工具自身的 inputSchema/outputSchema，
+ * 设计期由 `/api/mcp-probe/tools` 实时探询（见 data-engine/target-schema.ts），
+ * 不落盘、不手改；工具未声明 outputSchema 时才用 `output_fields` 作输出字段兜底。
+ */
 export interface TargetApiConfig {
   data_source_name: string;
   api_name: string;
-  params: Record<string, unknown>;
-  response: Record<string, unknown>;
   /** MCP 型引擎：下游 MCP 服务地址（Streamable HTTP 端点，选中即落盘） */
   server_url?: string;
   /** MCP 型引擎：下游工具名 */
   tool_name?: string;
-  /** 无 outputSchema 时手工/试调录入的目标输出字段（设计期参照） */
+  /** 工具未声明 outputSchema 时的输出字段名单（试调提取/手工录入，供输出映射下拉） */
   output_fields?: string[];
+  /** 目标返回信封口径：auto（默认，顶层 success 为布尔才认）/ success_data_error / none（整包即 data） */
+  envelope?: 'auto' | 'success_data_error' | 'none';
   /** 连接下游 MCP 携带的 HTTP 头（远程鉴权） */
   headers?: Record<string, string>;
 }
@@ -47,13 +53,10 @@ export const analyzeMapping = (ontologyId: string, name: string, body?: {
   );
 
 export const callBehavior = (ontologyId: string, name: string, params: Record<string, any>) =>
-  request<{ status_code: number; headers: Record<string, string>; data: any }>(
+  // 统一信封（2026-12-04）：失败是 success=false + error，不再有 status_code/headers
+  request<{ success: boolean; data: any; error: { code: string; message: string } | null }>(
     `/api/ontologies/${ontologyId}/behaviors/${encodeURIComponent(name)}/call`,
     { method: 'POST', body: JSON.stringify({ params }) }
   );
 
-export const smartAlign = (ontologyId: string, name: string) =>
-  request<{ params: Record<string, unknown>; response: Record<string, unknown> }>(
-    `/api/ontologies/${ontologyId}/data-engines/${encodeURIComponent(name)}/smart-align`,
-    { method: 'POST' }
-  );
+

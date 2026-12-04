@@ -19,10 +19,10 @@ concepts:
       unique: true
       required: true
       pattern: ^[A-Za-z0-9_-]+$
-  - name: enumAttrName
+  - name: status
     type: string
-    title: 枚举属性示例
-    description: 取值受限于固定集合时用 constraint.enum 表达（status 属性必须如此）
+    title: 状态
+    description: 生命周期状态；有生命周期的概念必须有且仅有一个 status，枚举值即状态全集
     example: 有效
     constraint:
       enum:
@@ -41,6 +41,48 @@ concepts:
   instance_label: attrName
   terms:
   - 采购记录
+- name: RelatedConcept
+  description: 被关联的概念（用于对象关系与概念关系示例）
+  attributes:
+  - name: attrName
+    type: string
+    title: 关联属性
+    description: 与 ConceptName 的连接字段
+    example: 'A-001'
+    constraint:
+      required: true
+  title: 关联概念
+- name: ParentConcept
+  description: 父概念（用于继承与属性收窄示例）
+  attributes:
+  - name: attrName
+    type: string
+    title: 连接字段
+    description: 父子概念共享的连接字段，子概念不得重复声明
+    example: 'A-001'
+    constraint:
+      required: true
+  - name: parentAttrName
+    type: string
+    title: 可收窄属性
+    description: 供子概念通过 attribute_restrictions 收窄
+    example: 有效
+    constraint:
+      enum:
+      - 有效
+      - 无效
+      required: true
+  title: 父概念
+  instance_label: attrName
+- name: ChildConcept
+  description: 子概念（单父继承，只允许收窄）
+  attributes:
+  - name: childOnlyAttr
+    type: string
+    title: 子概念自有属性
+    description: 子概念新增的属性；父概念已有属性不得重复声明
+    example: 子类值
+  title: 子概念
   sub_class_of: ParentConcept
   attribute_restrictions:
     parentAttrName:
@@ -53,35 +95,35 @@ concept_relations:
   target: ParentConcept
   source_attr: attrName
   target_attr: attrName
-- name: ProcurementOrderEquivalentClassPurchaseOrder
-  title: 采购订单与采购单等价
+- name: ConceptNameEquivalentClassRelatedConcept
+  title: 概念与关联概念等价
   relation_type: EquivalentClass
-  source: ProcurementOrder
-  target: PurchaseOrder
+  source: ConceptName
+  target: RelatedConcept
   description: 同一业务对象的不同叫法，内涵与外延一致
-- name: DraftOrderDisjointWithSubmittedOrder
-  title: 草稿订单与已提交订单互斥
+- name: ParentConceptDisjointWithRelatedConcept
+  title: 父概念与关联概念互斥
   relation_type: DisjointWith
-  source: DraftOrder
-  target: SubmittedOrder
-  description: 同一订单不能同时处于两种状态
+  source: ParentConcept
+  target: RelatedConcept
+  description: 两个概念的外延互不重叠
 relations:
-- name: HasDetail
-  source: SourceConcept
-  target: TargetConcept
-  cardinality: 1:N
-  relation_type:
-  - Functional
+- name: HasRelatedConcept
+  source: ConceptName
+  target: RelatedConcept
+  cardinality: N:1
   source_attr: attrName
   target_attr: attrName
   description: 关系描述
   title: 关系展示名称
+  relation_type:
+  - Functional
 functions:
 - name: sumRawNotArrivalQty
   title: 原材料未到位数
   description: 根据传入的数据包指定的原材料，过滤掉到位时间小于当前时间的部分，对剩余部分的到位数arrivalQuantity求和。
   related_concepts:
-  - PurchaseRecord
+  - ConceptName
   params:
     filterRawMaterialName:
       type: string
@@ -126,6 +168,28 @@ functions:
       example: 100
   code_file: functions/sumRawNotArrivalQty.py
   type: CALCULATION
+- name: checkOrderAmount
+  title: 订单金额校验
+  description: 校验订单金额是否在允许范围内，返回统一判断结论。
+  related_concepts:
+  - ConceptName
+  params:
+    amount:
+      type: number
+      title: 订单金额
+      example: 1500
+      required: true
+  response:
+    pass:
+      type: boolean
+      title: 校验是否通过
+      example: true
+    reason:
+      type: string
+      title: 校验说明
+      example: 金额在允许范围内
+  code_file: functions/checkOrderAmount.py
+  type: VALIDATION
 behaviors:
 - name: CreateOrder
   description: 行为描述
@@ -181,26 +245,18 @@ behaviors:
             required: true
             example: 10
   response:
-    code:
+    orderId:
+      type: string
+      title: 订单编号
+      example: ORD001
+    total:
       type: number
-      title: 状态码
-      example: 0
-    data:
-      type: object
-      title: 返回数据
-      properties:
-        orderId:
-          type: string
-          title: 订单编号
-          example: ORD001
-        total:
-          type: number
-          title: 订单总额
-          example: 1500.5
+      title: 订单总额
+      example: 1500.5
   concept: ConceptName
-  from_status: 原状态（command 行为填写，取自关联概念 status 属性的枚举；query 行为留空）
-  to_status: 新状态（command 行为填写，同上；query 行为留空）
   title: 行为展示名称
+  from_status: ''
+  to_status: 有效
 - name: QueryOrderSQL
   description: 根据订单状态查询订单明细
   op_type: query
@@ -216,19 +272,19 @@ behaviors:
       required: false
       example: '2026-01-01'
   response:
-    code:
-      type: number
-      example: 0
-    data:
+    result:
       type: array
+      title: 订单明细
       items:
         type: object
         properties:
           orderId:
             type: string
+            title: 订单编号
             example: ORD001
           amount:
             type: number
+            title: 订单金额
             example: 1500
   concept: ConceptName
   title: SQL查询订单
@@ -238,8 +294,9 @@ rules:
   behavior: CreateOrder
   related_functions:
   - sumRawNotArrivalQty
+  - checkOrderAmount
   title: 规则展示名称
-  position: 前置/后置
+  position: 前置
   data_supplements:
   - QueryOrderSQL
 processes:

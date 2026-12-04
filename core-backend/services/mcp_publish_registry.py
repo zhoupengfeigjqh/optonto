@@ -47,7 +47,7 @@ CONTAINER_PREFIX = "optonto-mcp-publish-"
 
 RESERVED_CONTAINER_NAMES = frozenset({
     "optonto-frontend", "optonto-nginx", "optonto-mysql", "optonto-core-backend",
-    "optonto-agent-backend", "optonto-business-backend",
+    "optonto-business-backend",
     "optonto-ontology-query-mcp", "optonto-common-function-mcp",
     "optonto-ontology-function-executor",
     "optonto-data-engine-executor", "optonto-business-mcp",
@@ -163,8 +163,8 @@ def validate_ontology_id(value) -> str:
 # 统一信封说明（追加到 description 尾部；response 声明描述的是 data 内容）
 _ENVELOPE_NOTE = "。返回为统一信封 {\"success\": bool, \"data\": 业务数据, \"error\": 业务失败信息}"
 _BEHAVIOR_ENVELOPE_NOTE = (
-    "。返回为执行结果信封 {\"status_code\": int, \"data\": 业务数据}；"
-    "下游返回非 2xx 时以错误形式抛出（不会静默返回失败数据）"
+    "。返回为统一信封 {\"success\": bool, \"data\": 业务数据, \"error\": 业务失败信息}；"
+    "业务系统明确拒绝时 success=false（重试无效），不可达/超时/5xx 以错误形式抛出"
 )
 
 

@@ -23,7 +23,6 @@ import {
   ALL_PUBLISH_KINDS, ALL_PUBLISH_TRANSPORTS,
   PublishedService, PublishKind, PublishTransport,
 } from '@/api/client';
-import { getMCPConfig } from '@/api/agent-client';
 import { FixedServiceCard, PublishedServiceCard } from './mcp-publish/cards';
 import { ConfigModalView, ToolsModal } from './mcp-publish/PublishModals';
 import { ServiceGrid } from './mcp-publish/ServiceGrid';
@@ -31,7 +30,7 @@ import {
   CardKey, CardState, EXEC_NOTE, FIXED_SERVICES, FixedServiceDef, INIT,
   KIND_LABEL, SelectableItem, ToolInfo, TRANSPORT_OPTION_LABEL,
 } from './mcp-publish/catalog';
-import { ConfigModalContent, findServiceEntry, staticServiceConfig } from './mcp-publish/config-snippets';
+import { ConfigModalContent, staticServiceConfig } from './mcp-publish/config-snippets';
 import { readyBehaviorNames } from './mcp-publish/readiness';
 
 /**
@@ -248,45 +247,21 @@ export default function MCPPublish({ ontologyId }: { ontologyId: string }) {
   const showPublishedConfig = async (svc: PublishedService) => {
     try {
       const cfg = await getPublishedClientConfig(svc.name, host);
-      // 同一发布有两种地址（用途不同）：第一段给平台外的 AI 客户端；第二段给本平台 Agent
-      // （它在容器里，localhost 指向它自己 —— 必须走容器名 + 容器内端口）。
-      const inner = cfg.internal_mcpServers;
+      // 片段只服务平台外的 AI 客户端（平台内 Agent 已于 2026-12-04 下线，容器内地址那一段无人消费）
       setConfigModal({
         title: `自建发布「${svc.name}」客户端配置`,
         json: JSON.stringify({ mcpServers: cfg.mcpServers }, null, 2),
-        note: `第一段给平台外的 AI 客户端（Claude / Cursor 等）：宿主地址 + X-MCP-Token 请求头（令牌 ${svc.token}）。\n`
-          + '在本平台内使用时，复制第二段（容器内地址），到「MCP 配置」页点「粘贴配置」导入即可。\n'
+        note: `给平台外的 AI 客户端（Claude / Cursor / 外部编排器）：宿主地址 + X-MCP-Token 请求头（令牌 ${svc.token}）。\n`
           + `执行链路：${EXEC_NOTE[svc.kind]}，故 ${svc.kind === 'ontology_function' ? '本体函数执行服务' : '数据引擎执行服务'}需处于运行状态。`,
-        extra: inner ? [{
-          label: '本平台 Agent（容器内地址，粘进「MCP 配置」）',
-          json: JSON.stringify({ mcpServers: inner }, null, 2),
-        }] : undefined,
       });
     } catch (e: any) {
       message.error('生成客户端配置失败: ' + e.message);
     }
   };
 
-  /**
-   * 查看配置片段：全部走静态两段生成（与自建发布同构）。
-   *
-   * 业务系统是唯一**非内置**的对外服务，需要去「MCP 配置」页取它登记的请求头（若配了鉴权）；
-   * 读配置失败或未登记都**不阻断**——片段照给（无 headers），只在说明里提示，绝不整条回显内部条目。
-   */
-  const openConfig = async (def: FixedServiceDef) => {
-    if (def.key !== 'business') {
-      setConfigModal(staticServiceConfig(def, host));
-      return;
-    }
-    try {
-      const cfg = await getMCPConfig();
-      const entry = findServiceEntry(def, cfg.servers);
-      // 空对象也按“没配请求头”处理：片段里不出现 `headers: {}`（客户端会当成要发一个空头集合）
-      const headers = entry?.headers && Object.keys(entry.headers).length > 0 ? entry.headers : undefined;
-      setConfigModal(staticServiceConfig(def, host, { headers, registered: !!entry }));
-    } catch (e: any) {
-      setConfigModal(staticServiceConfig(def, host, { configError: e.message }));
-    }
+  /** 查看配置片段：静态生成（业务系统无鉴权头，不再读平台 MCP 配置）。 */
+  const openConfig = (def: FixedServiceDef) => {
+    setConfigModal(staticServiceConfig(def, host));
   };
 
   /**

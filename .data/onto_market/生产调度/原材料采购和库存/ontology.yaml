@@ -587,8 +587,18 @@ behaviors:
       title: 原材料名称
       required: true
       example: 高强度钢板
+    unit:
+      type: string
+      title: 单位
+      required: true
+      example: 吨
+    arrivalTime:
+      type: string
+      title: 到位时间
+      required: true
+      example: '2023-11-10'
     arrivalQuantity:
-      type: number
+      type: integer
       title: 到位数量
       required: true
       example: 50
@@ -597,11 +607,6 @@ behaviors:
       title: 供应商名称
       required: true
       example: XX钢铁集团
-    arrivalTime:
-      type: string
-      title: 到位时间
-      required: true
-      example: '2023-11-10'
     relatedOrderId:
       type: string
       title: 关联订单编号
@@ -612,66 +617,55 @@ behaviors:
       title: 关联订单名称
       required: false
       example: 客户A-项目X订单
+  response:
+    purchaseRecordId:
+      type: string
+      title: 采购单号
+      example: PO-20231027-001
+    rawMaterialId:
+      type: string
+      title: 原材料编号
+      example: RM-001
+    rawMaterialName:
+      type: string
+      title: 原材料名称
+      example: 高强度钢板
+    purchaseTime:
+      type: string
+      title: 采购时间
+      example: '2023-10-27'
+    arrivalTime:
+      type: string
+      title: 到位时间
+      example: '2023-11-10'
+    arrivalQuantity:
+      type: number
+      title: 到位数量
+      example: 50
     unit:
       type: string
       title: 单位
-      required: true
       example: 吨
-  response:
-    code:
-      type: integer
-      example: 0
-    data:
-      type: object
-      properties:
-        purchaseRecordId:
-          type: string
-          title: 采购单号
-          example: PO-20231027-001
-        rawMaterialId:
-          type: string
-          title: 原材料编号
-          example: RM-001
-        rawMaterialName:
-          type: string
-          title: 原材料名称
-          example: 高强度钢板
-        purchaseTime:
-          type: string
-          title: 采购时间
-          example: '2023-10-27'
-        arrivalTime:
-          type: string
-          title: 到位时间
-          example: '2023-11-10'
-        arrivalQuantity:
-          type: number
-          title: 到位数量
-          example: 50
-        unit:
-          type: string
-          title: 单位
-          example: 吨
-        supplierName:
-          type: string
-          title: 供应商名称
-          example: XX钢铁集团
-        relatedOrderId:
-          type: string
-          title: 关联订单编号
-          example: SO-20231025-001
-        relatedOrderName:
-          type: string
-          title: 关联订单名称
-          example: 客户A-项目X订单
-        leadTime:
-          type: number
-          title: 等待周期
-          example: 14
-        status:
-          type: string
-          title: 状态
-          example: 待入库
+    supplierName:
+      type: string
+      title: 供应商名称
+      example: XX钢铁集团
+    relatedOrderId:
+      type: string
+      title: 关联订单编号
+      example: SO-20231025-001
+    relatedOrderName:
+      type: string
+      title: 关联订单名称
+      example: 客户A-项目X订单
+    leadTime:
+      type: number
+      title: 等待周期
+      example: 14
+    status:
+      type: string
+      title: 状态
+      example: 待入库
   concept: PurchaseRecord
   title: 创建原材料采购单
   from_status: ''
@@ -686,24 +680,18 @@ behaviors:
       required: true
       example: PO-20231027-001
   response:
-    code:
-      type: integer
-      example: 0
-    data:
-      type: object
-      properties:
-        purchaseRecordId:
-          type: string
-          title: 采购单号
-          example: PO-20231027-001
-        rawMaterialId:
-          type: string
-          title: 原材料ID
-          example: CRX001
-        rawMaterialName:
-          type: string
-          title: 原材料名称
-          example: 高强度钢板
+    purchaseRecordId:
+      type: string
+      title: 采购单号
+      example: PO-20231027-001
+    rawMaterialId:
+      type: string
+      title: 原材料ID
+      example: CRX001
+    rawMaterialName:
+      type: string
+      title: 原材料名称
+      example: 高强度钢板
   concept: PurchaseRecord
   title: 取消原材料采购单
   from_status: ''
@@ -718,24 +706,18 @@ behaviors:
       required: true
       example: PO-20231027-001
   response:
-    code:
-      type: integer
-      example: 0
-    data:
-      type: object
-      properties:
-        purchaseRecordId:
-          type: string
-          title: 采购单号
-          example: PO-20231027-001
-        rawMaterialId:
-          type: string
-          title: 原材料ID
-          example: CRX001
-        rawMaterialName:
-          type: string
-          title: 原材料名称
-          example: 高强度钢板
+    purchaseRecordId:
+      type: string
+      title: 采购单号
+      example: PO-20231027-001
+    rawMaterialId:
+      type: string
+      title: 原材料ID
+      example: CRX001
+    rawMaterialName:
+      type: string
+      title: 原材料名称
+      example: 高强度钢板
   concept: PurchaseRecord
   title: 入库原材料
   from_status: ''
@@ -755,10 +737,7 @@ behaviors:
       required: false
       example: 高强度钢板
   response:
-    code:
-      type: integer
-      example: 0
-    data:
+    result:
       type: array
       items:
         type: object
@@ -819,10 +798,7 @@ behaviors:
       required: false
       example: 高强度钢板
   response:
-    code:
-      type: integer
-      example: 0
-    data:
+    result:
       type: array
       items:
         type: object
@@ -890,10 +866,7 @@ behaviors:
       required: false
       example: 高强度钢板
   response:
-    code:
-      type: integer
-      example: 0
-    data:
+    result:
       type: array
       items:
         type: object
@@ -933,10 +906,7 @@ behaviors:
       required: false
       example: 钢板008
   response:
-    code:
-      type: integer
-      example: 0
-    data:
+    result:
       type: array
       items:
         type: object
@@ -978,13 +948,11 @@ behaviors:
       type: string
       title: 原材料名称
       required: false
-      example: 钢板008
+      example: 高强度钢板
   response:
-    code:
-      type: integer
-      example: 0
-    data:
+    result:
       type: array
+      title: 供货能力列表
       items:
         type: object
         properties:
@@ -992,18 +960,30 @@ behaviors:
             type: string
             title: 供应商名称
             example: 宝钢钢铁集团
+          address:
+            type: string
+            title: 地址
+            example: 上海市宝山区宝钢路1号
+          contactPerson:
+            type: string
+            title: 联系人
+            example: 张建国
+          contactPhone:
+            type: string
+            title: 联系电话
+            example: '13800131001'
           rawMaterialId:
             type: string
-            title: 原材料ID
+            title: 原材料编号
             example: RM-001
           rawMaterialName:
             type: string
             title: 原材料名称
             example: 高强度钢板
           leadTime:
-            type: number
-            title: 交货周期
-            example: 100
+            type: integer
+            title: 交货周期（天）
+            example: 7
   concept: DeliveryCapability
   title: 查询供应商供货能力
   from_status: ''
@@ -1093,7 +1073,7 @@ rules:
         operator: eq
         values:
         - 'true'
-    pass_message: 关联订单校验通过，可创建采购单
+    pass_message: 关联订单校验通过，可以创建采购单
     fail_message: 关联订单不存在，禁止创建采购单
 processes:
 - name: ProcureAndReceiveRawMaterial

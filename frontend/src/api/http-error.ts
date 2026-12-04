@@ -3,8 +3,7 @@
  *
  * 服务端契约：
  * - core-backend：`{code, message, detail}`（detail 为字符串）
- * - agent-backend：`{code, message, detail, error}`（error 为兼容别名）
- * - 网关/代理异常：可能返回非 JSON 或空体
+ * - 网关/代理异常：可能返回非 JSON 或空体，历史响应里还可能带 `error` 别名
  *
  * 兼容三种历史形态：`message` 字符串 → `detail` 字符串 → `detail` 数组（FastAPI 校验错误）。
  * 独立成模块是为了让错误解析可被单测直接覆盖（原先内联在两个 client 中，无法测到分支）。

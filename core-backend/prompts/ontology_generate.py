@@ -51,14 +51,15 @@ ONTOLOGY_GENERATE_PROMPT_TEMPLATE = """你是一个本体建模专家。请根�
 - `relation_type` 必须与基数自洽（站在「源→目标」方向理解）：`N:1`→Functional、`1:N`→InverseFunctional、`1:1`→两者都有、`N:M`→留空。
 
 ## functions
-- `related_concepts` 不得为空；`response.data` 内**每个字段都必须有 `type` 与 `title`**，结论字段原子且可比较——布尔结论用 `pass`、数值结论单列指标、明细用数组 + `items[].xxx`，禁止把多个结论拼成一段文本。
-- VALIDATION 型函数的 `data` 必须含 `pass`（boolean）与 `reason`（string）；阈值、基准值、限定范围等口径以 `params` 暴露，不写死在描述里。
+- `related_concepts` 不得为空；`response` 内**每个字段都必须有 `type` 与 `title`**。`response` 直接描述函数返回信封里的 `data` 内容，**禁止输出 `success` / `data` / `error` / `result` 等包装层**；结论字段原子且可比较——布尔结论用 `pass`、数值结论单列指标、明细用数组 + `items[].xxx`，禁止把多个结论拼成一段文本。
+- VALIDATION 型函数的 `response` 必须含 `pass`（boolean）与 `reason`（string）；阈值、基准值、限定范围等口径以 `params` 暴露，不写死在描述里。
 
 ## behaviors
 - 关联概念为单一值（字段 `concept`，禁止数组）；command 行为必须填写 `from_status` / `to_status`，取值必须来自其关联概念 status 属性的 `constraint.enum`（创建类行为 `from_status` 留空）；query 行为两者留空。
+- `response` 只描述业务数据（即行为返回信封里的 `data` 内容），每个字段必须有 `type` 与 `title`；**禁止输出 `code` / `data` / `status_code` 等包装层**。查询类行为把数组放进 `result` 字段（`response.result` 为 array），不使用根数组形态。
 
 ## rules
-- 绑定行为为单一值（字段 `behavior`，禁止数组）；约束逻辑由 `related_functions`（关联函数列表）承载——只能引用本本体 functions 段已声明的函数名（或公共函数名）；其中**本体函数且 `type=VALIDATION` 者为判断函数**（返回统一信封并在 data 内携带 `{{"pass": bool, "reason": str}}`，运行期规则闸据此真阻断主行为）；CALCULATION 等其他类型承担取数/计算；没有合适函数时留空数组。`data_supplements` 填规则判断需额外拉取的 query 行为名（可留空，前端按关联函数声明关联的概念自动推导）。
+- 绑定行为为单一值（字段 `behavior`，禁止数组）；约束逻辑由 `related_functions`（关联函数列表）承载——只能引用本本体 functions 段已声明的函数名（或公共函数名）；其中**本体函数且 `type=VALIDATION` 者为判断函数**（运行期返回统一信封，`data` 内携带 `{{"pass": bool, "reason": str}}`；配置层 `response` 只写该 `data` 内容，即 `pass` / `reason` 直接位于 `response` 根上）；CALCULATION 等其他类型承担取数/计算；没有合适函数时留空数组。`data_supplements` 填规则判断需额外拉取的 query 行为名（可留空，前端按关联函数声明关联的概念自动推导）。
 - 禁止输出任何已废弃的历史字段（旧条件树、独立裁决函数字段等一律不得生成）；`rule_design`（规则设计：combine/groups/conditions 的条件组合与 pass_message/fail_message）**也不得输出**——它由设计面的「规则设计」智能生成，需求文档只承载规则的 description（详细描述）。
 
 # 五、范围与分段（硬约束，最高优先级）

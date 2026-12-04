@@ -3,6 +3,7 @@
 
 锁定强制约束：input/outputSchema 必填（映射页自动提取的权威来源）、
 endpoint 方法白名单、工具名唯一——配置错误必须启动即炸，不静默跳过。
+另锁 title（工具中文名，经 Tool.title 透传到前端下拉）为可选字符串。
 """
 import sys
 from pathlib import Path
@@ -42,6 +43,17 @@ def test_real_tools_yaml_loads():
     assert "query_purchase_records" in decls
     # 强制 outputSchema 的全量断言：映射页依赖它做自动提取
     assert all(t.get("outputSchema") for t in decls.values())
+
+
+def test_real_tools_yaml_all_have_title():
+    """前端「目标接口设置」下拉的中文名来自 Tool.title，8 个业务工具都必须声明。"""
+    decls = load_tool_decls(REAL_TOOLS_YAML)
+    assert all(t.get("title") for t in decls.values())
+
+
+def test_title_must_be_string(tmp_path):
+    with pytest.raises(ValueError, match="title"):
+        load_tool_decls(_write(tmp_path, [_valid(title=123)]))
 
 
 def test_missing_output_schema_rejected(tmp_path):

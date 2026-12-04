@@ -5,101 +5,10 @@ data_engines:
   target:
     data_source_name: aps
     api_name: 创建采购单
-    params:
-      rawMaterialId:
-        type: string
-        title: 原材料ID
-        required: true
-        example: RM-001
-      rawMaterialName:
-        type: string
-        title: 原材料名称
-        required: true
-        example: 高强度钢板
-      unit:
-        type: string
-        title: 单位 (吨/千件/桶/千米)
-        required: true
-        example: 吨
-      supplierName:
-        type: string
-        title: 供应商名称
-        required: true
-        example: 宝钢钢铁集团
-      arrivalTime:
-        type: string
-        title: 到货日期 (yyyy-MM-dd)
-        required: true
-        example: '2026-08-01'
-      arrivalQuantity:
-        type: number
-        title: 到货数量
-        required: true
-        example: 100
-      relatedOrderId:
-        type: string
-        title: 关联客户订单ID
-        required: false
-        example: SO-20231001-001
-      relatedOrderName:
-        type: string
-        title: 关联客户订单名称
-        required: false
-        example: 2023年10月-A客户-建筑钢结构
-    response:
-      code:
-        type: number
-        example: 0
-      result:
-        type: object
-        properties:
-          purchaseOrderId:
-            type: string
-            title: 采购单号
-            example: PO-20260716-026
-          rawMaterialId:
-            type: string
-            title: 原材料ID
-            example: RM-001
-          rawMaterialName:
-            type: string
-            title: 原材料名称
-            example: 高强度钢板
-          unit:
-            type: string
-            title: 单位
-            example: 吨
-          purchaseTime:
-            type: string
-            title: 采购时间
-            example: '2026-07-16'
-          arrivalTime:
-            type: string
-            title: 到货日期
-            example: '2026-08-01'
-          arrivalQuantity:
-            type: number
-            title: 到货数量
-            example: 100
-          supplierName:
-            type: string
-            title: 供应商名称
-            example: 宝钢钢铁集团
-          relatedOrderId:
-            type: string
-            title: 关联客户订单ID
-            example: SO-20231001-001
-          relatedOrderName:
-            type: string
-            title: 关联客户订单名称
-            example: 2023年10月-A客户-建筑钢结构
-          status:
-            type: string
-            title: 状态
-            example: 待入库
     server_url: http://optonto-business-mcp:8004/mcp
     tool_name: create_purchase_record
     output_fields: []
+    envelope: auto
     headers: {}
   input_mapping:
     rawMaterialId: rawMaterialId
@@ -111,526 +20,165 @@ data_engines:
     relatedOrderName: relatedOrderName
     unit: unit
   output_mapping:
-    code: code
-    data: result
-    data.purchaseRecordId: result.purchaseOrderId
-    data.rawMaterialId: result.rawMaterialId
-    data.rawMaterialName: result.rawMaterialName
-    data.purchaseTime: result.purchaseTime
-    data.arrivalTime: result.arrivalTime
-    data.arrivalQuantity: result.arrivalQuantity
-    data.unit: result.unit
-    data.supplierName: result.supplierName
-    data.relatedOrderId: result.relatedOrderId
-    data.relatedOrderName: result.relatedOrderName
-    data.leadTime: ''
-    data.status: result.status
+    purchaseRecordId: purchaseOrderId
+    rawMaterialId: rawMaterialId
+    rawMaterialName: rawMaterialName
+    purchaseTime: purchaseTime
+    arrivalTime: arrivalTime
+    arrivalQuantity: arrivalQuantity
+    unit: unit
+    supplierName: supplierName
+    relatedOrderId: relatedOrderId
+    relatedOrderName: relatedOrderName
+    leadTime: ''
+    status: status
 - name: CancelPurchaseRecord
   title: 取消原材料采购单
   behavior_name: CancelPurchaseRecord
   target:
     data_source_name: aps
     api_name: 取消原材料采购单
-    params:
-      purchaseOrderId:
-        type: string
-        title: 采购单号
-        required: true
-        example: PO-20260716-026
-    response:
-      code:
-        type: number
-        example: 0
-      result:
-        type: object
-        properties:
-          purchaseOrderId:
-            type: string
-            title: 采购单号
-            example: PO-20260716-026
-          rawMaterialId:
-            type: string
-            title: 原材料ID
-            example: RM-001
-          rawMaterialName:
-            type: string
-            title: 原材料名称
-            example: 高强度钢板
-          status:
-            type: string
-            title: 状态
-            example: 已取消
     server_url: http://optonto-business-mcp:8004/mcp
     tool_name: cancel_purchase_record
     output_fields: []
+    envelope: auto
     headers: {}
   input_mapping:
     purchaseRecordId: purchaseOrderId
   output_mapping:
-    code: code
-    data: result
-    data.purchaseRecordId: result.purchaseOrderId
-    data.rawMaterialId: result.rawMaterialId
-    data.rawMaterialName: result.rawMaterialName
+    purchaseRecordId: purchaseOrderId
+    rawMaterialId: rawMaterialId
+    rawMaterialName: rawMaterialName
 - name: ReceiveRawMaterial
   title: 入库原材料
   behavior_name: ReceiveRawMaterial
   target:
     data_source_name: aps
     api_name: 入库原材料
-    params:
-      purchaseOrderId:
-        type: string
-        title: 采购单号
-        required: true
-        example: PO-20260716-026
-    response:
-      code:
-        type: number
-        example: 0
-      result:
-        type: object
-        properties:
-          purchaseOrderId:
-            type: string
-            title: 采购单号
-            example: PO-20260716-026
-          rawMaterialId:
-            type: string
-            title: 原材料ID
-            example: RM-001
-          rawMaterialName:
-            type: string
-            title: 原材料名称
-            example: 高强度钢板
-          unit:
-            type: string
-            title: 单位
-            example: 吨
-          arrivalQuantity:
-            type: number
-            title: 到货数量
-            example: 100
-          status:
-            type: string
-            title: 状态
-            example: 已入库
     server_url: http://optonto-business-mcp:8004/mcp
     tool_name: receive_purchase_record
     output_fields: []
+    envelope: auto
     headers: {}
   input_mapping:
     purchaseRecordId: purchaseOrderId
   output_mapping:
-    code: code
-    data: result
-    data.purchaseRecordId: result.purchaseOrderId
-    data.rawMaterialId: result.rawMaterialId
-    data.rawMaterialName: result.rawMaterialName
+    purchaseRecordId: purchaseOrderId
+    rawMaterialId: rawMaterialId
+    rawMaterialName: rawMaterialName
 - name: QueryInventory
   title: 查询原材料库存信息
   behavior_name: QueryInventory
   target:
     data_source_name: aps
     api_name: 查询原材料库存
-    params:
-      rawMaterialId:
-        type: string
-        title: 原材料ID
-        required: false
-        example: RM-001
-      rawMaterialName:
-        type: string
-        title: 原材料名称，模糊匹配
-        required: false
-        example: 高强度钢板
-    response:
-      code:
-        type: number
-        example: 0
-      result:
-        type: array
-        items:
-          type: object
-          properties:
-            rawMaterialId:
-              type: string
-              title: 原材料ID
-              example: RM-001
-            rawMaterialName:
-              type: string
-              title: 原材料名称
-              example: 高强度钢板
-            unit:
-              type: string
-              title: 单位
-              example: 吨
-            pendingReceiptQuantity:
-              type: number
-              title: 待入库量
-              example: 0
-            cumulativeStockQuantity:
-              type: number
-              title: 累计库存量
-              example: 2400
-            availableQuantity:
-              type: number
-              title: 可用库存
-              example: 1800
-            consumedQuantity:
-              type: number
-              title: 已消耗量
-              example: 600
-            createdAt:
-              type: string
-              title: 创建时间
-              example: '2026-07-15T22:33:33'
-            updatedAt:
-              type: string
-              title: 更新时间
-              example: '2026-07-15T22:33:33'
     server_url: http://optonto-business-mcp:8004/mcp
     tool_name: query_inventories
     output_fields: []
+    envelope: auto
     headers: {}
   input_mapping:
     rawMaterialId: rawMaterialId
     rawMaterialName: rawMaterialName
   output_mapping:
-    code: code
-    data: result
-    data[*].inventoryId: ''
-    data[*].rawMaterialId: result[*].rawMaterialId
-    data[*].rawMaterialName: result[*].rawMaterialName
-    data[*].materialType: ''
-    data[*].pendingReceiptQuantity: result[*].pendingReceiptQuantity
-    data[*].cumulativeStockQuantity: result[*].cumulativeStockQuantity
-    data[*].availableStock: result[*].availableQuantity
-    data[*].unit: result[*].unit
+    result: result
+    result[*].inventoryId: ''
+    result[*].rawMaterialId: result[*].rawMaterialId
+    result[*].rawMaterialName: result[*].rawMaterialName
+    result[*].materialType: ''
+    result[*].pendingReceiptQuantity: result[*].pendingReceiptQuantity
+    result[*].cumulativeStockQuantity: result[*].cumulativeStockQuantity
+    result[*].availableStock: result[*].availableQuantity
+    result[*].unit: result[*].unit
 - name: QueryPurchaseRecords
   title: 查询原材料采购单信息
   behavior_name: QueryPurchaseRecords
   target:
     data_source_name: aps
     api_name: 查询原材料采购订单
-    params:
-      purchaseOrderId:
-        type: string
-        title: 采购单号
-        required: false
-        example: PO-20260716-026
-      rawMaterialId:
-        type: string
-        title: 原材料ID
-        required: false
-        example: RM-001
-      rawMaterialName:
-        type: string
-        title: 原材料名称，模糊匹配
-        required: false
-        example: 高强度钢板
-      relatedOrderId:
-        type: string
-        title: 关联订单ID
-        required: false
-        example: SO-20231001-001
-    response:
-      code:
-        type: number
-        example: 0
-      result:
-        type: array
-        items:
-          type: object
-          properties:
-            purchaseOrderId:
-              type: string
-              title: 采购单号
-              example: PO-20260716-026
-            rawMaterialId:
-              type: string
-              title: 原材料ID
-              example: RM-001
-            rawMaterialName:
-              type: string
-              title: 原材料名称
-              example: 高强度钢板
-            unit:
-              type: string
-              title: 单位
-              example: 吨
-            purchaseTime:
-              type: string
-              title: 采购时间
-              example: '2026-07-16'
-            arrivalTime:
-              type: string
-              title: 到位时间
-              example: '2026-08-01'
-            arrivalQuantity:
-              type: number
-              title: 到位数量
-              example: 100
-            supplierName:
-              type: string
-              title: 供应商名称
-              example: 宝钢钢铁集团
-            relatedOrderId:
-              type: string
-              title: 关联订单ID
-              example: SO-20231001-001
-            relatedOrderName:
-              type: string
-              title: 关联订单名称
-              example: 2023年10月-A客户-建筑钢结构
-            status:
-              type: string
-              title: 状态
-              example: 已入库
-            createdAt:
-              type: string
-              title: 创建时间
-              example: '2026-07-15T22:33:33'
-            updatedAt:
-              type: string
-              title: 更新时间
-              example: '2026-07-15T22:33:33'
     server_url: http://optonto-business-mcp:8004/mcp
     tool_name: query_purchase_records
     output_fields: []
+    envelope: auto
     headers: {}
   input_mapping:
     purchaseRecordId: purchaseOrderId
     rawMaterialId: rawMaterialId
     rawMaterialName: rawMaterialName
   output_mapping:
-    code: code
-    data: result
-    data[*].purchaseRecordId: result[*].purchaseOrderId
-    data[*].rawMaterialId: result[*].rawMaterialId
-    data[*].rawMaterialName: result[*].rawMaterialName
-    data[*].purchaseTime: result[*].purchaseTime
-    data[*].arrivalTime: result[*].arrivalTime
-    data[*].arrivalQuantity: result[*].arrivalQuantity
-    data[*].unit: result[*].unit
-    data[*].supplierName: result[*].supplierName
-    data[*].relatedOrderId: result[*].relatedOrderId
-    data[*].relatedOrderName: result[*].relatedOrderName
-    data[*].leadTime: ''
+    result: result
+    result[*].purchaseRecordId: result[*].purchaseOrderId
+    result[*].rawMaterialId: result[*].rawMaterialId
+    result[*].rawMaterialName: result[*].rawMaterialName
+    result[*].purchaseTime: result[*].purchaseTime
+    result[*].arrivalTime: result[*].arrivalTime
+    result[*].arrivalQuantity: result[*].arrivalQuantity
+    result[*].unit: result[*].unit
+    result[*].supplierName: result[*].supplierName
+    result[*].relatedOrderId: result[*].relatedOrderId
+    result[*].relatedOrderName: result[*].relatedOrderName
+    result[*].leadTime: ''
 - name: QueryRawMaterials
   title: 查询原材料基本信息
   behavior_name: QueryRawMaterials
   target:
     data_source_name: aps
     api_name: 查询原材料基本信息
-    params:
-      rawMaterialId:
-        type: string
-        title: 原材料ID
-        required: false
-        example: RM-001
-      rawMaterialName:
-        type: string
-        title: 原材料名称，模糊匹配
-        required: false
-        example: 高强度钢板
-    response:
-      code:
-        type: number
-        example: 0
-      result:
-        type: array
-        items:
-          type: object
-          properties:
-            rawMaterialId:
-              type: string
-              title: 原材料ID
-              example: RM-001
-            rawMaterialName:
-              type: string
-              title: 原材料名称
-              example: 高强度钢板
-            unit:
-              type: string
-              title: 单位
-              example: 吨
-            safetyStock:
-              type: number
-              title: 安全库存
-              example: 100
-            createdAt:
-              type: string
-              title: 创建时间
-              example: '2026-07-15T22:33:33'
-            updatedAt:
-              type: string
-              title: 更新时间
-              example: '2026-07-15T22:33:33'
     server_url: http://optonto-business-mcp:8004/mcp
     tool_name: query_raw_materials
     output_fields: []
+    envelope: auto
     headers: {}
   input_mapping:
     rawMaterialId: rawMaterialId
     rawMaterialName: rawMaterialName
   output_mapping:
-    code: code
-    data: result
-    data[*].rawMaterialId: result[*].rawMaterialId
-    data[*].rawMaterialName: result[*].rawMaterialName
-    data[*].unit: result[*].unit
-    data[*].safetyStock: result[*].safetyStock
+    result: result
+    result[*].rawMaterialId: result[*].rawMaterialId
+    result[*].rawMaterialName: result[*].rawMaterialName
+    result[*].unit: result[*].unit
+    result[*].safetyStock: result[*].safetyStock
 - name: QuerySuppliers
   title: 查询供应商信息
   behavior_name: QuerySuppliers
   target:
     data_source_name: aps
     api_name: 供应商查询
-    params:
-      supplierName:
-        type: string
-        title: 供应商名称，模糊匹配
-        required: false
-        example: 宝钢钢铁集团
-      rawMaterialName:
-        type: string
-        title: 原材料名称
-        required: false
-        example: 钢板008
-    response:
-      code:
-        type: number
-        example: 0
-      result:
-        type: array
-        items:
-          type: object
-          properties:
-            supplierName:
-              type: string
-              title: 供应商名称
-              example: 宝钢钢铁集团
-            address:
-              type: string
-              title: 地址
-              example: 上海市宝山区富锦路888号
-            contactPerson:
-              type: string
-              title: 联系人
-              example: 张经理
-            contactPhone:
-              type: string
-              title: 联系电话
-              example: '13800131001'
-            rawMaterialId:
-              type: string
-              title: 原材料ID
-              example: RM-001
-            rawMaterialName:
-              type: string
-              title: 原材料名称
-              example: 高强度钢板
-            leadTime:
-              type: number
-              title: 交货周期
-              example: 100
-            createdAt:
-              type: string
-              title: 创建时间
-              example: '2026-07-15T22:33:33'
-            updatedAt:
-              type: string
-              title: 更新时间
-              example: '2026-07-15T22:33:33'
     server_url: http://optonto-business-mcp:8004/mcp
     tool_name: query_suppliers
     output_fields: []
+    envelope: auto
     headers: {}
   input_mapping:
     supplierName: supplierName
     rawMaterialName: rawMaterialName
   output_mapping:
-    code: code
-    data: result
-    data[*].supplierId: ''
-    data[*].supplierName: result[*].supplierName
-    data[*].address: result[*].address
-    data[*].contactPerson: result[*].contactPerson
-    data[*].contactPhone: result[*].contactPhone
+    result: result
+    result[*].supplierId: ''
+    result[*].supplierName: result[*].supplierName
+    result[*].address: result[*].address
+    result[*].contactPerson: result[*].contactPerson
+    result[*].contactPhone: result[*].contactPhone
 - name: QuerySupplierCapability
   title: 查询供应商供货能力
   behavior_name: QuerySupplierCapability
   target:
     data_source_name: aps
     api_name: 供应商查询
-    params:
-      supplierName:
-        type: string
-        title: 供应商名称，模糊匹配
-        required: false
-        example: 宝钢钢铁集团
-      rawMaterialName:
-        type: string
-        title: 原材料名称
-        required: false
-        example: 钢板008
-    response:
-      code:
-        type: number
-        example: 0
-      result:
-        type: array
-        items:
-          type: object
-          properties:
-            supplierName:
-              type: string
-              title: 供应商名称
-              example: 宝钢钢铁集团
-            address:
-              type: string
-              title: 地址
-              example: 上海市宝山区富锦路888号
-            contactPerson:
-              type: string
-              title: 联系人
-              example: 张经理
-            contactPhone:
-              type: string
-              title: 联系电话
-              example: '13800131001'
-            rawMaterialId:
-              type: string
-              title: 原材料ID
-              example: RM-001
-            rawMaterialName:
-              type: string
-              title: 原材料名称
-              example: 高强度钢板
-            leadTime:
-              type: number
-              title: 交货周期
-              example: 100
-            createdAt:
-              type: string
-              title: 创建时间
-              example: '2026-07-15T22:33:13'
-            updatedAt:
-              type: string
-              title: 更新时间
-              example: '2026-07-15T22:33:33'
     server_url: http://optonto-business-mcp:8004/mcp
     tool_name: query_suppliers
     output_fields: []
+    envelope: auto
     headers: {}
   input_mapping:
     supplierName: supplierName
     rawMaterialName: rawMaterialName
   output_mapping:
-    code: code
-    data: result
-    data[*].supplierName: result[*].supplierName
-    data[*].rawMaterialId: result[*].rawMaterialId
-    data[*].rawMaterialName: result[*].rawMaterialName
-    data[*].leadTime: result[*].leadTime
+    result: result
+    result[*].supplierName: result[*].supplierName
+    result[*].address: result[*].address
+    result[*].contactPerson: result[*].contactPerson
+    result[*].contactPhone: result[*].contactPhone
+    result[*].rawMaterialId: result[*].rawMaterialId
+    result[*].rawMaterialName: result[*].rawMaterialName
+    result[*].leadTime: result[*].leadTime

@@ -6,6 +6,7 @@ python-multipart==0.0.17
 langchain==0.3.21
 langchain-openai==0.3.8
 httpx==0.28.1
+mcp>=1.0.0,<2.0.0  # 设计期探针（接口映射选工具/试调）；pin 与 data-engine-executor 一致
 docker>=7.0.0
 python-dotenv==1.0.1
 mysql-connector-python==9.2.0

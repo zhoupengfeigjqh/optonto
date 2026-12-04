@@ -37,18 +37,12 @@ except ImportError:  # pragma: no cover - 环境缺 PyYAML 时跳过，不误报
 # 固定服务的容器名后缀（compose 里即服务名 = container_name，一一对应）
 _MCP_SUFFIXES = ("-mcp", "-executor")
 # compose 环境变量里以地址形式注入的键 → 必须指向真实容器
+# （2026-12-04 平台内智能体下线：MCP_BUILTIN_URL / MCP_BUILTIN_COMMON_FUNCTION_URL 原先只服务于
+#   agent 侧内置服务，已随服务删除，不再校验）
 _CORE_ENV_URL_KEYS = (
-    "MCP_BUILTIN_URL",
-    "MCP_BUILTIN_COMMON_FUNCTION_URL",
     "DATA_ENGINE_EXECUTOR_URL",
     "ONTOLOGY_FUNCTION_EXECUTOR_URL",
     "COMMON_FUNCTION_MCP_URL",
-)
-# agent 侧「内置服务」的默认地址常量 → 必须指向真实容器
-# （数据引擎执行服务 2026-10-19 已零工具化，不再有 agent 侧默认地址常量）
-_AGENT_DEFAULT_URL_CONSTS = (
-    "DEFAULT_BUILTIN_URL",
-    "DEFAULT_COMMON_FUNCTION_URL",
 )
 _URL_RE = re.compile(r"(?:http://)?([a-z0-9-]+):(\d+)(/[^\s\"'`,]*)?")
 _URL_STRICT_RE = re.compile(r"^http://([a-z0-9-]+):(\d+)")
@@ -219,13 +213,6 @@ class UpstreamAddressCase(TopologyCase):
             url = self.env.get(key)
             self.assertIsNotNone(url, f"compose 未注入 {key}（服务地址不应硬编码在别处）")
             self.assert_url_real(url, f"compose env {key}")
-
-    def test_agent预置服务默认地址真实(self):
-        text = self.read("agent-backend/src/services/mcp-config-store.ts")
-        for const in _AGENT_DEFAULT_URL_CONSTS:
-            hit = re.search(rf"{const}\s*=\s*'([^']+)'", text)
-            self.assertIsNotNone(hit, f"mcp-config-store.ts 缺少 {const}")
-            self.assert_url_real(hit.group(1), f"agent {const}")
 
     def test_公共函数迁移后旧端点只允许出现在归位说明里(self):
         """/execute-common-function 已迁至 8007；8006 的**端点清单**里不得再宣称它。
@@ -398,13 +385,13 @@ class SurfaceClaimCase(TopologyCase):
 
 
 class FixedSnippetCase(TopologyCase):
-    """固定服务「查看配置」片段 ⇄ 声明事实源（2026-10-19 两段式统一）。
+    """固定服务「查看配置」片段 ⇄ 声明事实源。
 
     防的是三类漂移：
-    1. 服务标识（clientKey）重复/缺失——两段片段的 key 来自它，重了就会互相覆盖；
-    2. 容器内地址指向不存在的容器或错端口——平台 Agent 只能走容器名（localhost 指向自己）；
-    3. 平台管理字段（enabled / business_data / allowed_tools / builtin）混进片段——
-       任何 MCP 客户端都不认，用户粘进去只会连不上。
+    1. 服务标识（clientKey）重复/缺失——片段的 key 来自它，重了就会互相覆盖；
+    2. 片段里出现平台管理字段（enabled / business_data / allowed_tools / builtin）——
+       任何 MCP 客户端都不认，用户粘进去只会连不上；
+    3. 2026-12-04 平台内智能体下线后，**容器内地址**一段不应再出现（没有消费方）。
     """
 
     def test_三个对外服务都有唯一的客户端标识(self):
@@ -415,17 +402,17 @@ class FixedSnippetCase(TopologyCase):
         for key in keys:
             self.assertRegex(key, r"^optonto-[a-z0-9-]+$", f"clientKey 不是稳定服务标识：{key}")
 
-    def test_容器内地址指向真实容器与容器内端口(self):
+    def test_不再声明容器内地址(self):
+        """平台内 Agent 已下线：固定服务只需宿主地址，声明里的 internalEndpoint 随之作废。"""
         text = self.read(_UI_SERVICE_CATALOG)
-        urls = re.findall(r"internalEndpoint:\s*'([^']+)'", text)
-        self.assertEqual(len(urls), 3, f"应有 3 个对外服务声明 internalEndpoint，实际 {urls}")
-        for url in urls:
-            self.assert_url_real(url, f"前端容器内地址 {url}")
+        self.assertNotIn("internalEndpoint", text,
+                         "平台内 Agent 已下线，固定服务声明不应再有 internalEndpoint")
 
     def test_片段不写入平台管理字段(self):
         snippets = self.read(_UI_CONFIG_SNIPPETS)
         self.assertIn("mcpServers", snippets, "片段必须仍是 {mcpServers: …} 结构")
-        self.assertIn("internalEndpoint", snippets, "第二段应由声明里的容器内地址生成")
+        self.assertNotIn("internalEndpoint", snippets,
+                         "片段只剩宿主地址一段（容器内地址无消费方）")
         for forbidden in ('"enabled"', '"business_data"', '"allowed_tools"', '"builtin"'):
             self.assertNotIn(forbidden, snippets, f"配置片段不得写入平台管理字段 {forbidden}")
 

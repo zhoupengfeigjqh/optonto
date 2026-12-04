@@ -22,8 +22,6 @@ import SecurityTable from './SecurityTable';
 import DataEngineTable from './DataEngineTable';
 import MCPPublish from './MCPPublish';
 import SkillManagement from './SkillManagement';
-import AgentApp from './AgentApp';
-import MCPConfigPanel from './MCPConfig';
 
 export interface DesignContentProps {
   ontologyId: string;
@@ -82,15 +80,6 @@ export default function DesignContent({
       )}
       {activeSection === 'agent' && activeTab === 'skill-management' && (
         <SkillManagement ontologyId={ontologyId} activeTab={activeTab} />
-      )}
-      {activeSection === 'agent' && activeTab === 'agent-app' && (
-        <AgentApp
-          scenarioName={scenarioName}
-          ontologyName={ontologyName}
-        />
-      )}
-      {activeSection === 'data-engine' && activeTab === 'mcp-config' && (
-        <MCPConfigPanel />
       )}
     </div>
   );

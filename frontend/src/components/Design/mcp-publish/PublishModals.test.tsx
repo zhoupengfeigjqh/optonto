@@ -1,32 +1,24 @@
-/** 配置片段弹窗单测：主片段 + 附加片段（自建发布的「容器内地址」）各自可复制。 */
+/** 配置片段弹窗单测：片段 + 说明 + 复制（平台内 Agent 下线后只剩一段）。 */
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { ConfigModalView, ToolsModal } from './PublishModals';
 
 const MAIN = '{"mcpServers":{"s":{"url":"http://host:8021/mcp"}}}';
-const INNER = '{"mcpServers":{"s":{"url":"http://container:8100/mcp"}}}';
 
 describe('ConfigModalView', () => {
-  it('渲染主片段与附加片段，两段各有独立复制按钮', () => {
+  it('渲染片段与说明，只有一个复制按钮', () => {
     render(
       <ConfigModalView
-        data={{
-          title: '自建发布「s」客户端配置',
-          json: MAIN,
-          note: '第一段给平台外的 AI 客户端',
-          extra: [{ label: '本平台 Agent（容器内地址，粘进「MCP 配置」）', json: INNER }],
-        }}
+        data={{ title: '自建发布「s」客户端配置', json: MAIN, note: '给平台外的 AI 客户端' }}
         onClose={vi.fn()}
       />,
     );
-    expect(screen.getByText(/第一段给平台外/)).toBeTruthy();
-    expect(screen.getByText(/本平台 Agent（容器内地址/)).toBeTruthy();
+    expect(screen.getByText(/给平台外的 AI 客户端/)).toBeTruthy();
     expect(screen.getByText(/host:8021/)).toBeTruthy();
-    expect(screen.getByText(/container:8100/)).toBeTruthy();
-    expect(screen.getAllByRole('button', { name: /复\s*制/ })).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: /复\s*制/ })).toHaveLength(1);
   });
 
-  it('没有附加片段时只有一个复制按钮（固定服务配置片段不受影响）', () => {
+  it('固定服务配置片段同构（只能复制一段）', () => {
     render(<ConfigModalView data={{ title: 't', json: MAIN }} onClose={vi.fn()} />);
     expect(screen.getAllByRole('button', { name: /复\s*制/ })).toHaveLength(1);
   });

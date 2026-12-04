@@ -1,6 +1,6 @@
 [
   {
-    "name": "test01",
+    "name": "onto001",
     "kind": "ontology_function",
     "ontology_id": "1",
     "ontology_name": "原材料采购和库存",
@@ -15,8 +15,8 @@
     "tool_count": 6,
     "host_port": 8021,
     "transport": "streamable",
-    "container_name": "optonto-mcp-publish-test01-3e0ff4",
-    "token": "rLqoBFh53uiAYOlpzGu68fiQOAjGSK7Q",
+    "container_name": "optonto-mcp-publish-onto001-5d60f6",
+    "token": "4adPHz6d6FYaImJYMoumt8rhndGL8a25",
     "tools": [
       {
         "name": "sumRawNotArrivalQty",
@@ -325,10 +325,10 @@
         }
       }
     ],
-    "created_at": "2026-11-16T06:26:37+00:00"
+    "created_at": "2026-12-04T15:15:01+00:00"
   },
   {
-    "name": "test02",
+    "name": "onto002",
     "kind": "behavior",
     "ontology_id": "1",
     "ontology_name": "原材料采购和库存",
@@ -345,8 +345,8 @@
     "tool_count": 8,
     "host_port": 8022,
     "transport": "streamable",
-    "container_name": "optonto-mcp-publish-test02-ff3b8a",
-    "token": "Tkm5LHP6J1SJ2c2RSiRuwcS6XFDNGIdj",
+    "container_name": "optonto-mcp-publish-onto002-c2d844",
+    "token": "ixM3IUUXm0TzKECZMof9-hw_Dewjm6NW",
     "tools": [
       {
         "name": "CreatePurchaseRecord",
@@ -358,7 +358,7 @@
           "scenario_name": "生产调度",
           "ontology_name": "原材料采购和库存"
         },
-        "description": "创建原材料采购单：创建一笔新的原材料采购记录（本体「原材料采购和库存」）。返回为执行结果信封 {\"status_code\": int, \"data\": 业务数据}；下游返回非 2xx 时以错误形式抛出（不会静默返回失败数据）",
+        "description": "创建原材料采购单：创建一笔新的原材料采购记录（本体「原材料采购和库存」）。返回为统一信封 {\"success\": bool, \"data\": 业务数据, \"error\": 业务失败信息}；业务系统明确拒绝时 success=false（重试无效），不可达/超时/5xx 以错误形式抛出",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -380,8 +380,20 @@
               "example": "高强度钢板",
               "minLength": 1
             },
+            "unit": {
+              "type": "string",
+              "title": "单位",
+              "example": "吨",
+              "minLength": 1
+            },
+            "arrivalTime": {
+              "type": "string",
+              "title": "到位时间",
+              "example": "2023-11-10",
+              "minLength": 1
+            },
             "arrivalQuantity": {
-              "type": "number",
+              "type": "integer",
               "title": "到位数量",
               "example": 50
             },
@@ -389,12 +401,6 @@
               "type": "string",
               "title": "供应商名称",
               "example": "XX钢铁集团",
-              "minLength": 1
-            },
-            "arrivalTime": {
-              "type": "string",
-              "title": "到位时间",
-              "example": "2023-11-10",
               "minLength": 1
             },
             "relatedOrderId": {
@@ -406,22 +412,16 @@
               "type": "string",
               "title": "关联订单名称",
               "example": "客户A-项目X订单"
-            },
-            "unit": {
-              "type": "string",
-              "title": "单位",
-              "example": "吨",
-              "minLength": 1
             }
           },
           "required": [
             "ontology_id",
             "rawMaterialId",
             "rawMaterialName",
-            "arrivalQuantity",
-            "supplierName",
+            "unit",
             "arrivalTime",
-            "unit"
+            "arrivalQuantity",
+            "supplierName"
           ]
         }
       },
@@ -435,7 +435,7 @@
           "scenario_name": "生产调度",
           "ontology_name": "原材料采购和库存"
         },
-        "description": "取消原材料采购单：取消一笔已创建但尚未入库的采购记录（本体「原材料采购和库存」）。返回为执行结果信封 {\"status_code\": int, \"data\": 业务数据}；下游返回非 2xx 时以错误形式抛出（不会静默返回失败数据）",
+        "description": "取消原材料采购单：取消一笔已创建但尚未入库的采购记录（本体「原材料采购和库存」）。返回为统一信封 {\"success\": bool, \"data\": 业务数据, \"error\": 业务失败信息}；业务系统明确拒绝时 success=false（重试无效），不可达/超时/5xx 以错误形式抛出",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -468,7 +468,7 @@
           "scenario_name": "生产调度",
           "ontology_name": "原材料采购和库存"
         },
-        "description": "入库原材料：将采购的原材料入库（本体「原材料采购和库存」）。返回为执行结果信封 {\"status_code\": int, \"data\": 业务数据}；下游返回非 2xx 时以错误形式抛出（不会静默返回失败数据）",
+        "description": "入库原材料：将采购的原材料入库（本体「原材料采购和库存」）。返回为统一信封 {\"success\": bool, \"data\": 业务数据, \"error\": 业务失败信息}；业务系统明确拒绝时 success=false（重试无效），不可达/超时/5xx 以错误形式抛出",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -501,7 +501,7 @@
           "scenario_name": "生产调度",
           "ontology_name": "原材料采购和库存"
         },
-        "description": "查询原材料库存信息：获取原材料的可用库存、累计库存和待入库等信息（本体「原材料采购和库存」）。返回为执行结果信封 {\"status_code\": int, \"data\": 业务数据}；下游返回非 2xx 时以错误形式抛出（不会静默返回失败数据）",
+        "description": "查询原材料库存信息：获取原材料的可用库存、累计库存和待入库等信息（本体「原材料采购和库存」）。返回为统一信封 {\"success\": bool, \"data\": 业务数据, \"error\": 业务失败信息}；业务系统明确拒绝时 success=false（重试无效），不可达/超时/5xx 以错误形式抛出",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -537,7 +537,7 @@
           "scenario_name": "生产调度",
           "ontology_name": "原材料采购和库存"
         },
-        "description": "查询原材料采购单信息：获取原材料采购明细，如关联客户订单、到位信息等（本体「原材料采购和库存」）。返回为执行结果信封 {\"status_code\": int, \"data\": 业务数据}；下游返回非 2xx 时以错误形式抛出（不会静默返回失败数据）",
+        "description": "查询原材料采购单信息：获取原材料采购明细，如关联客户订单、到位信息等（本体「原材料采购和库存」）。返回为统一信封 {\"success\": bool, \"data\": 业务数据, \"error\": 业务失败信息}；业务系统明确拒绝时 success=false（重试无效），不可达/超时/5xx 以错误形式抛出",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -578,7 +578,7 @@
           "scenario_name": "生产调度",
           "ontology_name": "原材料采购和库存"
         },
-        "description": "查询原材料基本信息：获取原材料名称、编号、单位和安全库存等基本信息（本体「原材料采购和库存」）。返回为执行结果信封 {\"status_code\": int, \"data\": 业务数据}；下游返回非 2xx 时以错误形式抛出（不会静默返回失败数据）",
+        "description": "查询原材料基本信息：获取原材料名称、编号、单位和安全库存等基本信息（本体「原材料采购和库存」）。返回为统一信封 {\"success\": bool, \"data\": 业务数据, \"error\": 业务失败信息}；业务系统明确拒绝时 success=false（重试无效），不可达/超时/5xx 以错误形式抛出",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -614,7 +614,7 @@
           "scenario_name": "生产调度",
           "ontology_name": "原材料采购和库存"
         },
-        "description": "查询供应商信息：获取供应商编号、名称、地址和联系方式等基本信息（本体「原材料采购和库存」）。返回为执行结果信封 {\"status_code\": int, \"data\": 业务数据}；下游返回非 2xx 时以错误形式抛出（不会静默返回失败数据）",
+        "description": "查询供应商信息：获取供应商编号、名称、地址和联系方式等基本信息（本体「原材料采购和库存」）。返回为统一信封 {\"success\": bool, \"data\": 业务数据, \"error\": 业务失败信息}；业务系统明确拒绝时 success=false（重试无效），不可达/超时/5xx 以错误形式抛出",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -650,7 +650,7 @@
           "scenario_name": "生产调度",
           "ontology_name": "原材料采购和库存"
         },
-        "description": "查询供应商供货能力：获取供应商的供货能力，如可供原材料、交货周期等（本体「原材料采购和库存」）。返回为执行结果信封 {\"status_code\": int, \"data\": 业务数据}；下游返回非 2xx 时以错误形式抛出（不会静默返回失败数据）",
+        "description": "查询供应商供货能力：获取供应商的供货能力，如可供原材料、交货周期等（本体「原材料采购和库存」）。返回为统一信封 {\"success\": bool, \"data\": 业务数据, \"error\": 业务失败信息}；业务系统明确拒绝时 success=false（重试无效），不可达/超时/5xx 以错误形式抛出",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -668,7 +668,7 @@
             "rawMaterialName": {
               "type": "string",
               "title": "原材料名称",
-              "example": "钢板008"
+              "example": "高强度钢板"
             }
           },
           "required": [
@@ -677,6 +677,6 @@
         }
       }
     ],
-    "created_at": "2026-11-16T06:26:56+00:00"
+    "created_at": "2026-12-04T15:15:18+00:00"
   }
 ]
