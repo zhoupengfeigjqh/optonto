@@ -25,6 +25,9 @@ skills-lock.json
 # 会话线程统一存放目录（.data/threads，运行时对话不入库）
 .data/threads/
 
+# 数据库连接清单（.data/database，运行时生成不入库）
+.data/database/
+
 # OS
 .DS_Store
 Thumbs.db
@@ -35,6 +38,11 @@ __pycache__/
 *.egg-info/
 dist/
 build/
+
+# Python 覆盖率产物（core-backend 的 coverage run 生成，属本地产物不入库）
+.coverage
+.coverage.*
+htmlcov/
 
 # Node
 node_modules/

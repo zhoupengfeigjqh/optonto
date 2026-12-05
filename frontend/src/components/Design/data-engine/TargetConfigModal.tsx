@@ -4,9 +4,13 @@
  * 目标接口设置弹窗（自 DataEngineTable.tsx 抽取）。
  *
  * 设计：把「表单状态」整体收进本组件，对外只暴露窄接口（初值 + 保存回调），
- * 使父组件不再持有 10 余个只与弹窗相关的 state，也不再关心 MCP 服务/工具的拉取细节。
+ * 使父组件不再持有 10 余个只与弹窗相关的状态，也不再关心 MCP 服务/工具的拉取细节。
  *
- * 目标接口 = **固定的业务系统 MCP（8004）** + 该服务下的工具（文档 §八.1/§八.2）。
+ * 目标接口 = **任意 MCP 服务地址** + 该服务下的工具（2026-12-06 用户决策：原先固定为
+ * 业务系统 MCP 8004，现改为手填地址，便于接外部 MCP）。
+ * 交互硬约束：**必须先「连接测试」成功，工具下拉才可选**——避免拿一个连不上的地址去配映射。
+ * 平台固定业务 MCP 仍是默认值，鉴权头仅对非业务地址展示（业务 MCP 无鉴权）。
+ *
  * 2026-12-04 用户决策（方案 B）：目标结构（输入/输出字段）**不再落盘**——唯一权威是工具
  * 自身声明的 schema，本弹窗只做实时预览；工具未声明 outputSchema 时，输出字段以
  * `target.output_fields`（试调提取/手工录入的路径名单）兜底，供输出映射下拉使用。
@@ -17,7 +21,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Button, Input, Modal, Select, message } from 'antd';
 import type { MCPToolInfo } from '@/api/mcp';
-import { listMCPTools, callMCPTool, BUSINESS_MCP_NAME, BUSINESS_MCP_URL } from '@/api/mcp';
+import {
+  listMCPTools, callMCPTool, BUSINESS_MCP_NAME, BUSINESS_MCP_URL, MCP_TEST_TIMEOUT_S,
+} from '@/api/mcp';
 import type { TargetApiConfig } from '@/api/client';
 import JsonEditor from '@/components/JsonEditor';
 import {
@@ -36,6 +42,29 @@ function parseFieldLines(text: string): string[] {
   return text.split('\n').map(s => s.trim()).filter(Boolean);
 }
 
+/** 请求头 JSON 文本 → 对象；空串视为无头；非法 JSON 返回错误文案（不抛） */
+export function parseHeaders(text: string): { headers?: Record<string, string>; error?: string } {
+  const raw = (text || '').trim();
+  if (!raw) return { headers: undefined };
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { error: '请求头必须是 JSON 对象，如 {"Authorization": "Bearer xxx"}' };
+    }
+    return { headers: parsed as Record<string, string> };
+  } catch {
+    return { error: '请求头不是合法 JSON' };
+  }
+}
+
+/** 地址是否就是平台固定业务 MCP（尾部斜杠不影响判定） */
+export function isBusinessServer(url: string): boolean {
+  return url.trim().replace(/\/+$/, '') === BUSINESS_MCP_URL;
+}
+
+/** 连接测试状态：idle 未测 / testing 测试中 / ok 可选用 / fail 失败 */
+type TestState = 'idle' | 'testing' | 'ok' | 'fail';
+
 interface Props {
   open: boolean;
   /** 标题中的行为展示名 */
@@ -43,15 +72,17 @@ interface Props {
   /** 打开时的回显初值（当前引擎的 target） */
   initialTarget: TargetApiConfig;
   onCancel: () => void;
-  /** 保存：编辑后的 target（目标接口固定为业务系统 MCP，无需再附带服务条目） */
+  /** 保存：编辑后的 target（server_url 落下用户填写的地址） */
   onSave: (target: TargetApiConfig) => Promise<void>;
 }
 
 export default function TargetConfigModal({ open, behaviorLabel, initialTarget, onCancel, onSave }: Props) {
   const [targetData, setTargetData] = useState<TargetApiConfig>({ ...emptyTarget });
   const [mcpTools, setMcpTools] = useState<MCPToolInfo[]>([]);
-  const [mcpToolsLoading, setMcpToolsLoading] = useState(false);
-  const [selectedServerUrl, setSelectedServerUrl] = useState('');
+  const [serverUrl, setServerUrl] = useState('');
+  const [headersText, setHeadersText] = useState('');
+  const [testState, setTestState] = useState<TestState>('idle');
+  const [testError, setTestError] = useState('');
   const [selectedToolName, setSelectedToolName] = useState('');
   const [outputFieldsStr, setOutputFieldsStr] = useState('');
 
@@ -65,35 +96,74 @@ export default function TargetConfigModal({ open, behaviorLabel, initialTarget, 
   const inputPreview = selectedTool ? schemaToParams(selectedTool.inputSchema) : {};
   const outputPreview = outputSchema ? schemaToParams(outputSchema) : {};
 
-  const fetchToolList = useCallback(async (serverUrl: string, headers?: Record<string, string>) => {
-    setMcpToolsLoading(true);
+  /** 连接测试：成功才填充工具清单并解锁下拉；失败保留原因（不静默） */
+  const runTest = useCallback(async (url: string, headers?: Record<string, string>) => {
+    const target = (url || '').trim();
+    if (!target) {
+      message.warning('请先填写 MCP 服务地址');
+      return;
+    }
+    setTestState('testing');
+    setTestError('');
     try {
-      const r = await listMCPTools(serverUrl, headers);
-      if (r.success) setMcpTools(r.tools);
-      else { setMcpTools([]); message.warning('拉取工具清单失败: ' + (r.error || '')); }
-    } catch (e: any) {
+      const r = await listMCPTools(target, headers, MCP_TEST_TIMEOUT_S);
+      if (r.success) {
+        setMcpTools(r.tools);
+        setTestState('ok');
+        message.success(`连接成功，共 ${r.tools.length} 个工具`);
+      } else {
+        setMcpTools([]);
+        setTestState('fail');
+        setTestError(r.error || '连接失败');
+        message.warning('连接测试失败: ' + (r.error || '连接失败'));
+      }
+    } catch (e: unknown) {
       setMcpTools([]);
-      message.warning('拉取工具清单失败: ' + e.message);
-    } finally {
-      setMcpToolsLoading(false);
+      setTestState('fail');
+      const text = e instanceof Error ? e.message : String(e);
+      setTestError(text);
+      message.warning('连接测试失败: ' + text);
     }
   }, []);
 
-  // 每次打开按 initialTarget 重置表单：目标服务固定为业务系统 MCP，直接拉工具清单。
-  // 旧数据若带第三方 URL（历史快照），仍按原 URL/headers 拉取——只读兼容，不强制迁移。
+  // 每次打开按 initialTarget 重置表单，并自动对当前地址做一次连接测试
+  // （存量快照带了第三方 URL/headers 时同样适用，无需用户重填）
   useEffect(() => {
     if (!open) return;
     const t = initialTarget || { ...emptyTarget };
     setTargetData({ ...emptyTarget, ...t });
     setOutputFieldsStr((t.output_fields || []).join('\n'));
-    const url = t.server_url || BUSINESS_MCP_URL;
-    setSelectedServerUrl(url);
+    const url = (t.server_url || BUSINESS_MCP_URL).trim();
+    setServerUrl(url);
+    setHeadersText(t.headers && Object.keys(t.headers).length > 0 ? JSON.stringify(t.headers, null, 2) : '');
     setSelectedToolName(t.tool_name || '');
     setMcpTools([]);
-    fetchToolList(url, t.headers);
+    setTestState('idle');
+    setTestError('');
+    void runTest(url, t.headers);
     // 仅在打开时重置：initialTarget 由父组件在打开前置好，避免编辑中被回写覆盖
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+
+  /** 地址或请求头变更 → 之前测出的工具清单作废，必须重新测试 */
+  const handleUrlChange = (value: string) => {
+    setServerUrl(value);
+    setMcpTools([]);
+    setSelectedToolName('');
+    setTestState('idle');
+    setTestError('');
+  };
+
+  const handleManualTest = () => {
+    const parsed = parseHeaders(headersText);
+    if (parsed.error) {
+      message.warning(parsed.error);
+      return;
+    }
+    // 地址改了就要重选工具：清空旧选择，避免"测的是新地址、存的还是旧工具"
+    setSelectedToolName('');
+    void runTest(serverUrl, parsed.headers);
+  };
 
   /** 选中工具 → 实时展示该工具声明的结构（不落盘）；工具未声明 outputSchema 时提示走兜底 */
   const handleSelectTool = (toolName: string) => {
@@ -111,7 +181,7 @@ export default function TargetConfigModal({ open, behaviorLabel, initialTarget, 
     setTargetData(p => ({
       ...p,
       data_source_name: p.data_source_name
-        || (selectedServerUrl === BUSINESS_MCP_URL ? BUSINESS_MCP_NAME : ''),
+        || (isBusinessServer(serverUrl) ? BUSINESS_MCP_NAME : ''),
       api_name: toolName,
     }));
   };
@@ -119,11 +189,13 @@ export default function TargetConfigModal({ open, behaviorLabel, initialTarget, 
   const handleTrial = async () => {
     let args: Record<string, unknown>;
     try { args = JSON.parse(trialArgs || '{}'); } catch { message.warning('样例参数 JSON 格式错误'); return; }
-    // 固定服务无鉴权；历史第三方快照沿用其 headers（只读兼容）
-    const headers = selectedServerUrl === BUSINESS_MCP_URL ? undefined : targetData.headers;
+    const parsedHeaders = parseHeaders(headersText);
+    if (parsedHeaders.error) { message.warning(parsedHeaders.error); return; }
+    // 固定服务无鉴权；外部服务的鉴权头来自上方输入
+    const headers = isBusinessServer(serverUrl) ? undefined : parsedHeaders.headers;
     setTrialLoading(true);
     try {
-      const r = await callMCPTool(selectedServerUrl, selectedToolName, args, headers);
+      const r = await callMCPTool(serverUrl.trim(), selectedToolName, args, headers);
       if (!r.success) { message.error('试调失败: ' + (r.error || '')); return; }
       // 目标是平台统一信封时先剥壳：输出字段路径必须相对 data，不能把 success/data/error 带进映射
       const raw = r.data as any;
@@ -146,55 +218,87 @@ export default function TargetConfigModal({ open, behaviorLabel, initialTarget, 
   };
 
   const handleSave = async () => {
+    const parsedHeaders = parseHeaders(headersText);
+    if (parsedHeaders.error) {
+      message.warning(parsedHeaders.error);
+      return;
+    }
     // 工具已声明 outputSchema 时以工具为准，不保留兜底名单；未声明时以手工/试调名单为准
     const outputFields = outputSchema ? [] : parseFieldLines(outputFieldsStr);
     // 引擎唯一形态=MCP：server_url+tool_name 落盘自包含（运行期 data-engine-executor 只读它）。
-    // 固定服务无鉴权 → headers 清空；历史第三方快照保留原 headers，避免一保存就断鉴权。
+    // 业务 MCP 无鉴权 → headers 清空；外部服务保留用户填写的请求头。
     await onSave({
       ...targetData,
-      server_url: selectedServerUrl,
+      server_url: serverUrl.trim(),
       tool_name: selectedToolName,
       output_fields: outputFields,
-      headers: selectedServerUrl === BUSINESS_MCP_URL ? undefined : targetData.headers,
+      headers: isBusinessServer(serverUrl) ? undefined : parsedHeaders.headers,
     });
   };
 
-  // 固定一项；若当前是历史第三方目标（旧快照），补一项使其可正确回显并可切回固定服务
-  const serverOptions = selectedServerUrl && selectedServerUrl !== BUSINESS_MCP_URL
-    ? [
-        { label: `${BUSINESS_MCP_NAME}（平台固定服务）`, value: BUSINESS_MCP_URL },
-        { label: `${selectedServerUrl}（历史目标，仅兼容）`, value: selectedServerUrl },
-      ]
-    : [{ label: `${BUSINESS_MCP_NAME}（平台固定服务）`, value: BUSINESS_MCP_URL }];
+  const business = isBusinessServer(serverUrl);
 
   return (
     <Modal title={`目标接口设置 - ${behaviorLabel}`} open={open} onOk={handleSave} onCancel={onCancel}
       okText="保存" cancelText="取消" width={700}
-      okButtonProps={{ disabled: !selectedServerUrl || !selectedToolName }}>
+      okButtonProps={{ disabled: !serverUrl.trim() || !selectedToolName }}>
       <div className="space-y-3">
-        <div className="flex gap-2">
-          <div className="flex-1">
-            <span className="text-text-muted text-xs">目标 MCP 服务</span>
-            <Select
-              value={selectedServerUrl || undefined}
-              placeholder={BUSINESS_MCP_NAME}
-              onChange={v => {
-                setSelectedServerUrl(v);
-                setSelectedToolName('');
+        <div>
+          <span className="text-text-muted text-xs">目标 MCP 服务地址</span>
+          <div className="flex gap-2 mt-0.5">
+            <Input
+              value={serverUrl}
+              aria-label="目标 MCP 服务地址"
+              placeholder="http://optonto-business-mcp:8004/mcp"
+              onChange={e => handleUrlChange(e.target.value)}
+              className="bg-dark-bg border-dark-border text-text-primary flex-1"
+            />
+            <Button
+              onClick={handleManualTest}
+              loading={testState === 'testing'}
+              disabled={!serverUrl.trim()}
+            >
+              连接测试
+            </Button>
+          </div>
+          <p className="text-text-muted text-xs mt-1">
+            {testState === 'ok' && `连接成功，共 ${mcpTools.length} 个工具`}
+            {testState === 'fail' && `连接失败：${testError}（可修改地址或请求头后重试）`}
+            {testState === 'testing' && '正在连接并读取工具清单...'}
+            {testState === 'idle' && 'Streamable HTTP 填 .../mcp，SSE 服务填 .../sse；测试成功后才可选择工具'}
+          </p>
+        </div>
+
+        {/* 外部服务才需要鉴权头；平台固定业务 MCP 无鉴权，不展示 */}
+        {!business && (
+          <div>
+            <span className="text-text-muted text-xs">请求头（可选，JSON 对象）</span>
+            <Input.TextArea
+              rows={2}
+              value={headersText}
+              aria-label="请求头"
+              placeholder={'{"Authorization": "Bearer xxx"}'}
+              onChange={e => {
+                setHeadersText(e.target.value);
+                // 请求头变了，之前的测试结果不再可信
+                setTestState('idle');
+                setTestError('');
                 setMcpTools([]);
-                fetchToolList(v, v === BUSINESS_MCP_URL ? undefined : targetData.headers);
+                setSelectedToolName('');
               }}
-              options={serverOptions}
-              style={{ width: '100%' }} popupClassName="!bg-dark-card"
+              className="bg-dark-bg border-dark-border text-text-primary font-mono text-xs"
             />
           </div>
+        )}
+
+        <div className="flex gap-2">
           <div className="flex-1">
             <span className="text-text-muted text-xs">接口（该服务下的工具）</span>
             <Select
               value={selectedToolName || undefined}
-              placeholder={selectedServerUrl ? '选择工具' : '先选择 MCP 服务'}
-              loading={mcpToolsLoading}
-              disabled={!selectedServerUrl}
+              placeholder={testState === 'ok' ? '选择工具' : '请先连接测试'}
+              loading={testState === 'testing'}
+              disabled={testState !== 'ok'}
               onChange={handleSelectTool}
               options={mcpTools.map(t => {
                 const display = toolDisplayName(t);
@@ -204,14 +308,14 @@ export default function TargetConfigModal({ open, behaviorLabel, initialTarget, 
               showSearch optionFilterProp="label"
             />
           </div>
-        </div>
-        <div className="flex gap-2">
           <div className="flex-1">
             <span className="text-text-muted text-xs">数据源名称</span>
             <Input value={targetData.data_source_name}
               onChange={e => setTargetData(p => ({ ...p, data_source_name: e.target.value }))}
               className="bg-dark-bg border-dark-border text-text-primary" />
           </div>
+        </div>
+        <div className="flex gap-2">
           <div className="flex-1">
             <span className="text-text-muted text-xs">接口名称</span>
             <Input value={targetData.api_name}
@@ -221,7 +325,7 @@ export default function TargetConfigModal({ open, behaviorLabel, initialTarget, 
         </div>
 
         {/* ─── 第三方目标的信箱口径（内置业务系统 MCP 恒为信封，不显示） ─── */}
-        {selectedServerUrl && selectedServerUrl !== BUSINESS_MCP_URL && (
+        {!business && (
           <div>
             <span className="text-text-muted text-xs">目标返回信封（第三方形状不受控时用）</span>
             <Select
@@ -243,7 +347,7 @@ export default function TargetConfigModal({ open, behaviorLabel, initialTarget, 
             <p className="text-text-muted text-xs">
               {selectedToolName
                 ? `未能读取工具 ${selectedToolName} 的结构（服务未响应或工具已下线）；保存不会写入任何结构`
-                : '选择工具后在此查看输入结构与输出结构（data 内容，每次打开实时读取，不写入配置）'}
+                : '连接测试通过并选择工具后，在此查看输入结构与输出结构（data 内容，每次打开实时读取，不写入配置）'}
             </p>
           </div>
         )}

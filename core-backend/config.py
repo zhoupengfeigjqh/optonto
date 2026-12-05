@@ -25,10 +25,14 @@ CONFIG_DIR = BASE_DIR / "config"
 THREADS_DIR = DATA_DIR / "threads"
 DEMAND_THREADS_DIR = THREADS_DIR / "demand"
 
+# 数据库连接清单（平台级共享，无本体归属；清单文件常量见 services.database_connections）
+DATABASE_DIR = DATA_DIR / "database"
+
 # Ensure directories exist
 ONTO_MARKET_DIR.mkdir(parents=True, exist_ok=True)
 CONFIG_DIR.mkdir(parents=True, exist_ok=True)
 DEMAND_THREADS_DIR.mkdir(parents=True, exist_ok=True)
+DATABASE_DIR.mkdir(parents=True, exist_ok=True)
 
 # SQLite 已移除，元数据改用 meta.json 文件存储
 

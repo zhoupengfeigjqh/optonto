@@ -21,6 +21,7 @@ import ProcessTable from './ProcessTable';
 import SecurityTable from './SecurityTable';
 import DataEngineTable from './DataEngineTable';
 import MCPPublish from './MCPPublish';
+import DatabaseConfig from './DatabaseConfig';
 import SkillManagement from './SkillManagement';
 
 export interface DesignContentProps {
@@ -77,6 +78,9 @@ export default function DesignContent({
       )}
       {activeSection === 'data-engine' && activeTab === 'mcp-publish' && (
         <MCPPublish ontologyId={ontologyId} />
+      )}
+      {activeSection === 'data-engine' && activeTab === 'database-config' && (
+        <DatabaseConfig />
       )}
       {activeSection === 'agent' && activeTab === 'skill-management' && (
         <SkillManagement ontologyId={ontologyId} activeTab={activeTab} />

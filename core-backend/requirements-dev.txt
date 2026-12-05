@@ -1,0 +1,8 @@
+# 开发期依赖（不参与镜像构建；镜像只装 requirements.txt）
+#
+# coverage：章程 III 要求「核心单元覆盖率 ≥80%」且「覆盖率门禁 MUST 有配置文件与阈值」。
+# 现状是 stdlib unittest（21 个既有测试文件），引入 pytest-cov 需同时换 runner，
+# 改动面远超本特性；stdlib trace 又拿不到分支覆盖率。coverage 是唯一最小可行选择。
+# 用法：python -m coverage run -m unittest tests.test_database_connections
+#       python -m coverage report --fail-under=80
+coverage==7.6.9

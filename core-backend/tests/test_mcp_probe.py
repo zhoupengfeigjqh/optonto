@@ -39,8 +39,8 @@ async def _resolved(value):
 
 
 def _patch_session(result):
-    """把 _with_session 换成「不建连、直接跑回调」的版本。"""
-    async def fake(url, headers, fn):
+    """把 _with_session 换成「不建连、直接跑回调」的版本（签名与实现一致：url, headers, fn, timeout_s）。"""
+    async def fake(url, headers, fn, timeout_s=None):
         return await fn(SimpleNamespace(
             list_tools=lambda: _resolved(SimpleNamespace(tools=result)),
             call_tool=lambda name, args: _resolved(result),
@@ -104,7 +104,7 @@ class HandleToolsCase(unittest.TestCase):
 
     def test_remote_failure_collapsed(self):
         """远端连不上是业务结果：HTTP 200 + success=false，前端据此提示，不当成接口坏。"""
-        async def boom(url, headers=None):
+        async def boom(url, headers=None, timeout_s=None):
             raise RuntimeError("连接超时")
         with patch.object(mcp_probe, "list_tools", boom):
             body = asyncio.run(mcp_probe.handle_tools({"url": "http://biz:8004/mcp"}))
@@ -123,7 +123,7 @@ class HandleCallToolCase(unittest.TestCase):
         self.assertEqual(body, {"success": True, "data": {"rawMaterialId": "RM-1"}})
 
     def test_failure_collapsed(self):
-        async def boom(url, tool_name, arguments=None, headers=None):
+        async def boom(url, tool_name, arguments=None, headers=None, timeout_s=None):
             raise RuntimeError("工具报错: 鉴权失败")
         with patch.object(mcp_probe, "call_tool", boom):
             body = asyncio.run(mcp_probe.handle_call_tool(

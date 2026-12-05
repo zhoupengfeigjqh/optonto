@@ -15,18 +15,24 @@ import { request } from './http';
 export type McpServiceKey = 'ontology-query' | 'common-function' | 'function-executor' | 'data-engine' | 'business';
 
 /**
- * 业务系统 MCP（平台固定服务，8004）的容器内地址——**接口映射「目标接口」的唯一来源**。
+ * 业务系统 MCP（平台固定服务，8004）的容器内地址——**接口映射「目标接口」的默认值**。
  *
- * 2026-12-04 用户决策（方案 A）：目标接口下拉固定来自这个固定服务，不再要求用户先到
- * 「MCP 配置」页登记一条业务数据服务。映射保存的是自包含快照（server_url + headers），
- * 运行期 data-engine-executor 只读快照，本就不依赖配置表。
+ * 2026-12-06 用户决策：目标服务改为手填地址（便于接外部 MCP），本常量降级为
+ * 「输入框默认值 + 无快照时的兜底」；是否业务 MCP 由 `TargetConfigModal.isBusinessServer` 判定
+ * （业务 MCP 无鉴权，不展示请求头/信封选项）。
  *
  * 单一来源：`mcp-publish/catalog.ts` 的 business 卡片与 `TargetConfigModal` 均引用此处，
  * 不在组件里另写字面量。改端口/地址只改这里 + docker-compose 的服务端口。
  */
 export const BUSINESS_MCP_URL = 'http://optonto-business-mcp:8004/mcp';
-/** 业务系统 MCP 的展示名（目标接口下拉固定项） */
+/** 业务系统 MCP 的展示名 */
 export const BUSINESS_MCP_NAME = '业务系统 MCP';
+
+/**
+ * 「连接测试」超时（秒）：填错地址不该让人等满 60s。
+ * 后端 `services/mcp_probe._resolve_timeout` 会再与全局上限取小，客户端值不可越权放大。
+ */
+export const MCP_TEST_TIMEOUT_S = 10;
 
 export interface McpStatus {
   status: string;
@@ -89,11 +95,16 @@ export interface MCPTestResult {
   error?: string;
 }
 
-/** 只读列出某服务下的工具（临时连接一次，不读平台配置、不写状态） */
-export const listMCPTools = (url: string, headers?: Record<string, string>): Promise<MCPTestResult> =>
+/**
+ * 只读列出某服务下的工具（临时连接一次，不读平台配置、不写状态）。
+ * `timeout` 供「连接测试」用短超时；不传则用后端 60s 调用上限。
+ */
+export const listMCPTools = (
+  url: string, headers?: Record<string, string>, timeout?: number
+): Promise<MCPTestResult> =>
   request<MCPTestResult>(
     `/api/mcp-probe/tools`,
-    { method: 'POST', body: JSON.stringify({ url, headers }) },
+    { method: 'POST', body: JSON.stringify({ url, headers, timeout }) },
   );
 
 /** 试调 MCP 工具（无 outputSchema 时真实调一次，从响应反推字段结构） */

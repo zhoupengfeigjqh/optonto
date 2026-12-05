@@ -276,6 +276,17 @@ export default function DesignPage() {
 
             {!sidebarCollapsed && expandedSection === 'data-engine' && (
               <div className="ml-4 mt-1 space-y-0.5">
+                {/* 2026-12-05 用户调整：数据库配置提到首位（先配连接，再谈接口映射） */}
+                <button
+                  className={`w-full text-left px-3 py-1.5 rounded-lg text-sm transition-colors flex items-center gap-2 ${
+                    activeTab === 'database-config'
+                      ? 'text-accent-blue bg-accent-blue/5'
+                      : 'text-text-muted hover:text-text-secondary'
+                  }`}
+                  onClick={() => { navigateTo('data-engine', 'database-config'); }}
+                >
+                  <span>数据库配置</span>
+                </button>
                 <button
                   className={`w-full text-left px-3 py-1.5 rounded-lg text-sm transition-colors flex items-center gap-2 ${
                     activeTab === 'api-mapping'
@@ -403,7 +414,9 @@ export default function DesignPage() {
               : activeSection === 'security'
               ? '权限控制'
               : activeSection === 'data-engine'
-              ? activeTab === 'instance-collection' ? '实例集合' : activeTab === 'mcp-publish' ? 'MCP发布' : '接口映射'
+              ? activeTab === 'instance-collection' ? '实例集合'
+                : activeTab === 'mcp-publish' ? 'MCP发布'
+                : activeTab === 'database-config' ? '数据库配置' : '接口映射'
               : activeSection === 'agent'
               ? '技能管理'
               : activeTab === 'instance' ? '实例视图' : '本体视图'}

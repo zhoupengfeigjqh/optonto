@@ -1,10 +1,11 @@
 /**
  * TargetConfigModal 单测（章程 III：属性传递 / 事件触发 / 边界条件）。
  *
+ * 2026-12-06 用户决策：目标服务改为手填地址（便于接外部 MCP），且**必须先「连接测试」
+ * 成功，工具下拉才可选**；业务系统 MCP 仍是默认地址，仅它不展示请求头/信封选项。
+ *
  * 2026-12-04 方案 B：目标结构不再落盘——弹窗只实时预览工具声明的 inputSchema/outputSchema，
  * 工具未声明 outputSchema 时才以 output_fields（试调提取/手工）兜底。
- * 测试聚焦：打开即拉工具清单、结构只读预览、试调提取写兜底名单、保存载荷、
- * 历史第三方快照的只读兼容、未选齐时的拦截。
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
@@ -22,7 +23,7 @@ vi.mock('@/api/mcp', async (importOriginal) => {
 
 import TargetConfigModal from './TargetConfigModal';
 import * as mcpApi from '@/api/mcp';
-import { BUSINESS_MCP_NAME, BUSINESS_MCP_URL } from '@/api/mcp';
+import { BUSINESS_MCP_NAME, BUSINESS_MCP_URL, MCP_TEST_TIMEOUT_S } from '@/api/mcp';
 import { openSelect, optionTexts, clickOption } from '@/test/antd';
 import { emptyTarget } from './data-engine-helpers';
 
@@ -61,16 +62,23 @@ function setup(overrides: Record<string, unknown> = {}) {
 }
 
 /**
- * 打开即自动拉工具清单（固定服务），直接选工具。
- * 工具下拉是索引 1（索引 0 是固定的目标服务下拉）。
+ * 打开即自动对默认地址做一次连接测试，成功后再选工具。
+ * 业务 MCP 下只有工具一个 Select（索引 0）；外部地址时另有「信封」Select（索引 1）。
  */
 async function pickTool(toolName = 'query_inventories') {
-  await waitFor(() => expect(vi.mocked(mcpApi.listMCPTools)).toHaveBeenCalledWith(BUSINESS_MCP_URL, undefined));
+  await waitFor(() => expect(vi.mocked(mcpApi.listMCPTools))
+    .toHaveBeenCalledWith(BUSINESS_MCP_URL, undefined, MCP_TEST_TIMEOUT_S));
   await waitFor(() => {
-    openSelect(1);
+    openSelect(0);
     expect(optionTexts().join(' ')).toContain(toolName);
   });
   clickOption(toolName);
+}
+
+/** 工具下拉是否处于禁用态（未测试 / 测试失败时） */
+function toolSelectDisabled(): boolean {
+  const selector = document.querySelector('.ant-select-selector');
+  return Boolean(selector?.parentElement?.className.includes('ant-select-disabled'));
 }
 
 /** 顶层可见弹窗里的唯一编辑器（试调样例参数在嵌套弹窗内） */
@@ -91,28 +99,28 @@ describe('TargetConfigModal — 属性传递', () => {
     expect(screen.getByText(/目标接口设置 - 查询库存/)).toBeInTheDocument();
   });
 
-  it('目标服务固定为业务系统 MCP（下拉仅一项，不再读 MCP 配置）', async () => {
+  it('目标服务地址默认填业务系统 MCP，且可自由编辑（不再固定下拉）', async () => {
     setup();
-    await waitFor(() => expect(vi.mocked(mcpApi.listMCPTools)).toHaveBeenCalled());
-    openSelect(0);
-    const texts = optionTexts().join(' | ');
-    expect(texts).toContain(BUSINESS_MCP_NAME);
-    // 方案 A 的硬约束：平台已无「MCP 配置」聚合接口，探针也不得回头读配置
+    const urlInput = screen.getByLabelText('目标 MCP 服务地址') as HTMLInputElement;
+    expect(urlInput.value).toBe(BUSINESS_MCP_URL);
+    // 平台已无「MCP 配置」聚合接口，探针也不得回头读配置
     // （用 in 判断：vi 的模块代理在读取不存在的导出时会直接抛错，而不是返回 undefined）
     expect('getMCPConfig' in mcpApi).toBe(false);
   });
 
-  it('打开即按固定 URL 自动拉取工具清单', async () => {
+  it('打开即按当前地址自动做连接测试（短超时 10s）', async () => {
     setup();
     await waitFor(() =>
-      expect(vi.mocked(mcpApi.listMCPTools)).toHaveBeenCalledWith(BUSINESS_MCP_URL, undefined));
+      expect(vi.mocked(mcpApi.listMCPTools))
+        .toHaveBeenCalledWith(BUSINESS_MCP_URL, undefined, MCP_TEST_TIMEOUT_S));
+    expect(await screen.findByText(/连接成功，共 4 个工具/)).toBeInTheDocument();
   });
 
   it('工具下拉只显示英文名与中文名（title 优先，无 title 时去括号）', async () => {
     setup();
     await pickTool('query_purchase_records');
     await waitFor(() => {
-      openSelect(1);
+      openSelect(0);
       const texts = optionTexts().join(' | ');
       expect(texts).toContain('query_purchase_records — 查询原材料采购记录');
       expect(texts).not.toContain('可按采购单号');
@@ -121,14 +129,14 @@ describe('TargetConfigModal — 属性传递', () => {
     });
   });
 
-  it('回显初值：已配 server_url + tool_name 时拉取工具清单并选中', async () => {
+  it('回显初值：已配 server_url + tool_name 时地址回填并选中工具', async () => {
     setup({
       initialTarget: { ...emptyTarget, server_url: BUSINESS_MCP_URL, tool_name: 'query_inventories' },
     });
+    expect((screen.getByLabelText('目标 MCP 服务地址') as HTMLInputElement).value).toBe(BUSINESS_MCP_URL);
     await waitFor(() => expect(vi.mocked(mcpApi.listMCPTools)).toHaveBeenCalled());
     await waitFor(() => {
       const selected = Array.from(document.querySelectorAll('.ant-select-selection-item')).map(el => el.textContent || '');
-      expect(selected.join(' ')).toContain(BUSINESS_MCP_NAME);
       expect(selected.join(' ')).toContain('query_inventories');
     });
   });
@@ -231,20 +239,20 @@ describe('TargetConfigModal — 试调提取（无 outputSchema 的降级链）'
   });
 });
 
-describe('TargetConfigModal — 历史第三方快照兼容', () => {
+describe('TargetConfigModal — 外部（历史快照）目标', () => {
   const legacy = 'http://biz:8004/mcp';
   const legacyHeaders = { Authorization: 'Bearer old' };
 
-  it('按快照 URL 与 headers 回显，下拉同时给出固定项与历史项', async () => {
+  it('按快照 URL 与 headers 回显，并展示请求头与信封选项', async () => {
     setup({
       initialTarget: { ...emptyTarget, server_url: legacy, tool_name: 'query_inventories', headers: legacyHeaders },
     });
+    expect((screen.getByLabelText('目标 MCP 服务地址') as HTMLInputElement).value).toBe(legacy);
     await waitFor(() =>
-      expect(vi.mocked(mcpApi.listMCPTools)).toHaveBeenCalledWith(legacy, legacyHeaders));
-    openSelect(0);
-    const texts = optionTexts().join(' | ');
-    expect(texts).toContain(BUSINESS_MCP_NAME);
-    expect(texts).toContain('历史目标');
+      expect(vi.mocked(mcpApi.listMCPTools)).toHaveBeenCalledWith(legacy, legacyHeaders, MCP_TEST_TIMEOUT_S));
+    const headers = screen.getByLabelText('请求头') as HTMLTextAreaElement;
+    expect(headers.value).toContain('Bearer old');
+    expect(screen.getByText(/目标返回信封/)).toBeInTheDocument();
   });
 
   it('保存历史目标时保留原 URL 与 headers（不强制迁移、不断鉴权）', async () => {
@@ -272,8 +280,58 @@ describe('TargetConfigModal — 边界条件', () => {
     expect(props.onCancel).toHaveBeenCalledTimes(1);
   });
 
-  it('拉取工具清单失败时告警且不崩溃', async () => {
+  it('连接测试失败时告警且工具下拉保持禁用', async () => {
     setup({ toolsResult: { success: false, tools: [], error: '服务未响应' } });
-    expect(await screen.findByText(/拉取工具清单失败: 服务未响应/)).toBeInTheDocument();
+    expect(await screen.findByText(/连接测试失败: 服务未响应/)).toBeInTheDocument();
+    expect(await screen.findByText(/连接失败：服务未响应/)).toBeInTheDocument();
+    expect(toolSelectDisabled()).toBe(true);
+  });
+});
+
+describe('TargetConfigModal — 地址与连接测试门禁', () => {
+  it('改地址后工具下拉立即禁用，必须重新测试才能选工具', async () => {
+    setup();
+    await pickTool();
+    // 回到未测试态：旧清单作废、已选工具清空
+    fireEvent.change(screen.getByLabelText('目标 MCP 服务地址'), { target: { value: 'http://other:9000/mcp' } });
+    await waitFor(() => expect(toolSelectDisabled()).toBe(true));
+    expect(screen.getByRole('button', { name: '保 存' })).toBeDisabled();
+
+    // 手工测试通过后解锁
+    vi.mocked(mcpApi.listMCPTools).mockResolvedValue({ success: true, tools } as any);
+    fireEvent.click(screen.getByRole('button', { name: '连接测试' }));
+    await waitFor(() => expect(vi.mocked(mcpApi.listMCPTools))
+      .toHaveBeenCalledWith('http://other:9000/mcp', undefined, MCP_TEST_TIMEOUT_S));
+    await waitFor(() => expect(toolSelectDisabled()).toBe(false));
+  });
+
+  it('外部地址可填请求头，测试时按 JSON 解析后透传', async () => {
+    setup();
+    fireEvent.change(screen.getByLabelText('目标 MCP 服务地址'), { target: { value: 'http://ext:9000/mcp' } });
+    fireEvent.change(screen.getByLabelText('请求头'), {
+      target: { value: '{"Authorization": "Bearer abc"}' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '连接测试' }));
+    await waitFor(() => expect(vi.mocked(mcpApi.listMCPTools))
+      .toHaveBeenCalledWith('http://ext:9000/mcp', { Authorization: 'Bearer abc' }, MCP_TEST_TIMEOUT_S));
+  });
+
+  it('请求头不是合法 JSON 时拦下并提示，不发请求', async () => {
+    setup();
+    await pickTool();
+    fireEvent.change(screen.getByLabelText('目标 MCP 服务地址'), { target: { value: 'http://ext:9000/mcp' } });
+    fireEvent.change(screen.getByLabelText('请求头'), { target: { value: 'not-json' } });
+    vi.mocked(mcpApi.listMCPTools).mockClear();
+    fireEvent.click(screen.getByRole('button', { name: '连接测试' }));
+    expect(await screen.findByText('请求头不是合法 JSON')).toBeInTheDocument();
+    expect(vi.mocked(mcpApi.listMCPTools)).not.toHaveBeenCalled();
+  });
+
+  it('业务 MCP 地址保存时清空请求头（无鉴权）', async () => {
+    const props = setup();
+    await pickTool();
+    fireEvent.click(screen.getByRole('button', { name: '保 存' }));
+    await waitFor(() => expect(props.onSave).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(props.onSave).mock.calls[0][0]).toMatchObject({ headers: undefined });
   });
 });

@@ -1,0 +1,21 @@
+# 后端覆盖率门禁（章程 III）：只统计本特性新增的核心模块，阈值 80%。
+# 说明：既有 tests/ 平行树与 stdlib unittest 是存量约定，本文件不试图统一全仓，
+# 只为本特性给出「有配置文件 + 有阈值」的客观门禁（见 specs/012-database-config/plan.md）。
+[run]
+# 用 include（而非 source）圈定范围：coverage 的 source 只认「目录」或「模块名」，
+# 传 4 个 .py 文件路径会被当成模块名而永远匹配不到（表现为 "No data was collected"）。
+# include 是「测哪些文件」的过滤器，正好表达「只统计本特性 4 个模块」的口径。
+include =
+    */routers/database_connections.py
+    */services/database_connections.py
+    */repositories/mysql_client.py
+    */schemas/database.py
+branch = True
+
+[report]
+fail_under = 80
+skip_empty = True
+exclude_lines =
+    pragma: no cover
+    if TYPE_CHECKING:
+    raise NotImplementedError

@@ -33,6 +33,7 @@ from routers import (
     common_functions_router,
     skills_router,
     deploy_router,
+    database_connections_router,
 )
 
 
@@ -75,6 +76,8 @@ app.include_router(data_engines_router)
 app.include_router(common_functions_router)
 app.include_router(skills_router)
 app.include_router(deploy_router)
+# 数据引擎 → 数据库配置（平台级 MySQL 连接清单 + 只读表结构）
+app.include_router(database_connections_router)
 
 
 @app.get("/")

@@ -65,6 +65,14 @@ export default defineConfig({
         // ConversationChat 抽出的标签组件，均已配齐单测，随单测一起进门禁
         'src/components/Design/conversation-ontology-refs.ts',
         'src/components/Design/OntologyRefTags.tsx',
+        // 2026-12-05 数据库配置（数据引擎 → 数据库配置）：容器 + 弹窗 + 卡片 + 纯逻辑
+        // 全部配齐 co-located 单测后登记（章程 III：抽出即须进门禁）
+        'src/components/Design/DatabaseConfig.tsx',
+        'src/components/Design/database-config/cards.tsx',
+        'src/components/Design/database-config/ConnectionFormModal.tsx',
+        'src/components/Design/database-config/TablesModal.tsx',
+        'src/components/Design/database-config/connection-form.ts',
+        'src/components/Design/database-config/table-schema.ts',
       ],
       exclude: ['src/**/*.{test,spec}.{ts,tsx}', 'src/test/**'],
       thresholds: {

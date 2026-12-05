@@ -19,3 +19,4 @@ from .mcp_probe import router as mcp_probe_router
 from .common_functions import router as common_functions_router
 from .skills import router as skills_router
 from .deploy import router as deploy_router
+from .database_connections import router as database_connections_router
