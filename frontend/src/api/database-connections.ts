@@ -20,6 +20,8 @@ export interface DatabaseConnection {
   port: number;
   username: string;
   database: string;
+  /** 是否允许在该连接上创建自定义 SQL 接口（013，默认关闭） */
+  allow_custom_sql?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -33,6 +35,8 @@ export interface ConnectionPayload {
   username: string;
   password: string;
   database: string;
+  /** 013：允许自定义 SQL（缺省关闭；开启后才出现自由查询入口） */
+  allow_custom_sql?: boolean;
 }
 
 /** 「测试」按钮的请求体（未保存的连接参数） */
@@ -121,3 +125,211 @@ export const listTables = (name: string) =>
 
 export const getTableSchema = (name: string, table: string) =>
   request<TableSchema>(`${BASE}/${seg(name)}/tables/${seg(table)}/schema`);
+
+// ─── 数据库接口（013，契约 specs/013-database-interfaces/contracts/rest-api.md）──
+
+export type InterfaceOp = 'query' | 'create' | 'update' | 'delete';
+
+/** JSON Schema 片段（只声明用得到的键，避免把 JSON Schema 全量搬进前端类型） */
+export interface JsonSchemaNode {
+  type?: string;
+  format?: string;
+  enum?: string[];
+  description?: string;
+  maxLength?: number;
+  minimum?: number;
+  maximum?: number;
+  default?: number;
+  properties?: Record<string, JsonSchemaNode>;
+  required?: string[];
+  /** 至少传一个的组合约束（每个分句一个 required 子集，只支持一组） */
+  anyOf?: { required?: string[] }[];
+  items?: JsonSchemaNode;
+}
+
+/** 一条已保存的接口（列表投影，带 schema 供详情/预览） */
+export interface DatabaseInterface {
+  name: string;
+  title: string;
+  description: string;
+  op: InterfaceOp;
+  table: string;
+  connection: string;
+  param_count: number;
+  output_count: number;
+  created_at: string;
+  updated_at: string;
+  /** 表已不存在（结构性风险，仅当表检查成功时出现；缺省表示未知） */
+  table_missing?: boolean;
+  inputSchema: JsonSchemaNode;
+  outputSchema: JsonSchemaNode;
+}
+
+export interface InterfaceList {
+  connection: string;
+  database: string;
+  interfaces: DatabaseInterface[];
+}
+
+export interface InterfaceSummaryItem {
+  connection: string;
+  total: number;
+  by_op: Record<InterfaceOp, number>;
+}
+
+export interface InterfaceSummary {
+  connections: InterfaceSummaryItem[];
+}
+
+/** 工具声明成品（预览返回，字段与落盘一致） */
+export interface GeneratedInterface {
+  name: string;
+  title: string;
+  description: string;
+  sql: Record<string, unknown>;
+  inputSchema: JsonSchemaNode;
+  outputSchema: JsonSchemaNode;
+}
+
+export interface SqlParamDeclaration {
+  name: string;
+  type: 'string' | 'integer' | 'number' | 'boolean';
+  required?: boolean;
+  description?: string;
+  format?: string;
+  enum?: string[];
+}
+
+export interface SqlColumn {
+  name: string;
+  type: string;
+  description?: string;
+}
+
+/** 单表的一次操作（`mode: 'custom'` 时走自定义 SQL 分支） */
+export interface OpInput {
+  op: InterfaceOp;
+  tool_name?: string;
+  title?: string;
+  /** 表模式：过滤/写入列；自定义模式不使用 */
+  params?: string[];
+  /** 表模式 query：入参必填方式（缺省 none = 全可选）；fields 缺省 = 全部已选过滤字段 */
+  require?: { mode: 'none' | 'all' | 'any'; fields?: string[] };
+  /** 表模式：返回列（缺省=全列；显式空数组=不返回行） */
+  output_fields?: string[];
+  mode?: 'table' | 'custom';
+  tables?: string[];
+  statement?: string;
+  sql_params?: SqlParamDeclaration[];
+  sample_values?: Record<string, unknown>;
+  output_columns?: SqlColumn[];
+}
+
+export interface InterfacePreview {
+  tools: GeneratedInterface[];
+  conflicts: string[];
+  warnings: string[];
+}
+
+export interface InterfaceCreatePayload {
+  /** 自定义 SQL 分支不需要 table；表模式必填 */
+  table?: string;
+  ops: OpInput[];
+  overwrite?: boolean;
+}
+
+export interface RestartResult {
+  service: string;
+  running: boolean;
+  message: string;
+}
+
+export interface InterfaceCreateResult {
+  created: string[];
+  updated: string[];
+  total: number;
+  restart: RestartResult;
+}
+
+export interface InterfaceDeleteResult {
+  removed: string;
+  total: number;
+  restart: RestartResult;
+}
+
+export interface InterfaceRegenerateResult {
+  interface: { name: string; updated_at: string };
+  restart: RestartResult;
+}
+
+export interface SqlValidateResult {
+  ok: boolean;
+  tables: string[];
+  params: string[];
+  warnings: string[];
+}
+
+export interface SqlProbeResult {
+  columns: SqlColumn[];
+  outputSchema: JsonSchemaNode;
+  warnings: string[];
+}
+
+export interface SqlGenerateResult {
+  statement: string;
+  warnings: string[];
+}
+
+export const listInterfaces = (name: string) =>
+  request<InterfaceList>(`${BASE}/${seg(name)}/interfaces`);
+
+export const previewInterfaces = (name: string, payload: InterfaceCreatePayload) =>
+  request<InterfacePreview>(`${BASE}/${seg(name)}/interfaces/preview`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+
+export const createInterfaces = (name: string, payload: InterfaceCreatePayload) =>
+  request<InterfaceCreateResult>(`${BASE}/${seg(name)}/interfaces`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+
+export const deleteInterface = (name: string, tool: string) =>
+  request<InterfaceDeleteResult>(`${BASE}/${seg(name)}/interfaces/${seg(tool)}`, { method: 'DELETE' });
+
+export const regenerateInterface = (name: string, tool: string) =>
+  request<InterfaceRegenerateResult>(`${BASE}/${seg(name)}/interfaces/${seg(tool)}/regenerate`, {
+    method: 'POST',
+  });
+
+/** 跨连接的接口计数（一次请求，卡片不逐连接打接口 —— FR-009） */
+export const getInterfaceSummary = () => request<InterfaceSummary>('/api/database-interfaces/summary');
+
+export const validateCustomSql = (name: string, payload: {
+  tables: string[];
+  statement: string;
+  params?: SqlParamDeclaration[];
+}) =>
+  request<SqlValidateResult>(`${BASE}/${seg(name)}/sql/validate`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+
+export const probeCustomSql = (name: string, payload: {
+  tables: string[];
+  statement: string;
+  params?: SqlParamDeclaration[];
+  sample_values?: Record<string, unknown>;
+  output_columns?: SqlColumn[];
+}) =>
+  request<SqlProbeResult>(`${BASE}/${seg(name)}/sql/probe`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+
+export const generateCustomSql = (name: string, payload: { tables: string[]; description: string }) =>
+  request<SqlGenerateResult>(`${BASE}/${seg(name)}/sql/generate`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });

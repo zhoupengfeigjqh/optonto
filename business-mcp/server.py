@@ -1,30 +1,23 @@
-"""optonto-business-mcp — 业务集成面 MCP 服务（阶段二落地）。
+"""optonto-business-mcp — 业务集成面 MCP 服务（数据库型业务系统适配器）。
 
-定位：模拟业务系统（真实部署时对应客户自建的 MCP 服务）。非平台内置——
-由人手工配进 Agent 的 mcp-config（与外部远程 MCP 同一入口）；启停与平台其他固定服务同权（页面可操作）。
+定位（013）：把**数据库接口声明**包装成 MCP 工具——声明由 core 生成并落盘
+``BUSINESS_CONFIG_DIR/business_interfaces/interfaces.yaml``，本服务只读、只执行，不知本体/映射/Agent。
+存量 REST 分支（``config/tools.yaml``）已于 T068 下线：本服务只认 ``sql`` 声明。
 
-职责：按 config/tools.yaml 声明把业务 REST 端点包装为 MCP 工具——
-自描述 input/outputSchema（强制，缺一条即启动失败），不知本体/映射/Agent。
-工具字段名一律业务系统原始命名；换名是 data-engine-mcp 映射层的职责。
+信封语义（specs/2026-12-04-unified-envelope.md）：出口一律包 ``{success, data, error}``；
+声明里的 ``outputSchema`` 只描述 ``data``，协议层声明由本服务包一层（``data_schema_to_output_schema``）。
+失败三分（spec FR-017）：不可达/超时 → 抛错（MCP ``isError``，可重试）；
+业务拒绝（唯一键冲突、参数缺失） → ``success=false``；成功 → ``data.result`` / ``data.affected_rows``。
 
-信封语义（2026-12-04 统一，见 specs/2026-12-04-unified-envelope.md）：
-出口一律包 {success, data, error}。config 里的 outputSchema 只描述 data（配置层），
-协议层声明由本服务包一层（data_schema_to_output_schema）。失败三分：不可达/超时/HTTP>=500
-抛错（MCP isError，可重试）；业务拒绝（REST 4xx 或 code != 0）回 success=false（不重试）。
-
-修改 tools.yaml 后重启容器生效（重启方式与平台其他固定服务一致：在「MCP发布」页停止/启动）。
-
+配置变更后需重启容器生效（core 在生成/删除接口后自动重启并轮询 ``/health``）。
 运行：python -m uvicorn server:starlette_app --host 0.0.0.0 --port 8004
 """
 
+import asyncio
 import json
 import os
-import re
 import sys
-import urllib.parse
 from pathlib import Path
-
-import httpx
 
 for _p in (Path(__file__).resolve().parent.parent / "mcp-shared",):
     if _p.exists() and str(_p) not in sys.path:
@@ -33,22 +26,22 @@ for _p in (Path(__file__).resolve().parent.parent / "mcp-shared",):
 from mcp.server import Server
 from mcp.types import TextContent, Tool
 
-from envelope import data_schema_to_output_schema, fail, ok
+from envelope import data_schema_to_output_schema, json_safe, ok
 from mcp_app import build_mcp_app, tool_kwargs
-from decls import load_tool_decls
+from decls import load_interface_decls
 from timeouts import MCP_CALL_TIMEOUT_S
 
-BUSINESS_API_BASE = os.environ.get("BUSINESS_API_BASE", "http://optonto-business-backend:8080")
-TOOLS_YAML = Path(__file__).resolve().parent / "config" / "tools.yaml"
-# 工具即"一次 MCP 调用"：与平台其余 MCP 调用同口径 60s（mcp-shared/timeouts.py 唯一来源）
-HTTP_TIMEOUT = MCP_CALL_TIMEOUT_S
+import sql_exec
+
+# 接口清单目录：compose 挂载 ./.data 只读进来（plan D2）
+CONFIG_DIR = Path(os.environ.get("BUSINESS_CONFIG_DIR") or Path(__file__).resolve().parent)
+INTERFACES_FILE = CONFIG_DIR / "business_interfaces" / "interfaces.yaml"
+SQL_TIMEOUT = MCP_CALL_TIMEOUT_S
 
 server = Server("optonto-business-mcp")
 
-TOOL_DECLS = load_tool_decls(TOOLS_YAML)
-
-# path 中的 {pathParam} 占位（从工具入参取值替换，替换后该参数不再进 query/body）
-_PATH_PARAM_RE = re.compile(r"\{([a-zA-Z_][a-zA-Z0-9_]*)\}")
+# 唯一来源：core 生成的接口声明（REST 分支与 tools.yaml 已下线）
+TOOL_DECLS = load_interface_decls(INTERFACES_FILE)
 
 
 async def _list_tools() -> list[Tool]:
@@ -72,73 +65,29 @@ async def handle_call_tool(name: str, arguments: dict) -> list[TextContent]:
     decl = TOOL_DECLS.get(name)
     if decl is None:
         raise ValueError(f"未知工具: {name}")
-    ep = decl["endpoint"]
-    args = dict(arguments or {})
+    return await _call_sql(decl, dict(arguments or {}))
 
-    # path 占位替换（值 URL 转义；缺参数=调用方错误）
-    path = ep["path"]
-    for pm in _PATH_PARAM_RE.findall(path):
-        if pm not in args:
-            raise ValueError(f"缺少路径参数: {pm}")
-        path = path.replace("{" + pm + "}", urllib.parse.quote(str(args.pop(pm)), safe=""))
 
-    method = ep["method"].upper()
-    url = BUSINESS_API_BASE + path
+async def _call_sql(decl: dict, args: dict):
+    """执行数据库接口：整段（含回读）在线程池里跑，外层 60s 兜底（spec FR-028）。"""
     try:
-        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as client:
-            if method == "GET":
-                resp = await client.get(url, params={k: v for k, v in args.items() if v is not None})
-            else:
-                resp = await client.request(method, url, json=args)
-    except httpx.TimeoutException:
-        raise RuntimeError(f"业务系统调用超时（{HTTP_TIMEOUT}s）: {method} {path}")
-    except httpx.RequestError as e:
-        raise RuntimeError(f"业务系统不可达: {e}")
-
-    if resp.status_code >= 400:
-        message = _api_error_message(resp)
-        if resp.status_code >= 500:
-            raise RuntimeError(message)  # 系统故障：可重试
-        # 4xx = 业务系统明确拒绝（参数/状态不合法），重试无效 → 业务失败通道
-        return _respond(fail(resp.status_code, message))
-    try:
-        body = resp.json()
-    except ValueError:
-        raise RuntimeError(f"业务系统返回非 JSON: {resp.text[:300]}")
-    if isinstance(body, dict) and "code" in body:
-        if body["code"] != 0:
-            return _respond(fail(body["code"], body.get("message") or "业务系统拒绝"))
-        body = body.get("data")
-    # data 恒为对象：非对象负载（查询类数组）包进 {"result": [...]}。
-    # 递归剔除 null：可选字段缺省=不存在（同 Jackson NON_NULL 语义），Agent/映射不必面对垃圾空值。
-    payload = _strip_nulls(body)
-    if not isinstance(payload, dict):
-        payload = {"result": payload}
-    return _respond(ok(payload))
-
-
-def _api_error_message(resp) -> str:
-    """业务系统统一错误体 ApiResponse{code,message}：优先取 message，取不到退回原文。"""
-    try:
-        err = resp.json()
-    except ValueError:
-        err = None
-    if isinstance(err, dict) and err.get("message"):
-        return f"业务系统拒绝: {err['message']}"
-    return f"业务系统返回 HTTP {resp.status_code}: {resp.text[:300]}"
+        payload = await asyncio.wait_for(
+            asyncio.to_thread(sql_exec.execute, decl, args, CONFIG_DIR),
+            timeout=SQL_TIMEOUT,
+        )
+    except asyncio.TimeoutError:
+        raise RuntimeError(f"业务查询超时（{SQL_TIMEOUT}s）: {decl.get('name')}") from None
+    return _respond(payload)
 
 
 def _respond(payload: dict):
-    """同一份负载走文本与 structuredContent 两个通道（无双口径）。"""
-    return [TextContent(type="text", text=json.dumps(payload, ensure_ascii=False, default=str))], payload
+    """同一份负载走文本与 structuredContent 两个通道（无双口径）。
 
-
-def _strip_nulls(v):
-    if isinstance(v, dict):
-        return {k: _strip_nulls(x) for k, x in v.items() if x is not None}
-    if isinstance(v, list):
-        return [_strip_nulls(x) for x in v]
-    return v
+    structuredContent 必须是 JSON 安全值：``datetime`` / ``Decimal`` 原样交给 SDK，会撞
+    工具 ``outputSchema``（声明 string）的输出校验。两个通道都从同一次规范化结果派生。
+    """
+    structured = json_safe(payload)
+    return [TextContent(type="text", text=json.dumps(structured, ensure_ascii=False))], structured
 
 
 starlette_app = build_mcp_app(server, _list_tools, "optonto-business-mcp")

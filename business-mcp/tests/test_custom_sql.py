@@ -1,0 +1,155 @@
+# -*- coding: utf-8 -*-
+"""自定义 SQL 的运行期行为（sql_exec，spec FR-025/FR-028）。
+
+锁三点：
+1. ``:name`` → 驱动占位符，**按出现顺序**绑定；同名重复按位置重复绑定；
+2. 外层强制包裹并加 ``LIMIT 1000``（用户语句自带 LIMIT 也不放宽）；
+3. 缺参数 → ``success=false``；不可达 → ``isError``（RuntimeError）。
+"""
+import sys
+from pathlib import Path
+
+import mysql.connector
+import pytest
+
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(_REPO_ROOT))
+# 容器内 mcp-shared 被复制到 /app，本地跑测试时手动加进 sys.path（envelope 的唯一来源）
+sys.path.insert(0, str(_REPO_ROOT.parent / "mcp-shared"))
+
+import sql_exec  # noqa: E402
+
+CUSTOM = {"name": "query_custom", "sql": {
+    "connection": "c", "op": "query", "mode": "custom", "tables": ["a"],
+    "statement": "SELECT x FROM a WHERE x = :p AND y = :q",
+    "params": [{"name": "p", "type": "string"}, {"name": "q", "type": "string"}],
+}}
+
+
+class FakeCursor:
+    def __init__(self, responses, log, error=None):
+        self._responses = list(responses)
+        self._log = log
+        self._rows = []
+        self.rowcount = 0
+        self.lastrowid = None
+        self._error = error
+
+    def execute(self, statement, params=()):
+        self._log.append((statement, list(params)))
+        if self._error is not None:
+            raise self._error
+        self._rows = self._responses.pop(0) if self._responses else []
+
+    def fetchall(self):
+        return self._rows
+
+    def close(self):
+        pass
+
+
+class FakeConn:
+    def __init__(self, cursor):
+        self._cursor = cursor
+
+    def cursor(self, dictionary=True):
+        return self._cursor
+
+    def close(self):
+        pass
+
+
+def stub(monkeypatch, responses=(), error=None):
+    log = []
+    cursor = FakeCursor(responses, log, error=error)
+    monkeypatch.setattr(sql_exec, "_connect", lambda info: FakeConn(cursor))
+    monkeypatch.setattr(sql_exec, "resolve_connection", lambda name, cfg: {"name": name})
+    return log
+
+
+def test_binding_order_and_outer_limit(monkeypatch):
+    log = stub(monkeypatch, responses=[[{"x": 1}]])
+    payload = sql_exec.execute(CUSTOM, {"q": "b", "p": "a"}, "/cfg")
+    statement, params = log[0]
+    assert statement == (
+        "SELECT * FROM (SELECT x FROM a WHERE x = %s AND y = %s) AS _q LIMIT 1000")
+    assert params == ["a", "b"]
+    assert payload["data"] == {"result": [{"x": 1}]}
+
+
+def test_repeated_param_bound_by_position(monkeypatch):
+    log = stub(monkeypatch)
+    decl = {**CUSTOM, "sql": {**CUSTOM["sql"],
+                              "statement": "SELECT x FROM a WHERE x = :p OR y = :p"}}
+    sql_exec.execute(decl, {"p": "v"}, "/cfg")
+    statement, params = log[0]
+    assert statement.count("%s") == 2
+    assert params == ["v", "v"]
+
+
+def test_string_literal_placeholder_is_not_bound(monkeypatch):
+    log = stub(monkeypatch)
+    decl = {**CUSTOM, "sql": {**CUSTOM["sql"],
+                              "statement": "SELECT ':p' AS lit FROM a WHERE x = :p"}}
+    sql_exec.execute(decl, {"p": "v"}, "/cfg")
+    statement, params = log[0]
+    assert "':p'" in statement
+    assert params == ["v"]
+
+
+def test_missing_required_argument_returns_business_failure(monkeypatch):
+    stub(monkeypatch)
+    decl = {**CUSTOM, "sql": {**CUSTOM["sql"], "params": [
+        {"name": "p", "type": "string", "required": True}, {"name": "q", "type": "string"}]}}
+    payload = sql_exec.execute(decl, {"q": "b"}, "/cfg")
+    assert payload["success"] is False
+    assert payload["error"]["code"] == "400"
+    assert "缺少参数值" in payload["error"]["message"]
+
+
+def test_missing_optional_argument_binds_null(monkeypatch):
+    """未标 required 的参数缺省绑 NULL，语句才能写 (:p IS NULL OR x = :p)。"""
+    log = stub(monkeypatch)
+    sql_exec.execute(CUSTOM, {"p": "a"}, "/cfg")
+    statement, params = log[0]
+    assert params == ["a", None]
+
+
+REQUIRE_ANY_CUSTOM = {"name": "query_custom_any", "sql": {
+    "connection": "c", "op": "query", "mode": "custom", "tables": ["a"],
+    "statement": "SELECT x FROM a WHERE (:p IS NULL OR x = :p) AND (:q IS NULL OR y = :q)",
+    "params": [{"name": "p", "type": "string"}, {"name": "q", "type": "string"}],
+    "require_any": ["p", "q"],
+}}
+
+
+def test_require_any_rejects_when_nothing_supplied(monkeypatch):
+    log = stub(monkeypatch)
+    payload = sql_exec.execute(REQUIRE_ANY_CUSTOM, {}, "/cfg")
+    assert payload["success"] is False
+    assert payload["error"]["code"] == "400"
+    assert "至少需提供以下之一" in payload["error"]["message"]
+    assert log == []
+
+
+def test_require_any_passes_with_one_param(monkeypatch):
+    log = stub(monkeypatch, responses=[[{"x": 1}]])
+    payload = sql_exec.execute(REQUIRE_ANY_CUSTOM, {"q": "kw"}, "/cfg")
+    assert payload["success"] is True
+    _, params = log[0]
+    assert params == [None, None, "kw", "kw"]
+
+
+def test_unreachable_raises(monkeypatch):
+    stub(monkeypatch, error=mysql.connector.OperationalError("Lost connection", errno=2013))
+    with pytest.raises(RuntimeError):
+        sql_exec.execute(CUSTOM, {"p": "a", "q": "b"}, "/cfg")
+
+
+def test_user_limit_is_not_widened(monkeypatch):
+    log = stub(monkeypatch)
+    decl = {**CUSTOM, "sql": {**CUSTOM["sql"],
+                              "statement": "SELECT x FROM a LIMIT 10"}}
+    sql_exec.execute(decl, {}, "/cfg")
+    statement, _ = log[0]
+    assert statement.endswith("AS _q LIMIT 1000")

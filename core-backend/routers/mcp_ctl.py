@@ -25,24 +25,16 @@ docker.sock 层面的第一层防护不变——白名单仍是硬编码字典�
 from fastapi import APIRouter
 
 from errors import NotFoundError, ServiceUnavailableError
+from services import mcp_lifecycle
 
 router = APIRouter(prefix="/api/mcp", tags=["MCP固定服务"])
 
-# 服务键 → 容器名（硬编码白名单，API 层硬边界）
-MCP_SERVICES = {
-    "ontology-query": "optonto-ontology-query-mcp",
-    "common-function": "optonto-common-function-mcp",
-    "function-executor": "optonto-ontology-function-executor",
-    "data-engine": "optonto-data-engine-executor",
-    "business": "optonto-business-mcp",
-}
+# 服务键 → 容器名（硬编码白名单，API 层硬边界）；事实源在 services.mcp_lifecycle.SERVICES
+MCP_SERVICES: dict[str, str] = dict(mcp_lifecycle.CONTAINERS)
 
 
 def _container_name(service: str) -> str:
-    name = MCP_SERVICES.get(service)
-    if name is None:
-        raise NotFoundError(f"未知或不允许管控的 MCP 服务: {service}")
-    return name
+    return mcp_lifecycle.resolve(service)["container"]
 
 
 def _get_client():
@@ -111,3 +103,18 @@ async def mcp_stop(service: str):
             raise NotFoundError(f"容器 {container} 不存在（该固定服务未部署）")
         raise ServiceUnavailableError(f"停止固定服务失败: {e}")
     return {"message": "MCP 服务已停止", "running": False}
+
+
+@router.post("/{service}/restart")
+async def mcp_restart(service: str):
+    """重启并等待 ``/health`` 就绪（20s）。
+
+    与 start/stop 的区别：这两个只看容器状态，而重启必须确认**真的能用**——
+    写接口文件后立刻重启，若进程因配置非法退出，只看 status 会把坏配置报成成功。
+    """
+    result = await mcp_lifecycle.restart(service)
+    return {
+        "message": f"{result['message']}",
+        "running": result["running"],
+        "container": _container_name(service),
+    }

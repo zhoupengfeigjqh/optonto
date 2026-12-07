@@ -16,6 +16,9 @@ vi.mock('@/api/database-connections', async (importOriginal) => {
     createDatabaseConnection: vi.fn(),
     updateDatabaseConnection: vi.fn(),
     deleteDatabaseConnection: vi.fn(),
+    // 013：接口计数一次汇总 + 接口列表（点「接口」才打）
+    getInterfaceSummary: vi.fn(),
+    listInterfaces: vi.fn(),
   };
 });
 
@@ -50,6 +53,13 @@ vi.mock('./database-config/TablesModal', () => ({
   ),
 }));
 
+// 新建接口弹窗桩：只回显「是否打开 + 哪条连接」，内部交互另有单测
+vi.mock('./database-config/CreateInterfacesModal', () => ({
+  default: ({ conn, open }: { conn: { name: string } | null; open: boolean }) => (
+    open && conn ? <div data-testid="create-modal">{`create:${conn.name}`}</div> : null
+  ),
+}));
+
 import DatabaseConfig from './DatabaseConfig';
 import * as api from '@/api/database-connections';
 
@@ -63,7 +73,18 @@ beforeEach(() => {
   vi.mocked(api.listDatabaseConnections).mockResolvedValue([conn]);
   vi.mocked(api.createDatabaseConnection).mockResolvedValue(conn);
   vi.mocked(api.updateDatabaseConnection).mockResolvedValue(conn);
-  vi.mocked(api.deleteDatabaseConnection).mockResolvedValue({ name: conn.name, message: '已删除' });
+  vi.mocked(api.deleteDatabaseConnection).mockResolvedValue({
+    name: conn.name, message: '已删除',
+  } as Awaited<ReturnType<typeof api.deleteDatabaseConnection>>);
+  vi.mocked(api.getInterfaceSummary).mockResolvedValue({
+    connections: [{
+      connection: conn.name, total: 2,
+      by_op: { query: 1, create: 1, update: 0, delete: 0 },
+    }],
+  });
+  vi.mocked(api.listInterfaces).mockResolvedValue({
+    connection: conn.name, database: conn.database, interfaces: [],
+  });
 });
 
 describe('DatabaseConfig — 列表与说明文案', () => {
@@ -76,15 +97,47 @@ describe('DatabaseConfig — 列表与说明文案', () => {
     expect(screen.queryByText(/还没有数据库连接/)).toBeNull();
   });
 
-  it('有连接时渲染卡片与三个入口；新建卡片恒为第一项', async () => {
+  it('有连接时渲染卡片、四个主入口与右上角删除；新建卡片恒为第一项', async () => {
     render(<DatabaseConfig />);
     const connName = await screen.findByText('生产库');
     const newCard = screen.getByRole('button', { name: /新建数据库连接/ });
     // 新建卡片在连接卡片之前（DOM 顺序决定视觉顺序）
     expect(newCard.compareDocumentPosition(connName) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    for (const name of ['修 改', '查看表', '删 除']) {
+    for (const name of ['修 改', '查看表', '查看接口', '新建接口', '删 除']) {
       expect(screen.getByRole('button', { name })).toBeInTheDocument();
     }
+  });
+
+  it('接口计数来自一次汇总请求：卡片展示总数与操作构成', async () => {
+    render(<DatabaseConfig />);
+    await screen.findByText('生产库');
+    expect(api.getInterfaceSummary).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText('2 个（查1 增1）')).toBeInTheDocument();
+  });
+
+  it('汇总失败只降级为「—」并给重试，不阻断连接列表', async () => {
+    vi.mocked(api.getInterfaceSummary).mockRejectedValueOnce(new Error('汇总接口挂了'));
+    render(<DatabaseConfig />);
+    expect(await screen.findByText('—')).toBeInTheDocument();
+    expect(screen.getByText('生产库')).toBeInTheDocument();
+    expect(document.body.textContent).toContain('汇总接口挂了');
+  });
+
+  it('点「查看接口」打开接口弹窗（该连接），关闭后不再显示', async () => {
+    render(<DatabaseConfig />);
+    await screen.findByText('生产库');
+    fireEvent.click(screen.getByRole('button', { name: '查看接口' }));
+    expect(await screen.findByText('数据库接口 - 生产库')).toBeInTheDocument();
+    await waitFor(() => expect(api.listInterfaces).toHaveBeenCalledWith('生产库'));
+    expect(await screen.findByText('该连接下还没有接口')).toBeInTheDocument();
+  });
+
+  it('卡片「新建接口」直接打开新建弹窗（不必先进接口列表）', async () => {
+    render(<DatabaseConfig />);
+    await screen.findByText('生产库');
+    fireEvent.click(screen.getByRole('button', { name: '新建接口' }));
+    expect(await screen.findByTestId('create-modal')).toHaveTextContent('create:生产库');
+    expect(api.listInterfaces).not.toHaveBeenCalled();
   });
 
   it('空清单给空态引导文案', async () => {

@@ -32,6 +32,7 @@ import MappingModal from './data-engine/MappingModal';
 import ConnectTestModal from './data-engine/ConnectTestModal';
 import BehaviorEditModal from './data-engine/BehaviorEditModal';
 import { AnalyzeResultModal, SmartActionConfirmModal } from './data-engine/SmartActionModals';
+import { validateBehaviorResponse } from './behavior-response';
 
 interface Props { ontologyId: string; activeTab?: string; }
 
@@ -187,6 +188,9 @@ export default function DataEngineTable({ ontologyId, activeTab }: Props) {
     try {
       const beh = behaviors.find(b => b.name === behaviorEditName);
       if (!beh) { message.error('行为不存在'); return; }
+      // 返回结构契约：数据引擎面同样要过闸（否则保存时才被后端 400 打回）
+      const responseError = validateBehaviorResponse({ ...beh, response: parsedResponse });
+      if (responseError) { message.warning(responseError); return; }
       await updateBehavior(ontologyId, behaviorEditName, { ...beh, params: parsedParams, response: parsedResponse });
       message.success('行为数据已更新');
       setBehaviorEditOpen(false);
@@ -337,7 +341,7 @@ export default function DataEngineTable({ ontologyId, activeTab }: Props) {
       <div className="flex items-center justify-between mb-4">
         <div>
           <h3 className="text-base font-semibold text-text-primary">API映射</h3>
-          <p className="text-text-muted text-xs mt-0.5">管理本体行为和业务系统接口的数据字段映射。目标接口固定为平台业务系统 MCP，无需在「MCP配置」页登记。</p>
+          <p className="text-text-muted text-xs mt-0.5">管理本体行为和业务系统接口的数据字段映射</p>
         </div>
         <div className="flex items-center gap-2">
         </div>

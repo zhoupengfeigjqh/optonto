@@ -14,7 +14,7 @@
  * 失败文案直接透传后端分类（认证失败 / 不可达 / 超时 / 库不存在），不在此再翻译。
  */
 import { useCallback, useEffect, useState } from 'react';
-import { Button, Input, Modal, Select, message } from 'antd';
+import { Button, Input, Modal, Select, Switch, message } from 'antd';
 import type { ConnectionPayload, DatabaseConnection } from '@/api/database-connections';
 import { testConnection, testSavedConnection } from '@/api/database-connections';
 import {
@@ -215,6 +215,19 @@ export default function ConnectionFormModal({ open, mode, initial, onCancel, onS
             />
             <Button onClick={handleTest} loading={testing} disabled={saving || testing}>测试</Button>
           </div>
+        </div>
+
+        {/* 013：自定义 SQL 开关默认关闭；开启意味着该连接上可写任意 SELECT，故提示只读账号 */}
+        <div className="flex items-start gap-2">
+          <Switch
+            checked={form.allowCustomSql}
+            onChange={checked => setForm(prev => ({ ...prev, allowCustomSql: checked }))}
+            aria-label="允许自定义 SQL"
+          />
+          <span className="text-text-muted text-xs">
+            允许自定义 SQL（默认关闭）。开启后可创建手写/生成的查询接口；
+            建议该连接使用<b>只读账号</b>，平台只放行单条 SELECT。
+          </span>
         </div>
 
         {reason && <p className="text-text-muted text-xs">{reason}</p>}

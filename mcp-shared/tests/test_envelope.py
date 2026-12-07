@@ -13,13 +13,34 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from envelope import (  # noqa: E402
     ALWAYS, AUTO, NEVER, as_envelope, data_schema_to_output_schema,
-    envelope_data_schema, fail, is_envelope, ok,
+    envelope_data_schema, fail, is_envelope, json_safe, ok,
 )
 
 DATA_SCHEMA = {
     "type": "object",
     "properties": {"purchaseOrderId": {"type": "string", "title": "采购单号"}},
 }
+
+
+def test_json_safe_把_datetime_与_decimal_落成字符串():
+    """SQL 结果里的 datetime 直传 structuredContent 会撞 outputSchema（type: string）。"""
+    from datetime import date, datetime
+    from decimal import Decimal
+
+    payload = ok({"result": [{
+        "purchase_time": datetime(2026, 9, 28, 19, 18, 54),
+        "arrival_date": date(2026, 9, 28),
+        "amount": Decimal("12.50"),
+    }]})
+    row = json_safe(payload)["data"]["result"][0]
+    assert row["purchase_time"] == "2026-09-28 19:18:54"
+    assert row["arrival_date"] == "2026-09-28"
+    assert row["amount"] == "12.50"
+
+
+def test_json_safe_不改动已是_json_安全的负载():
+    payload = ok({"result": [{"n": 1, "flag": True, "none": None, "rate": 1.5, "s": "x"}], "total": 1})
+    assert json_safe(payload) == payload
 
 
 def test_ok_信封三键齐全():

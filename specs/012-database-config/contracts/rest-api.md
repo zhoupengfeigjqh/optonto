@@ -23,6 +23,23 @@
 
 > `POST /{name}/probe` 存在的理由：修改弹窗不回填密码（FR-017/FR-023），用户仍可能需要重新选库（FR-018），此时只能由后端用已保存凭据探测。
 
+### 013 扩展（数据库接口，同一前缀）
+
+同一前缀下由 `specs/013-database-interfaces/contracts/rest-api.md` 追加登记（该文件为唯一权威，此处只登记路径避免契约分叉）：
+
+| 方法 | 路径 | 成功 | 用途 |
+| :-- | :-- | :-- | :-- |
+| GET | `/api/database-connections/{name}/interfaces` | 200 | 该连接下的接口列表（只读，不重启） |
+| POST | `/api/database-connections/{name}/interfaces/preview` | 200 | 预览工具声明（不落盘） |
+| POST | `/api/database-connections/{name}/interfaces` | 200 | 生成并落盘 + 重启 business-mcp |
+| DELETE | `/api/database-connections/{name}/interfaces/{tool}` | 200 | 删除接口 + 重启 |
+| POST | `/api/database-connections/{name}/interfaces/{tool}/regenerate` | 200 | 按当前表结构重新生成 + 重启 |
+| GET | `/api/database-interfaces/summary` | 200 | 跨连接接口计数（一次汇总） |
+| POST | `/api/database-connections/{name}/sql/validate` | 200 | 自定义 SQL 校验 |
+| POST | `/api/database-connections/{name}/sql/probe` | 200 | 零行探测输出列 |
+| POST | `/api/database-connections/{name}/sql/generate` | 200 | 自然语言生成 SQL（不保存） |
+| POST | `/api/mcp/{service}/restart` | 200 | 固定服务重启并等待 `/health` 就绪 |
+
 ## 请求 / 响应
 
 ### GET `/api/database-connections`
@@ -36,6 +53,7 @@
     "port": 3306,
     "username": "readonly",
     "database": "onto_material",
+    "allow_custom_sql": false,
     "created_at": "2026-12-05T02:10:00+00:00",
     "updated_at": "2026-12-05T02:10:00+00:00"
   }
@@ -44,13 +62,16 @@
 
 无连接时返回 `[]`；清单文件缺失/损坏 → 同样返回 `[]`（降级，见 data-model §1）。**排序**：按 `created_at` 升序返回（稳定顺序，前端不再自行重排，避免刷新后卡片跳动）。
 
+`allow_custom_sql`（013 追加）：是否允许在该连接上创建自定义 SQL 接口，**默认 `false`**；存量记录缺该字段时按 `false` 读（不自动补写，读取路径不写文件）。
+
 ### POST `/api/database-connections`
 
 请求体（`ConnectionPayload`）：
 
 ```json
 { "db_type": "mysql", "name": "生产库", "host": "10.0.0.12", "port": 3306,
-  "username": "readonly", "password": "******", "database": "onto_material" }
+  "username": "readonly", "password": "******", "database": "onto_material",
+  "allow_custom_sql": false }
 ```
 
 `201` 响应体 = 该连接的 `public_view`（字段同上，**无 `password`**）。
@@ -62,14 +83,21 @@
 - `password` 为**空串或缺省** → 沿用已保存密码（此时若其他连接参数未变，不触发连通验证）；
 - **验证范围**：`host`/`port`/`username`/`password`/`database` 任一变更 → 服务端 MUST 用变更后的参数重新验证连通性与目标库存在，失败则 400/502/504 且不落盘；**仅 `name` 变更 → 不触发连通验证**（FR-018，目标库下线时也允许改名）；
 - `name` 可与路径不同（改名）；改名后资源标识随之改变。
+- `allow_custom_sql`（013）：缺省表示沿用原值；显式 `true`/`false` 才切换。开启前建议提示「使用只读账号」。
 
 `200` 响应体 = 更新后的 `public_view`。
+
+**改名级联（013）**：改名成功后 MUST 把该连接下所有接口的 `sql.connection` 一并改为新名（否则接口指向不存在的连接）；级联**不重启** business-mcp（工具名与 schema 未变）。
 
 ### DELETE `/api/database-connections/{name}`
 
 ```json
-{ "name": "生产库", "message": "已删除数据库连接「生产库」" }
+{ "name": "生产库", "message": "已删除数据库连接「生产库」",
+  "interfaces_removed": 3,
+  "restart": { "service": "business", "running": true, "message": "business-mcp 已重启并就绪" } }
 ```
+
+**级联（013）**：删除连接 MUST 同时删除该连接下的全部接口；`interfaces_removed > 0` 时重启 business-mcp 并返回 `restart`（键缺省表示未重启）；重启失败**不回滚**（连接已删、接口已移除），`running=false` + 可读原因。
 
 ### POST `/api/database-connections/probe`
 

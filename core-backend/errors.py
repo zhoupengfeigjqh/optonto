@@ -40,6 +40,17 @@ class ConflictError(DomainError):
         super().__init__(detail, 400)
 
 
+class ResourceConflictError(DomainError):
+    """资源冲突（HTTP 409）。
+
+    仅新契约（013 数据库接口：同名工具冲突）使用；存量 ``ConflictError`` 保持 400，
+    以免同一状态码在两类端点上语义分叉后影响既有前端解析。
+    """
+
+    def __init__(self, detail: Any = "资源已存在"):
+        super().__init__(detail, 409)
+
+
 class NotFoundError(DomainError):
     """资源不存在（HTTP 404）。"""
 
@@ -56,6 +67,16 @@ class InternalError(DomainError):
 
     def __init__(self, detail: Any = "服务内部错误"):
         super().__init__(detail, 500)
+
+
+class NotConfiguredError(DomainError):
+    """依赖未配置（HTTP 503）：如未配置 ``LLM_API_KEY``。
+
+    与 400 的区别：调用方没有传错参数，是部署缺配置；前端应提示「联系管理员」而非「改输入」。
+    """
+
+    def __init__(self, detail: Any = "功能未配置"):
+        super().__init__(detail, 503)
 
 
 class UpstreamUnavailableError(DomainError):
@@ -78,10 +99,16 @@ class ServiceUnavailableError(DomainError):
 
 
 class UpstreamTimeoutError(DomainError):
-    """下游服务响应超时（HTTP 504）。"""
+    """下游服务响应超时（HTTP 504）。
 
-    def __init__(self, service_label: str):
-        super().__init__(f"{service_label} 响应超时", 504)
+    ``extra`` 用于附加上下文（如容器日志尾部），默认不追加，保持既有文案逐字不变。
+    """
+
+    def __init__(self, service_label: str, extra: str = ""):
+        detail = f"{service_label} 响应超时"
+        if extra:
+            detail = f"{detail}（{extra}）"
+        super().__init__(detail, 504)
 
 
 class UpstreamResponseError(DomainError):

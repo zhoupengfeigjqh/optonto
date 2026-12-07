@@ -96,8 +96,16 @@ export default function TargetConfigModal({ open, behaviorLabel, initialTarget, 
   const inputPreview = selectedTool ? schemaToParams(selectedTool.inputSchema) : {};
   const outputPreview = outputSchema ? schemaToParams(outputSchema) : {};
 
-  /** 连接测试：成功才填充工具清单并解锁下拉；失败保留原因（不静默） */
-  const runTest = useCallback(async (url: string, headers?: Record<string, string>) => {
+  /**
+   * 连接测试：成功才填充工具清单并解锁下拉；失败保留原因（不静默）。
+   * `silent`：打开弹窗时的自动探测用——**成功不弹 toast**（状态已渲染在地址下方，
+   * 否则每次打开都刷一条「连接成功，共 N 个工具」）；**失败仍告警**，因为打开就失败
+   * 属于异常，需要明确提示。手动点「连接测试」两种结果都弹。
+   */
+  const runTest = useCallback(async (
+    url: string, headers?: Record<string, string>, options?: { silent?: boolean },
+  ) => {
+    const silent = options?.silent ?? false;
     const target = (url || '').trim();
     if (!target) {
       message.warning('请先填写 MCP 服务地址');
@@ -110,7 +118,7 @@ export default function TargetConfigModal({ open, behaviorLabel, initialTarget, 
       if (r.success) {
         setMcpTools(r.tools);
         setTestState('ok');
-        message.success(`连接成功，共 ${r.tools.length} 个工具`);
+        if (!silent) message.success(`连接成功，共 ${r.tools.length} 个工具`);
       } else {
         setMcpTools([]);
         setTestState('fail');
@@ -127,7 +135,8 @@ export default function TargetConfigModal({ open, behaviorLabel, initialTarget, 
   }, []);
 
   // 每次打开按 initialTarget 重置表单，并自动对当前地址做一次连接测试
-  // （存量快照带了第三方 URL/headers 时同样适用，无需用户重填）
+  // （存量快照带了第三方 URL/headers 时同样适用，无需用户重填）。
+  // 自动探测成功不弹 toast（结果就在地址下方）；失败仍告警，避免打开后无声失效。
   useEffect(() => {
     if (!open) return;
     const t = initialTarget || { ...emptyTarget };
@@ -140,7 +149,7 @@ export default function TargetConfigModal({ open, behaviorLabel, initialTarget, 
     setMcpTools([]);
     setTestState('idle');
     setTestError('');
-    void runTest(url, t.headers);
+    void runTest(url, t.headers, { silent: true });
     // 仅在打开时重置：initialTarget 由父组件在打开前置好，避免编辑中被回写覆盖
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);

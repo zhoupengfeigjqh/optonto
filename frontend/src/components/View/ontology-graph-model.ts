@@ -3,12 +3,12 @@
  *
  * 视图组件只负责状态与交互，图数据口径在此收口，便于单独补测。
  *
- * 连线口径（2026-10-31 起）：
+ * 连线口径（2026-12-08 起）：
  * - 行为 → 关联概念（标量 `behavior.concept`）
  * - 规则 → 绑定行为（标量 `rule.behavior`）
- * - 规则 → 关联函数（`rule.related_functions`，仅本体内函数；公共函数不在本图中，跳过）
+ * - 函数 → 关联概念（`functions[].related_concepts`，仅图内存在的概念）
  * - 概念 → 概念（`relations`，带关系名标签）
- * - 函数**不再**与概念连线（原 `functions[].related_concepts` 连线已移除）
+ * - 规则**不再**与函数连线（原 `rule.related_functions` 连线已移除）
  */
 import { effectiveAttributes } from '@/api/client';
 import type { Concept, OntologyData } from '@/api/client';
@@ -88,9 +88,6 @@ export function buildOntologyGraph(data: OntologyData | null, concepts: Concept[
     nodeIds.add(`concept:${c.name}`);
   });
 
-  // 本体函数名集合：规则→函数边跨节引用，先登记（公共函数不在本图内）
-  const functionNames = new Set((data.functions || []).map(f => f.name));
-
   // Behavior nodes
   data.behaviors.forEach(b => {
     nodes.push({
@@ -139,21 +136,9 @@ export function buildOntologyGraph(data: OntologyData | null, concepts: Concept[
         });
       }
     }
-
-    // 规则 → 关联函数（仅图内存在的本体函数；重复项去重）
-    const linked = new Set<string>();
-    (r.related_functions || []).forEach(fnName => {
-      if (linked.has(fnName) || !functionNames.has(fnName)) return;
-      linked.add(fnName);
-      edges.push({
-        source: `rule:${r.name}`,
-        target: `function:${fnName}`,
-        lineStyle: { color: '#a855f7', width: 1.5, type: 'dashed' as const },
-      });
-    });
   });
 
-  // Function nodes（不与概念连线）
+  // Function nodes（与关联概念连线；重复项去重，概念须在图内）
   data.functions?.forEach(f => {
     nodes.push({
       id: `function:${f.name}`,
@@ -164,6 +149,18 @@ export function buildOntologyGraph(data: OntologyData | null, concepts: Concept[
       description: f.description,
     });
     nodeIds.add(`function:${f.name}`);
+
+    const linked = new Set<string>();
+    (f.related_concepts || []).forEach(conceptName => {
+      const targetId = `concept:${conceptName}`;
+      if (linked.has(conceptName) || !nodeIds.has(targetId)) return;
+      linked.add(conceptName);
+      edges.push({
+        source: `function:${f.name}`,
+        target: targetId,
+        lineStyle: { color: '#a855f7', width: 1.5, type: 'dashed' as const },
+      });
+    });
   });
 
   // Relation edges (between concepts) — with title

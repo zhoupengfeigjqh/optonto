@@ -50,7 +50,7 @@ export default memo(function OntologyGraph({ ontologyId }: Props) {
     }
   }, [loading, data]);
 
-  // 图数据口径见 ontology-graph-model.ts（规则→关联函数连线，函数不再连概念）
+  // 图数据口径见 ontology-graph-model.ts（函数→关联概念连线，规则不再连函数）
   const { nodes, edges, categories } = useMemo(
     () => buildOntologyGraph(data, concepts),
     [data, concepts],

@@ -87,7 +87,7 @@ export const FIXED_SERVICES: FixedServiceDef[] = [
     endpoint: 'http://{host}:8004/mcp', exposure: '对外', publishTools: true,
     clientKey: 'optonto-business',
     transport: 'streamable',
-    role: '业务侧集成边缘：模拟外部业务系统（直连 business-backend）。与其他固定服务同权，可启停。',
+    role: '业务侧集成边缘：把用户设计的数据库接口暴露给 Agent（直连业务库）。与其他固定服务同权，可启停。',
   },
 ];
 

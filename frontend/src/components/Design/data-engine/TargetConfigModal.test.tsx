@@ -116,6 +116,16 @@ describe('TargetConfigModal — 属性传递', () => {
     expect(await screen.findByText(/连接成功，共 4 个工具/)).toBeInTheDocument();
   });
 
+  it('自动测试不弹 toast（结果只在地址下方），手动点「连接测试」才弹', async () => {
+    setup();
+    // 自动探测完成：结果落成地址下方的状态文案
+    await screen.findByText(/连接成功，共 4 个工具/);
+    expect(document.querySelector('.ant-message')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: '连接测试' }));
+    await waitFor(() => expect(document.querySelector('.ant-message')).not.toBeNull());
+  });
+
   it('工具下拉只显示英文名与中文名（title 优先，无 title 时去括号）', async () => {
     setup();
     await pickTool('query_purchase_records');

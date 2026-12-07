@@ -47,7 +47,6 @@ CONTAINER_PREFIX = "optonto-mcp-publish-"
 
 RESERVED_CONTAINER_NAMES = frozenset({
     "optonto-frontend", "optonto-nginx", "optonto-mysql", "optonto-core-backend",
-    "optonto-business-backend",
     "optonto-ontology-query-mcp", "optonto-common-function-mcp",
     "optonto-ontology-function-executor",
     "optonto-data-engine-executor", "optonto-business-mcp",

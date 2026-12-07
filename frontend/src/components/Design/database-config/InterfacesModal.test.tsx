@@ -1,0 +1,173 @@
+/**
+ * 接口列表弹窗单测（013，章程 III）。
+ *
+ * 覆盖：加载/成功/空/失败四态、`table_missing` 标注、删除二次确认与重启失败提示、同步表结构后刷新。
+ * 弹窗为只读视图，不带「关闭 / 新建接口」页脚（新建入口在连接卡片上）。
+ */
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import type { DatabaseConnection, DatabaseInterface } from '@/api/database-connections';
+
+vi.mock('@/api/database-connections', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/api/database-connections')>();
+  return {
+    ...actual,
+    listInterfaces: vi.fn(),
+    deleteInterface: vi.fn(),
+    regenerateInterface: vi.fn(),
+  };
+});
+
+import InterfacesModal from './InterfacesModal';
+import * as api from '@/api/database-connections';
+
+const conn: DatabaseConnection = {
+  name: 'onto_material', db_type: 'mysql', host: 'h', port: 3306, username: 'u',
+  database: 'onto_material', allow_custom_sql: true,
+  created_at: '2026-12-06T00:00:00+00:00', updated_at: '2026-12-06T00:00:00+00:00',
+};
+
+const item: DatabaseInterface = {
+  name: 'query_purchase_record',
+  title: '查询采购记录',
+  description: '查询 purchase_record',
+  op: 'query',
+  table: 'purchase_record',
+  connection: 'onto_material',
+  param_count: 2,
+  output_count: 5,
+  created_at: '2026-12-06T00:00:00+00:00',
+  updated_at: '2026-12-06T03:00:00+00:00',
+  table_missing: true,
+  inputSchema: { type: 'object', properties: {} },
+  outputSchema: { type: 'object', properties: {} },
+};
+
+const restartOk = { service: 'business', running: true, message: 'ok' };
+
+function setup(overrides: Partial<React.ComponentProps<typeof InterfacesModal>> = {}) {
+  const props = { conn, onClose: vi.fn(), onChanged: vi.fn(), ...overrides };
+  render(<InterfacesModal {...props} />);
+  return props;
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(api.listInterfaces).mockResolvedValue({
+    connection: conn.name, database: conn.database, interfaces: [item],
+  });
+  vi.mocked(api.deleteInterface).mockResolvedValue({
+    removed: item.name, total: 0, restart: restartOk,
+  });
+  vi.mocked(api.regenerateInterface).mockResolvedValue({
+    interface: { name: item.name, updated_at: '2026-12-07T00:00:00+00:00' }, restart: restartOk,
+  });
+});
+
+describe('InterfacesModal — 列表与状态', () => {
+  it('打开即拉列表：展示标题/名称/操作/入参出参与「表已删除」标注', async () => {
+    setup();
+    expect(await screen.findByText('查询采购记录')).toBeInTheDocument();
+    expect(screen.getByText('query_purchase_record')).toBeInTheDocument();
+    expect(screen.getByText('查询')).toBeInTheDocument();
+    expect(screen.getByText('purchase_record')).toBeInTheDocument();
+    expect(screen.getByText('表已删除')).toBeInTheDocument();
+    expect(screen.getByText('2 / 5')).toBeInTheDocument();
+    expect(api.listInterfaces).toHaveBeenCalledWith('onto_material');
+  });
+
+  it('table_missing 缺省时不显示「表已删除」（未知 ≠ 已删除）', async () => {
+    vi.mocked(api.listInterfaces).mockResolvedValue({
+      connection: conn.name, database: conn.database,
+      interfaces: [{ ...item, table_missing: undefined }],
+    });
+    setup();
+    await screen.findByText('查询采购记录');
+    expect(screen.queryByText('表已删除')).toBeNull();
+  });
+
+  it('空清单给空态文案而非报错', async () => {
+    vi.mocked(api.listInterfaces).mockResolvedValue({
+      connection: conn.name, database: conn.database, interfaces: [],
+    });
+    setup();
+    expect(await screen.findByText('该连接下还没有接口')).toBeInTheDocument();
+  });
+
+  it('读取失败显示原因与重试；重试成功后恢复列表', async () => {
+    vi.mocked(api.listInterfaces).mockRejectedValueOnce(new Error('接口清单无法解析'));
+    setup();
+    expect(await screen.findByText('接口清单无法解析')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '重 试' }));
+    expect(await screen.findByText('查询采购记录')).toBeInTheDocument();
+  });
+
+  it('未选连接（conn=null）时不请求接口', () => {
+    setup({ conn: null });
+    expect(api.listInterfaces).not.toHaveBeenCalled();
+  });
+});
+
+describe('InterfacesModal — 删除与同步表结构', () => {
+  it('删除需二次确认：取消不调接口，确认后删除并刷新、通知容器', async () => {
+    const props = setup();
+    await screen.findByText('查询采购记录');
+
+    fireEvent.click(screen.getAllByRole('button', { name: '删 除' })[0]);
+    expect((await screen.findAllByText(/删除接口「query_purchase_record」/)).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: '取 消' }));
+    expect(api.deleteInterface).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getAllByRole('button', { name: '删 除' })[0]);
+    await screen.findAllByText(/删除接口「query_purchase_record」/);
+    const confirmButtons = document.querySelectorAll('.ant-modal-confirm-btns button');
+    fireEvent.click(confirmButtons[confirmButtons.length - 1] as HTMLElement);
+    await waitFor(() => expect(api.deleteInterface).toHaveBeenCalledWith('onto_material', 'query_purchase_record'));
+    await waitFor(() => expect(props.onChanged).toHaveBeenCalled());
+    expect(api.listInterfaces).toHaveBeenCalledTimes(2);
+  });
+
+  it('删除后重启失败要提示「文件已写但服务没起来」', async () => {
+    vi.mocked(api.deleteInterface).mockResolvedValue({
+      removed: item.name, total: 0,
+      restart: { service: 'business', running: false, message: '接口已写入，但 business-mcp 重启失败：超时' },
+    });
+    setup();
+    await screen.findByText('查询采购记录');
+    fireEvent.click(screen.getAllByRole('button', { name: '删 除' })[0]);
+    await screen.findAllByText(/删除接口「query_purchase_record」/);
+    const confirmButtons = document.querySelectorAll('.ant-modal-confirm-btns button');
+    fireEvent.click(confirmButtons[confirmButtons.length - 1] as HTMLElement);
+    expect(await screen.findByText(/重启失败/)).toBeInTheDocument();
+  });
+
+  async function confirmRegenerate() {
+    fireEvent.click(screen.getByRole('button', { name: '同步表结构' }));
+    await screen.findAllByText(/按最新表结构同步/);
+    const buttons = document.querySelectorAll('.ant-modal-confirm-btns button');
+    fireEvent.click(buttons[buttons.length - 1] as HTMLElement);
+  }
+
+  it('同步表结构需确认（会重算 schema），确认后调接口并刷新', async () => {
+    const props = setup();
+    await screen.findByText('查询采购记录');
+    await confirmRegenerate();
+    await waitFor(() => expect(api.regenerateInterface).toHaveBeenCalledWith('onto_material', 'query_purchase_record'));
+    await waitFor(() => expect(props.onChanged).toHaveBeenCalled());
+  });
+
+  it('同步表结构失败时提示原因（如列已被删除）', async () => {
+    setup();
+    await screen.findByText('查询采购记录');
+    vi.mocked(api.regenerateInterface).mockRejectedValueOnce(new Error('列不存在：arrivalQuantity'));
+    await confirmRegenerate();
+    expect(await screen.findByText(/列不存在/)).toBeInTheDocument();
+  });
+
+  it('页脚不出现「关闭 / 新建接口」按钮（只读视图，右上角 X 关闭）', async () => {
+    setup();
+    await screen.findByText('查询采购记录');
+    expect(screen.queryByRole('button', { name: '新建接口' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '关 闭' })).toBeNull();
+  });
+});

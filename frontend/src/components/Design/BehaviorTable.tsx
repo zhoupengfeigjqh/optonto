@@ -7,6 +7,7 @@ import { getBehaviors, createBehavior, updateBehavior, deleteBehavior, getConcep
 import ResizableTable from '@/components/ResizableTable';
 import JsonEditor from '@/components/JsonEditor';
 import { useTablePagination } from '@/lib/table-pagination';
+import { validateBehaviorResponse } from './behavior-response';
 
 interface Props { ontologyId: string; activeTab?: string; }
 
@@ -87,6 +88,11 @@ export default function BehaviorTable({ ontologyId, activeTab }: Props) {
     catch { message.warning('接口参数 JSON 格式错误'); return; }
     try { parsedResponse = JSON.parse(editData.response || '{}'); }
     catch { message.warning('返回结构 JSON 格式错误'); return; }
+    // 返回结构契约：result / affected_rows 按操作语义二选一（与后端同口径）
+    const responseError = validateBehaviorResponse({
+      name: editData.name.trim(), op_type: editData.op_type || '', response: parsedResponse,
+    });
+    if (responseError) { message.warning(responseError); return; }
 
     try {
       const data: Behavior = {
@@ -238,6 +244,11 @@ export default function BehaviorTable({ ontologyId, activeTab }: Props) {
 
       <Modal title="编辑返回结构" open={responseEditorOpen} onOk={() => { try { const parsed = JSON.parse(editData.response || '{}');
         for (const [k, v] of Object.entries(parsed)) { if (typeof v === 'object' && v !== null) { if (!('type' in (v as any))) throw new Error(`${k} 缺少 type`); } else if (typeof v !== 'string') throw new Error(`${k} 格式无效`); }
+        // 契约校验与保存同口径：不合法就停在弹窗里，避免保存时才被后端 400 打回
+        const responseError = validateBehaviorResponse({
+          name: (editData.name || '').trim(), op_type: editData.op_type || '', response: parsed as Record<string, unknown>,
+        });
+        if (responseError) { message.warning(responseError); return; }
         setResponseEditorOpen(false); } catch (e: any) { message.warning('JSON 格式无效: ' + e.message); } }} onCancel={() => setResponseEditorOpen(false)} okText="确认" cancelText="取消" width={700}>
         <div className="border border-dark-border rounded overflow-hidden" style={{ minHeight: 350 }}>
           <JsonEditor value={editData.response || '{}'} onChange={v => setEditData((p: any) => ({ ...p, response: v }))} />

@@ -1,0 +1,285 @@
+/**
+ * 新建接口弹窗单测（013，章程 III）。
+ *
+ * 覆盖：选表即取结构、默认 ops 载荷、预览（不保存）、冲突时覆盖、保存后重启失败提示、
+ * 视图/无主键的操作禁用、自定义 SQL 分支载荷。
+ */
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import type { DatabaseConnection, TableSchema } from '@/api/database-connections';
+
+vi.mock('@/api/database-connections', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/api/database-connections')>();
+  return {
+    ...actual,
+    listTables: vi.fn(),
+    getTableSchema: vi.fn(),
+    previewInterfaces: vi.fn(),
+    createInterfaces: vi.fn(),
+  };
+});
+
+// 自定义 SQL 编辑器有自己的单测；这里用桩验证「载荷怎么流出去」
+vi.mock('./SqlQueryEditor', () => ({
+  default: ({ onChange }: { onChange: (draft: unknown) => void }) => (
+    <div data-testid="sql-editor">
+      <button onClick={() => onChange({
+        tables: ['purchase_record'],
+        statement: 'SELECT 1 AS x FROM purchase_record',
+        params: [],
+        requireAny: [],
+        sampleValues: {},
+        outputColumns: [{ name: 'x', type: 'integer' }],
+      })}>stub-draft</button>
+    </div>
+  ),
+}));
+
+import CreateInterfacesModal from './CreateInterfacesModal';
+import * as api from '@/api/database-connections';
+import { clickOption, selectOption } from '@/test/antd';
+
+const conn: DatabaseConnection = {
+  name: 'onto_material', db_type: 'mysql', host: 'h', port: 3306, username: 'u',
+  database: 'onto_material', allow_custom_sql: true,
+  created_at: '2026-12-06T00:00:00+00:00', updated_at: '2026-12-06T00:00:00+00:00',
+};
+
+const schema: TableSchema = {
+  database: 'onto_material', table: 'purchase_record', type: 'BASE TABLE', comment: '',
+  columns: [
+    { name: 'purchaseOrderId', data_type: 'varchar', column_type: 'varchar(32)', nullable: false,
+      column_default: null, column_key: 'PRI', auto_increment: false, comment: '采购单号', position: 1 },
+    { name: 'arrivalQuantity', data_type: 'int', column_type: 'int(11)', nullable: true,
+      column_default: null, column_key: '', auto_increment: false, comment: '数量', position: 2 },
+  ],
+  indexes: [], ddl: '',
+};
+
+const restartOk = { service: 'business', running: true, message: 'ok' };
+
+function setup(overrides: Partial<React.ComponentProps<typeof CreateInterfacesModal>> = {}) {
+  const props = { conn, open: true, onClose: vi.fn(), onCreated: vi.fn(), ...overrides };
+  render(<CreateInterfacesModal {...props} />);
+  return props;
+}
+
+async function pickTable() {
+  await waitFor(() => expect(api.listTables).toHaveBeenCalled());
+  selectOption('purchase_record');
+  await waitFor(() => expect(api.getTableSchema).toHaveBeenCalledWith('onto_material', 'purchase_record'));
+}
+
+/** 展开带指定 aria-label 的 antd Select（按标签定位，避免多下拉时的序号漂移） */
+function openSelectByLabel(label: string): void {
+  // antd 把 aria-label 放在 role=combobox 的容器上（.ant-select），选择器是其子节点
+  const holder = document.querySelector(`[aria-label="${label}"]`);
+  const selector = (holder?.classList.contains('ant-select-selector')
+    ? holder
+    : holder?.querySelector('.ant-select-selector')) as HTMLElement | null;
+  if (!selector) throw new Error(`未找到 aria-label=${label} 的 Select`);
+  fireEvent.mouseDown(selector);
+}
+
+/** 多选下拉：展开后连续点选多个字段（antd 多选浮层保持展开） */
+function pickColumns(label: string, columns: string[]): void {
+  openSelectByLabel(label);
+  for (const column of columns) clickOption(column);
+}
+
+function openRequireMode(): void {
+  openSelectByLabel('查询必填方式');
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(api.listTables).mockResolvedValue({
+    database: 'onto_material',
+    tables: [{ name: 'purchase_record', type: 'BASE TABLE', comment: '' }],
+  });
+  vi.mocked(api.getTableSchema).mockResolvedValue(schema);
+  vi.mocked(api.previewInterfaces).mockResolvedValue({
+    tools: [{ name: 'query_purchase_record', title: '查询 purchase_record', description: '',
+      sql: {}, inputSchema: { type: 'object' }, outputSchema: { type: 'object' } }],
+    conflicts: [], warnings: [],
+  });
+  vi.mocked(api.createInterfaces).mockResolvedValue({
+    created: ['query_purchase_record'], updated: [], total: 1, restart: restartOk,
+  });
+});
+
+describe('CreateInterfacesModal — 表模式', () => {
+  it('未选表时保存禁用且有可见原因；选表后可用', async () => {
+    setup();
+    const save = screen.getByRole('button', { name: '保 存' });
+    expect(save).toBeDisabled();
+    expect(screen.getByText('请先选择数据表')).toBeInTheDocument();
+
+    await pickTable();
+    await waitFor(() => expect(screen.getByRole('button', { name: '保 存' })).not.toBeDisabled());
+  });
+
+  it('默认只勾查询：预览载荷为 {table, ops:[{op:query}], overwrite:false}', async () => {
+    setup();
+    await pickTable();
+    fireEvent.click(screen.getByRole('button', { name: '预 览' }));
+    await waitFor(() => expect(api.previewInterfaces).toHaveBeenCalledWith('onto_material', {
+      table: 'purchase_record', ops: [{ op: 'query' }], overwrite: false,
+    }));
+    expect(await screen.findByText('query_purchase_record')).toBeInTheDocument();
+    // 预览不落盘
+    expect(api.createInterfaces).not.toHaveBeenCalled();
+  });
+
+  it('冲突时按钮变为「覆盖并保存」且 overwrite=true', async () => {
+    vi.mocked(api.previewInterfaces).mockResolvedValue({
+      tools: [{ name: 'query_purchase_record', title: 't', description: '', sql: {},
+        inputSchema: { type: 'object' }, outputSchema: { type: 'object' } }],
+      conflicts: ['query_purchase_record'], warnings: [],
+    });
+    setup();
+    await pickTable();
+    fireEvent.click(screen.getByRole('button', { name: '预 览' }));
+    const save = await screen.findByRole('button', { name: '覆盖并保存' });
+    fireEvent.click(save);
+    await waitFor(() => expect(api.createInterfaces).toHaveBeenCalledWith('onto_material',
+      expect.objectContaining({ overwrite: true })));
+  });
+
+  it('保存成功：提示、通知容器、关闭弹窗；重启失败额外告警', async () => {
+    vi.mocked(api.createInterfaces).mockResolvedValue({
+      created: ['query_purchase_record'], updated: [], total: 1,
+      restart: { service: 'business', running: false, message: '接口已写入，但 business-mcp 重启失败：超时' },
+    });
+    const props = setup();
+    await pickTable();
+    fireEvent.click(screen.getByRole('button', { name: '保 存' }));
+    await waitFor(() => expect(props.onCreated).toHaveBeenCalled());
+    expect(props.onClose).toHaveBeenCalled();
+    expect(await screen.findByText(/新增 1 个，覆盖 0 个/)).toBeInTheDocument();
+    expect(await screen.findByText(/重启失败/)).toBeInTheDocument();
+  });
+
+  it('勾选写操作后保存需二次确认，确认才提交', async () => {
+    setup();
+    await pickTable();
+    // 勾「新增」（操作组第 2 个复选框）
+    const inputs = document.querySelectorAll('.ant-checkbox-group .ant-checkbox-input');
+    fireEvent.click(inputs[1]);
+
+    fireEvent.click(screen.getByRole('button', { name: '保 存' }));
+    // antd 的确认框会把标题渲染进多个节点（可见层 + 无障碍层），用 AllBy 断言存在
+    expect((await screen.findAllByText('确认生成写接口？')).length).toBeGreaterThan(0);
+    expect(api.createInterfaces).not.toHaveBeenCalled();
+
+    const buttons = document.querySelectorAll('.ant-modal-confirm-btns button');
+    fireEvent.click(buttons[buttons.length - 1] as HTMLElement);
+    await waitFor(() => expect(api.createInterfaces).toHaveBeenCalledWith('onto_material',
+      expect.objectContaining({
+        ops: expect.arrayContaining([expect.objectContaining({ op: 'create' })]),
+      })));
+  });
+
+  it('视图：新增/修改/删除复选框禁用', async () => {
+    vi.mocked(api.getTableSchema).mockResolvedValue({ ...schema, type: 'VIEW' });
+    setup();
+    await pickTable();
+    // 只看操作组内的复选框：[0]=查询 [1]=新增 [2]=修改 [3]=删除（自定义 SQL 开关在组外）
+    const inputs = document.querySelectorAll('.ant-checkbox-group .ant-checkbox-input');
+    expect((inputs[0] as HTMLInputElement).disabled).toBe(false);
+    for (const index of [1, 2, 3]) {
+      expect((inputs[index] as HTMLInputElement).disabled).toBe(true);
+    }
+    expect(screen.getByText('视图只能生成查询接口。')).toBeInTheDocument();
+  });
+
+  it('查询入参「至少传一个」：载荷带 require.mode=any', async () => {
+    setup();
+    await pickTable();
+    pickColumns('查询参数字段', ['purchaseOrderId', 'arrivalQuantity']);
+    openRequireMode();
+    clickOption('至少传一个（or）');
+
+    fireEvent.click(screen.getByRole('button', { name: '预 览' }));
+    await waitFor(() => expect(api.previewInterfaces).toHaveBeenCalledWith('onto_material', {
+      table: 'purchase_record',
+      ops: [{
+        op: 'query',
+        params: ['purchaseOrderId', 'arrivalQuantity'],
+        require: { mode: 'any' },
+      }],
+      overwrite: false,
+    }));
+  });
+
+  it('未选过滤字段时必填方式禁用并给出原因', async () => {
+    setup();
+    await pickTable();
+    expect(screen.getByText('先选过滤字段，再设置必填方式')).toBeInTheDocument();
+    const selector = document.querySelector('[aria-label="查询必填方式"]')?.closest('.ant-select');
+    expect(selector?.className).toContain('ant-select-disabled');
+  });
+
+  it('预览展示入参与必填口径（必传 / 至少传一个）', async () => {
+    vi.mocked(api.previewInterfaces).mockResolvedValue({
+      tools: [{
+        name: 'query_purchase_record', title: '查询采购记录', description: '', sql: {},
+        inputSchema: {
+          type: 'object',
+          properties: {
+            purchaseOrderId: { type: 'string' },
+            rawMaterialName: { type: 'string' },
+            limit: { type: 'integer' },
+          },
+          anyOf: [{ required: ['purchaseOrderId'] }, { required: ['rawMaterialName'] }],
+        },
+        outputSchema: { type: 'object' },
+      }],
+      conflicts: [], warnings: [],
+    });
+    setup();
+    await pickTable();
+    fireEvent.click(screen.getByRole('button', { name: '预 览' }));
+    expect(await screen.findByText('至少传一个：purchaseOrderId/rawMaterialName')).toBeInTheDocument();
+    // 分页参数不进业务入参
+    expect(screen.queryByText('limit')).toBeNull();
+  });
+
+  it('无主键：修改/删除禁用并给出原因', async () => {
+    vi.mocked(api.getTableSchema).mockResolvedValue({
+      ...schema,
+      columns: schema.columns.map(column => ({ ...column, column_key: '' as const })),
+    });
+    setup();
+    await pickTable();
+    const inputs = document.querySelectorAll('.ant-checkbox-group .ant-checkbox-input');
+    expect((inputs[1] as HTMLInputElement).disabled).toBe(false);
+    expect((inputs[2] as HTMLInputElement).disabled).toBe(true);
+    expect((inputs[3] as HTMLInputElement).disabled).toBe(true);
+    expect(screen.getByText('表无主键：修改/删除接口不可用。')).toBeInTheDocument();
+  });
+});
+
+describe('CreateInterfacesModal — 自定义 SQL 分支', () => {
+  it('连接未开启 allow_custom_sql 时不出现自定义入口', () => {
+    setup({ conn: { ...conn, allow_custom_sql: false } });
+    expect(screen.queryByText(/使用自定义 SQL 查询/)).toBeNull();
+  });
+
+  it('勾选后走自定义载荷（mode=custom，无需选表）', async () => {
+    setup();
+    fireEvent.click(screen.getByText(/使用自定义 SQL 查询/));
+    expect(await screen.findByTestId('sql-editor')).toBeInTheDocument();
+    // 未产生草稿前保存禁用
+    expect(screen.getByRole('button', { name: '保 存' })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'stub-draft' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: '保 存' })).not.toBeDisabled());
+
+    fireEvent.click(screen.getByRole('button', { name: '保 存' }));
+    await waitFor(() => expect(api.createInterfaces).toHaveBeenCalledWith('onto_material',
+      expect.objectContaining({
+        ops: [expect.objectContaining({ mode: 'custom', statement: 'SELECT 1 AS x FROM purchase_record' })],
+      })));
+  });
+});

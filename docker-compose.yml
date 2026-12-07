@@ -27,25 +27,6 @@ services:
       timeout: 5s
       retries: 5
 
-  # ─── Java 后端 (Spring Boot) ─────────────────────────────────
-  optonto-business-backend:
-    build:
-      context: ./business-backend
-      dockerfile: Dockerfile
-    image: optonto-business-backend
-    container_name: optonto-business-backend
-    ports:
-      - "8080:8080"
-    depends_on:
-      optonto-mysql:
-        condition: service_healthy
-    env_file:
-      - ./config/.env
-    environment:
-      TZ: Asia/Shanghai
-    networks:
-      - optonto-net
-
   # ─── 前端 (纯 Next.js，经 optonto-nginx 对外) ────────────────────
   optonto-frontend:
     build:
@@ -171,9 +152,11 @@ services:
     networks:
       - optonto-net
 
-  # ─── 业务系统 MCP（模拟外部业务系统；业务侧集成边缘）────────────────────────
+  # ─── 业务系统 MCP（数据库型业务系统适配器；业务侧集成边缘）──────────────────
   # 启停管控：与其他固定服务同权（页面可启停，白名单键 business）；
   # 仍不配 restart 策略——它是"外部依赖"，掉了不该被平台自动拉起（重启由人在页面/ Docker 决定）。
+  # 接口声明与连接清单：core 写 .data/database、.data/business_interfaces，本服务**只读**挂载
+  # （013 plan D2/D8；连接名引用连接、不复制密码，凭据只存在 core 那一份）。
   optonto-business-mcp:
     build:
       context: .
@@ -182,8 +165,10 @@ services:
     container_name: optonto-business-mcp
     ports:
       - "8004:8004"
+    volumes:
+      - ./.data:/app/.data:ro
     environment:
-      - BUSINESS_API_BASE=http://optonto-business-backend:8080
+      - BUSINESS_CONFIG_DIR=/app/.data
       - TZ=Asia/Shanghai
     networks:
       - optonto-net

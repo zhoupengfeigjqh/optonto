@@ -25,6 +25,8 @@ export interface ConnectionFormState {
   username: string;
   password: string;
   database: string;
+  /** 013：允许自定义 SQL（默认关闭；开启后该连接才出现自由查询入口） */
+  allowCustomSql: boolean;
 }
 
 export const NAME_MAX_LEN = 64;
@@ -41,6 +43,7 @@ export const EMPTY_FORM: ConnectionFormState = {
   username: '',
   password: '',
   database: '',
+  allowCustomSql: false,
 };
 
 /** 编辑态回填：密码恒留空（FR-017 回填但绝不回显密码） */
@@ -52,6 +55,7 @@ export function formFromConnection(conn: DatabaseConnection): ConnectionFormStat
     username: conn.username,
     password: '',
     database: conn.database,
+    allowCustomSql: conn.allow_custom_sql ?? false,
   };
 }
 
@@ -127,6 +131,7 @@ export function buildPayload(form: ConnectionFormState): ConnectionPayload {
     username: normalizeName(form.username),
     password: form.password,
     database: normalizeName(form.database),
+    allow_custom_sql: form.allowCustomSql,
   };
 }
 

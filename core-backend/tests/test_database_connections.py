@@ -446,5 +446,49 @@ class DegradeCase(ApiCase):
                 self.assertNotIn("password", self.client.get(path).text)
 
 
+class ProbeColumnsCase(unittest.TestCase):
+    """零行探测：只读 ``description`` 不取数，游标必须缓冲（否则关闭时报 Unread result found）。"""
+
+    class _Cursor:
+        def __init__(self):
+            self.description = (("total", 246, None, None, None, None, None),)
+            self.buffered = None
+            self.closed = False
+            self.statements = []
+
+        def execute(self, statement, params=()):
+            self.statements.append((statement, params))
+
+        def close(self):
+            self.closed = True
+
+    class _Conn:
+        def __init__(self, cursor):
+            self._cursor = cursor
+            self.closed = False
+
+        def cursor(self, buffered=False):
+            self._cursor.buffered = buffered
+            return self._cursor
+
+        def close(self):
+            self.closed = True
+
+    def test_wraps_statement_buffers_cursor_and_maps_columns(self):
+        cursor = self._Cursor()
+        conn = self._Conn(cursor)
+        with patch.object(mysql_client, "_connect", return_value=conn):
+            columns = mysql_client.probe_columns(
+                host="h", port=3306, username="u", password="p", database="d",
+                statement="SELECT SUM(x) AS total FROM t", params=("v",))
+        self.assertEqual(columns, [{"name": "total", "type_code": 246}])
+        self.assertEqual(cursor.statements[0][0],
+                         "SELECT * FROM (SELECT SUM(x) AS total FROM t) AS _probe LIMIT 0")
+        self.assertEqual(cursor.statements[0][1], ("v",))
+        self.assertTrue(cursor.buffered)
+        self.assertTrue(cursor.closed)
+        self.assertTrue(conn.closed)
+
+
 if __name__ == "__main__":
     unittest.main()

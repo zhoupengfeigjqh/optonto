@@ -53,6 +53,7 @@ describe('formFromConnection', () => {
   it('回填已保存参数，密码留空（绝不回显）', () => {
     expect(formFromConnection(saved)).toEqual({
       name: '生产库', host: '10.0.0.12', port: '3306', username: 'readonly', password: '', database: 'onto_material',
+      allowCustomSql: false,
     });
   });
 });
@@ -112,7 +113,7 @@ describe('buildPayload / buildTestPayload', () => {
     expect(buildPayload({ ...filled, name: ' 生产库 ', host: ' 10.0.0.12 ', username: ' root ', password: ' a b ' }))
       .toEqual({
         db_type: 'mysql', name: '生产库', host: '10.0.0.12', port: 3306,
-        username: 'root', password: ' a b ', database: 'mes',
+        username: 'root', password: ' a b ', database: 'mes', allow_custom_sql: false,
       });
   });
 

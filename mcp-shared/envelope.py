@@ -16,6 +16,8 @@
 第三方 MCP 的返回形状不受平台约束，误判时显式设 ``none``。
 """
 
+import json
+
 SUCCESS = "success"
 DATA = "data"
 ERROR = "error"
@@ -64,10 +66,22 @@ def as_envelope(payload, mode: str = AUTO) -> dict:
     return {SUCCESS: payload[SUCCESS], DATA: payload.get(DATA), ERROR: payload.get(ERROR)}
 
 
+def json_safe(payload):
+    """把负载转成 JSON 安全值（``datetime`` / ``Decimal`` 等 → 字符串）。
+
+    为什么必须做：MCP 的 ``structuredContent`` 会被 SDK 按工具的 ``outputSchema`` 校验，
+    而 SQL 结果里的 ``datetime`` 是 Python 对象、schema 声明的是 ``string``，直传就会得到
+    ``Output validation error: datetime.datetime(...) is not of type 'string'``。
+    走一次 ``json.dumps(default=str)`` 再反解：类型被落地，且与 TextContent 通道同源
+    ——不会出现"文本里是字符串、结构化里是对象"的双口径。
+    """
+    return json.loads(json.dumps(payload, ensure_ascii=False, default=str))
+
+
 def data_schema_to_output_schema(data_schema: dict | None) -> dict:
     """配置层的 data 结构 → 协议层 outputSchema（对外声明的线上真实形状）。
 
-    ``tools.yaml`` 只写 data，服务端在 list_tools 时用它包一层，避免"配置一份、线上另一份"。
+    ``interfaces.yaml`` 只写 data，服务端在 list_tools 时用它包一层，避免"配置一份、线上另一份"。
     data 的类型补 ``null``：业务失败时 data 为 null（``{success:false,data:null,error:{...}}``），
     协议声明不放开这个值，客户端按 schema 校验会直接把失败信封判成"输出非法"。
     """

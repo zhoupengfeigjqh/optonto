@@ -1,7 +1,7 @@
 /**
  * 本体视图模型层单测（章程 III：属性传递 / 边界条件）。
  *
- * 重点覆盖 2026-10-31 的连线口径调整：函数不再与概念连线，改为「规则 → 关联函数」；
+ * 重点覆盖 2026-12-08 的连线口径调整：函数与概念连线，规则不再与函数连线；
  * 同时回归既有连线（行为→概念、规则→行为、概念→概念）与节点属性派生。
  */
 import { describe, it, expect } from 'vitest';
@@ -56,59 +56,49 @@ describe('buildOntologyGraph — 空态', () => {
   });
 });
 
-// ─── 新口径：规则 → 关联函数 ─────────────────────────────────────────────
+// ─── 新口径：函数 → 关联概念 ─────────────────────────────────────────────
 
-describe('buildOntologyGraph — 规则 → 关联函数', () => {
-  const data = makeData({
-    rules: [
-      { name: 'r1', description: '', behavior: '', related_functions: ['f1', 'pub_fn', 'f1'] },
-      { name: 'r2', description: '', behavior: '', related_functions: ['f2'] },
-    ],
-    functions: [
-      { name: 'f1', description: '', related_concepts: [] },
-      { name: 'f2', description: '', related_concepts: [] },
-    ],
-  });
-
-  it('属性传递：规则关联的本体函数产出 rule→function 边（规则为源，函数为目标）', () => {
-    const { edges } = buildOntologyGraph(data, []);
-    const edge = findEdge(edges, 'rule:r1', 'function:f1');
-    expect(edge).toBeDefined();
-    expect(edge?.lineStyle).toMatchObject({ color: '#a855f7', type: 'dashed' });
-  });
-
-  it('属性传递：多条规则各自连到自己的关联函数', () => {
-    const { edges } = buildOntologyGraph(data, []);
-    expect(findEdge(edges, 'rule:r2', 'function:f2')).toBeDefined();
-    expect(findEdge(edges, 'rule:r2', 'function:f1')).toBeUndefined();
-  });
-
-  it('边界：公共函数不在本体函数清单内 → 不建边（图内无该节点）', () => {
-    const { edges, nodes } = buildOntologyGraph(data, []);
-    expect(nodes.some(n => n.id === 'function:pub_fn')).toBe(false);
-    expect(edges.some(e => e.target === 'function:pub_fn')).toBe(false);
-  });
-
-  it('边界：同一函数重复声明只建一条边', () => {
-    const { edges } = buildOntologyGraph(data, []);
-    expect(fromPrefix(edges, 'rule:r1').filter(e => e.target === 'function:f1')).toHaveLength(1);
-  });
-
-  it('边界：函数清单缺省时规则边全部跳过', () => {
-    const noFuncs = makeData({
-      rules: [{ name: 'r1', description: '', behavior: '', related_functions: ['f1'] }],
-    });
-    const { edges } = buildOntologyGraph(noFuncs, []);
-    expect(edges.some(e => e.source === 'rule:r1')).toBe(false);
-  });
-});
-
-// ─── 新口径：函数不再连概念 ──────────────────────────────────────────────
-
-describe('buildOntologyGraph — 函数与概念不再连线', () => {
+describe('buildOntologyGraph — 函数 → 关联概念', () => {
   const data = makeData({
     concepts: [concept('C1'), concept('C2')],
-    functions: [{ name: 'f1', description: '', related_concepts: ['C1', 'C2'] }],
+    functions: [
+      { name: 'f1', description: '', related_concepts: ['C1', 'C2', 'C1'] },
+      { name: 'f2', description: '', related_concepts: ['C2', '缺失概念'] },
+    ],
+  });
+
+  it('属性传递：函数关联的概念各产出一条 function→concept 边', () => {
+    const { edges } = buildOntologyGraph(data, []);
+    const edge = findEdge(edges, 'function:f1', 'concept:C1');
+    expect(edge).toBeDefined();
+    expect(edge?.lineStyle).toMatchObject({ color: '#a855f7', type: 'dashed' });
+    expect(findEdge(edges, 'function:f1', 'concept:C2')).toBeDefined();
+  });
+
+  it('属性传递：每个函数只连自己关联的概念', () => {
+    const { edges } = buildOntologyGraph(data, []);
+    expect(findEdge(edges, 'function:f2', 'concept:C2')).toBeDefined();
+    expect(findEdge(edges, 'function:f2', 'concept:C1')).toBeUndefined();
+  });
+
+  it('边界：同一概念重复声明只建一条边', () => {
+    const { edges } = buildOntologyGraph(data, []);
+    expect(fromPrefix(edges, 'function:f1').filter(e => e.target === 'concept:C1')).toHaveLength(1);
+  });
+
+  it('边界：关联概念不存在时不建边', () => {
+    const { edges } = buildOntologyGraph(data, []);
+    expect(edges.some(e => e.target === 'concept:缺失概念')).toBe(false);
+    expect(fromPrefix(edges, 'function:f2')).toHaveLength(1);
+  });
+
+  it('边界：related_concepts 缺省（undefined）时不报错且无出边', () => {
+    const noConcepts = makeData({
+      concepts: [concept('C1')],
+      functions: [{ name: 'f1', description: '', related_concepts: undefined as any }],
+    });
+    const { edges } = buildOntologyGraph(noConcepts, []);
+    expect(fromPrefix(edges, 'function:')).toHaveLength(0);
   });
 
   it('属性传递：函数节点保留，类别为「函数」', () => {
@@ -117,11 +107,33 @@ describe('buildOntologyGraph — 函数与概念不再连线', () => {
     expect(node).toBeDefined();
     expect(node?.category).toBe(3);
   });
+});
 
-  it('回归：related_concepts 不再产出函数→概念边，函数无出边', () => {
+// ─── 新口径：规则不再连函数 ──────────────────────────────────────────────
+
+describe('buildOntologyGraph — 规则与函数不再连线', () => {
+  const data = makeData({
+    rules: [{ name: 'r1', description: '', behavior: '', related_functions: ['f1', 'pub_fn'] }],
+    functions: [{ name: 'f1', description: '', related_concepts: [] }],
+  });
+
+  it('回归：related_functions 不再产出 rule→function 边', () => {
     const { edges } = buildOntologyGraph(data, []);
-    expect(fromPrefix(edges, 'function:')).toHaveLength(0);
+    expect(findEdge(edges, 'rule:r1', 'function:f1')).toBeUndefined();
     expect(edges.some(e => e.target.startsWith('function:'))).toBe(false);
+  });
+
+  it('边界：公共函数不在本体函数清单内 → 图内无该节点', () => {
+    const { nodes } = buildOntologyGraph(data, []);
+    expect(nodes.some(n => n.id === 'function:pub_fn')).toBe(false);
+  });
+
+  it('边界：函数清单缺省时规则不产生任何边', () => {
+    const noFuncs = makeData({
+      rules: [{ name: 'r1', description: '', behavior: '', related_functions: ['f1'] }],
+    });
+    const { edges } = buildOntologyGraph(noFuncs, []);
+    expect(edges.some(e => e.source === 'rule:r1')).toBe(false);
   });
 });
 

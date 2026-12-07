@@ -73,6 +73,16 @@ export default defineConfig({
         'src/components/Design/database-config/TablesModal.tsx',
         'src/components/Design/database-config/connection-form.ts',
         'src/components/Design/database-config/table-schema.ts',
+        // 2026-12-06 数据库接口（013）：接口列表 / 生成弹窗 / 自定义 SQL 编辑器 + 纯逻辑
+        // 全部 co-located 单测后登记（章程 III：新增核心逻辑模块必须进门禁）
+        'src/components/Design/database-config/InterfacesModal.tsx',
+        'src/components/Design/database-config/CreateInterfacesModal.tsx',
+        'src/components/Design/database-config/SqlQueryEditor.tsx',
+        'src/components/Design/database-config/sql-query.ts',
+        // 2026-12-06 行为返回结构契约（与后端 services/behavior_response.py 同口径）
+        'src/components/Design/behavior-response.ts',
+        // 2026-12-07 接口入参必填方式（and/or）的 schema 预览投影
+        'src/components/Design/database-config/interface-schema-view.ts',
       ],
       exclude: ['src/**/*.{test,spec}.{ts,tsx}', 'src/test/**'],
       thresholds: {

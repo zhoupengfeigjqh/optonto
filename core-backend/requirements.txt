@@ -12,3 +12,5 @@ python-dotenv==1.0.1
 mysql-connector-python==9.2.0
 pandas==2.2.3
 numpy==2.2.3
+# 自定义 SQL 解析（013）：判定语句类型/表白名单/参数提取；锁定小版本，不追新（plan D17）
+sqlglot>=25,<26

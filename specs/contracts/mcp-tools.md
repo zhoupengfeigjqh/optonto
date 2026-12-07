@@ -12,7 +12,7 @@
 | **公共函数 MCP 服务**（固定） | `optonto-common-function-mcp` / 8007 | ✅ 14 个公共函数工具（数量以 `functions.json` 为准） | 平台级通用算力（日期/过滤/聚合/分组/关联）：**无本体归属、跨场景共享、纯计算**；**发布 + 执行一体**（本服务内直接 exec，不转发） |
 | **本体函数执行服务**（固定） | `optonto-ontology-function-executor` / 8006（仅内网） | ❌ 零工具（`transport=none`） | **仅本体函数**执行的唯一实现（`/execute-ontology-function`：ontology_id 必填 + 归属一致性校验） |
 | **数据引擎执行服务**（固定） | `optonto-data-engine-executor` / 8005（仅内网） | ❌ 零工具（`transport=none`，2026-10-19 起） | **本体行为**执行的唯一实现（`/call-behavior`）+ 引擎直调（`/call-engine`）；映射翻译 → 下游 MCP |
-| **业务系统 MCP**（固定） | `optonto-business-mcp` / 8004 | ✅ 外部形态（无平台标记） | 业务侧集成边缘：直连业务系统；**与其他固定服务同权，可启停**（2026-10-04 用户决策）。⚠️ **须在「MCP 配置」标记 `business_data: true`**——否则其原始写接口会以「其他MCP工具」身份进 Agent 目录，可被规划成零确认的函数子任务（见下） |
+| **业务系统 MCP**（固定） | `optonto-business-mcp` / 8004 | ✅ 外部形态（无平台标记） | **数据库型业务系统适配器**（2026-12-06 起）：按 core 生成的接口声明直连业务库执行 SQL；**与其他固定服务同权，可启停**（2026-10-04 用户决策）。⚠️ **须在「MCP 配置」标记 `business_data: true`**——否则其原始写工具会以「其他MCP工具」身份进 Agent 目录，可被规划成零确认的函数子任务（见下） |
 | **自建发布**（动态实例） | `optonto-mcp-publish-*` / 宿主 8020-8099（容器内 8100） | ✅ 只发布勾选项（带令牌） | **对外提供执行能力的唯一出口**：按本体切片发布函数或行为，只转发不执行 |
 
 **超时约定（2026-11-25 用户拍板统一）**：一次 MCP 工具调用（含 core → 执行底座的平台内转发）等待上限统一 **60s**。
@@ -46,6 +46,24 @@ nginx 代理侧留 5s 余量（65s），避免与后端同时到期被掐成 504
 
 **依赖方向（单向）**：自建发布 → 执行服务 → 业务系统 MCP。执行服务不知道自建发布的存在。
 对应地，执行服务停机时自建发布会不可用（错误文案指名依赖服务），这是保留「单一执行来源」的代价。
+
+### 1.1 业务系统 MCP 的工具声明来源（2026-12-06，spec 013）
+
+- **声明唯一权威**：core 生成并落盘 `.data/business_interfaces/interfaces.yaml`（`tools[]`，每条含
+  `name` / `title` / `description` / `sql` / `inputSchema` / `outputSchema`）；
+  business-mcp 以 `BUSINESS_CONFIG_DIR=/app/.data` **只读**挂载该文件，不写、不改、不生成 schema。
+- **`sql` 分支**（主线）：`sql.mode = table` 时按 `op`（query/create/update/delete）+ 白名单列执行；
+  `sql.mode = custom` 时执行已校验的单条 SELECT（`:name` 参数 → 驱动占位符，外层 `LIMIT 500`）。
+  协议层 `outputSchema` 由声明里的 data 结构包一层 `{success,data,error}` 信封，声明本身**不含**信封字段。
+- **`endpoint` 分支已下线（013 T068，2026-12-06）**：`config/tools.yaml`、REST 分支与 `httpx` 依赖已删除，
+  `business-backend`(8080) 容器与目录一并移除。business-mcp 只认 `interfaces.yaml` 的 `sql` 声明，
+  声明里没有 `sql` 即启动失败；接口由用户在前端「数据库配置 → 接口」设计生成。
+- **启动容错口径**：`interfaces.yaml` **缺失或为空 → 空清单，服务照常启动**（`/health` 可用、`/tools` 返回空数组）；
+  YAML 损坏或单条声明非法（缺 `title`/`description`/schema、`op` 非法、工具名重复、自定义 SQL 缺 tables/statement/输出列）
+  → **启动失败**并在日志打印具体条目定位（运维手工排障，不静默跳过）。
+- **配置变更生效方式**：core 在生成/删除后调用 `POST /api/mcp/business/restart`，以 `/health` 200 为就绪判据（20s 上限），
+  不接受「容器 running 但进程已退出」的假成功。
+
 ## 2. 分类标记（单一来源）
 
 载体是 **JSON Schema 顶层扩展键**（协议透传，不进入 `properties`，因而不污染参数面）。

@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from schemas import OntologyData  # noqa: E402
 from services import validators  # noqa: E402
+from services.behavior_response import validate_behavior_response  # noqa: E402
 from services.thread_store import template_sections  # noqa: E402
 
 TEMPLATE_PATH = Path(__file__).resolve().parent.parent.parent / ".data" / "templates" / "onto_template.yaml"
@@ -43,6 +44,7 @@ class TestOntologyTemplate(unittest.TestCase):
             validators.validate_restrictions(concept, self.data)
         for behavior in self.data.behaviors:
             validators.validate_behavior_status(behavior, self.data)
+            validate_behavior_response(behavior)
         for relation in self.data.relations:
             validators.validate_relation(relation, self.data)
         for relation in self.data.concept_relations:

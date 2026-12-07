@@ -24,5 +24,6 @@ class DatabaseConnection(BaseModel):
     username: str = Field(..., description="用户名")
     password: str = Field("", description="密码：仅用于建连，不对外回传")
     database: str = Field(..., description="已选定的数据库名")
+    allow_custom_sql: bool = Field(False, description="是否允许在该连接上创建自定义 SQL 接口（默认关闭）")
     created_at: str = Field("", description="创建时间（UTC ISO8601）")
     updated_at: str = Field("", description="最后更新时间（UTC ISO8601）")

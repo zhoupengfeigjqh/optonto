@@ -97,8 +97,28 @@ describe('ConnectionFormModal — 新建：测试与确认的联动', () => {
     await waitFor(() => expect(props.onSubmit).toHaveBeenCalledTimes(1));
     expect(vi.mocked(props.onSubmit).mock.calls[0][0]).toEqual({
       db_type: 'mysql', name: '生产库', host: '10.0.0.12', port: 3306,
-      username: 'root', password: 'p@ss', database: 'onto_material',
+      username: 'root', password: 'p@ss', database: 'onto_material', allow_custom_sql: false,
     });
+  });
+
+  it('自定义 SQL 开关默认关闭；打开后提交载荷带 allow_custom_sql=true', async () => {
+    vi.mocked(api.testConnection).mockResolvedValue({ databases: ['onto_material'] });
+    const props = setup();
+    fillForm();
+    fireEvent.click(screen.getByRole('button', { name: '测 试' }));
+    await waitFor(() => expect(screen.getByText(/测试成功/)).toBeInTheDocument());
+    openSelect(1);
+    clickOption('onto_material');
+    await waitFor(() => expect(okButton()).not.toBeDisabled());
+
+    const toggle = screen.getByRole('switch', { name: '允许自定义 SQL' });
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(toggle);
+    expect(screen.getByRole('switch', { name: '允许自定义 SQL' }).getAttribute('aria-checked')).toBe('true');
+
+    fireEvent.click(okButton());
+    await waitFor(() => expect(props.onSubmit).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(props.onSubmit).mock.calls[0][0].allow_custom_sql).toBe(true);
   });
 
   it('测试失败：提示可区分原因，下拉保持禁用，确认仍不可点', async () => {

@@ -167,6 +167,59 @@ def _quote_identifier(name: str) -> str:
     return "`" + str(name).replace("`", "``") + "`"
 
 
+def tables_exist(*, host: str, port: int, username: str, password: str,
+                 database: str, tables: list[str]) -> set[str]:
+    """批量判断表/视图是否仍存在（存在性检查一次查询，避免按接口逐个 N+1）。"""
+    names = [str(name) for name in tables if name]
+    if not names:
+        return set()
+    placeholders = ", ".join(["%s"] * len(names))
+    rows = _query(
+        host=host, port=port, username=username, password=password,
+        sql=(
+            "SELECT TABLE_NAME FROM information_schema.TABLES "
+            f"WHERE TABLE_SCHEMA = %s AND TABLE_NAME IN ({placeholders})"
+        ),
+        params=(database, *names),
+        database=database,
+    )
+    return {row[0] for row in rows or []}
+
+
+def probe_columns(*, host: str, port: int, username: str, password: str,
+                  database: str, statement: str, params: tuple = ()) -> list[dict]:
+    """零行探测输出列：``SELECT * FROM (<statement>) AS _probe LIMIT 0``。
+
+    只解析不取数（``LIMIT 0``），返回 ``[{name, type_code}]``（``type_code`` 为驱动类型码，
+    由业务层映射成 JSON Schema——本层不产出协议字段）。
+    """
+    wrapped = f"SELECT * FROM ({statement}) AS _probe LIMIT 0"
+    conn = None
+
+    def work():
+        nonlocal conn
+        conn = _connect(host=host, port=port, username=username, password=password, database=database)
+        # buffered：只读 description、不 fetch，非缓冲游标会在关闭时报 Unread result found
+        cursor = conn.cursor(buffered=True)
+        try:
+            cursor.execute(wrapped, params)
+            return [
+                {"name": str(column[0]), "type_code": int(column[1])}
+                for column in (cursor.description or ())
+            ]
+        finally:
+            cursor.close()
+
+    try:
+        return _run(work, host=host, port=port, database=database)
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:  # noqa: BLE001
+                logger.debug("关闭 MySQL 连接失败", exc_info=True)
+
+
 def table_schema(*, host: str, port: int, username: str, password: str, database: str, table: str) -> dict:
     """单表结构：字段 + 索引聚合 + 建表语句。表名必须在本次清单白名单内。"""
     found = _query(

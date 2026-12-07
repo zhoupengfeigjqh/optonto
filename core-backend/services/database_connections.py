@@ -87,10 +87,11 @@ def _normalize_endpoint(payload: dict, *, require_password: bool) -> dict:
 
 
 def _normalize(payload: dict, *, require_password: bool) -> dict:
-    """完整连接校验：连接参数 + 名称 + 数据库。"""
+    """完整连接校验：连接参数 + 名称 + 数据库 + 自定义 SQL 开关（默认关闭，FR-030）。"""
     data = _normalize_endpoint(payload, require_password=require_password)
     data["name"] = _normalize_name(payload.get("name"))
     data["database"] = _require_text(payload.get("database"), "数据库（请先查询并选择）")
+    data["allow_custom_sql"] = bool(payload.get("allow_custom_sql"))
     return data
 
 
@@ -123,6 +124,7 @@ def public_view(conn: DatabaseConnection) -> dict:
         "port": conn.port,
         "username": conn.username,
         "database": conn.database,
+        "allow_custom_sql": conn.allow_custom_sql,
         "created_at": conn.created_at,
         "updated_at": conn.updated_at,
     }
@@ -200,6 +202,8 @@ def _merge_update(payload: dict, current: DatabaseConnection) -> dict:
     for key in ("db_type", "name", "host", "port", "username", "database"):
         if key in payload and payload[key] not in (None, ""):
             merged[key] = payload[key]
+    if "allow_custom_sql" in payload:
+        merged["allow_custom_sql"] = bool(payload.get("allow_custom_sql"))
     new_password = str(payload.get("password") or "")
     merged["password"] = new_password or current.password
     return merged
@@ -222,16 +226,34 @@ async def update_connection(name: str, payload: dict) -> dict:
         updated = DatabaseConnection(**data, created_at=current.created_at, updated_at=_now())
         items[idx] = updated
         _write_all(items)
+
+    # 改名级联（FR-011）：接口按连接名引用连接，不改就全部指向不存在的连接；不重启（schema 未变）
+    if updated.name != current.name:
+        from services import database_interfaces
+        database_interfaces.rename_connection(current.name, updated.name)
     return public_view(updated)
 
 
-def delete_connection(name: str) -> dict:
+async def delete_connection(name: str) -> dict:
+    """删除连接 + 级联删除其接口；有接口被删除时重启 business-mcp（FR-011）。"""
     with _LOCK:
         items = read_all()
         idx = find_index(items, (name or "").strip(), "数据库连接")
         removed = items.pop(idx)
         _write_all(items)
-    return {"name": removed.name, "message": f"已删除数据库连接「{removed.name}」"}
+
+    from services import database_interfaces, mcp_lifecycle
+
+    interfaces_removed = database_interfaces.delete_by_connection(removed.name)
+    result: dict = {
+        "name": removed.name,
+        "message": f"已删除数据库连接「{removed.name}」",
+        "interfaces_removed": interfaces_removed,
+    }
+    if interfaces_removed:
+        # 级联删除了接口才有重启的必要；重启失败不回滚（连接已删，接口已移除）
+        result["restart"] = await mcp_lifecycle.restart_business()
+    return result
 
 
 async def list_tables(name: str) -> dict:
@@ -251,3 +273,23 @@ async def get_table_schema(name: str, table: str) -> dict:
         database=conn.database, table=table,
     )
     return schema
+
+
+async def existing_tables(name: str, tables: list[str]) -> set[str]:
+    """批量判断表是否仍存在（接口列表的 `table_missing` 标注，一次查询不做 N+1）。"""
+    conn = find_connection(name)
+    return await _mysql(
+        mysql_client.tables_exist,
+        host=conn.host, port=conn.port, username=conn.username, password=conn.password,
+        database=conn.database, tables=tables,
+    )
+
+
+async def probe_columns(name: str, statement: str, params: tuple = ()) -> list[dict]:
+    """零行探测输出列（凭据取自已保存连接；探测语句由调用方用 ``sql_guard`` 校验并绑定）。"""
+    conn = find_connection(name)
+    return await _mysql(
+        mysql_client.probe_columns,
+        host=conn.host, port=conn.port, username=conn.username, password=conn.password,
+        database=conn.database, statement=statement, params=params,
+    )

@@ -34,6 +34,7 @@ from routers import (
     skills_router,
     deploy_router,
     database_connections_router,
+    database_interfaces_router,
 )
 
 
@@ -78,6 +79,8 @@ app.include_router(skills_router)
 app.include_router(deploy_router)
 # 数据引擎 → 数据库配置（平台级 MySQL 连接清单 + 只读表结构）
 app.include_router(database_connections_router)
+# 数据库接口（013）：跨连接的汇总计数，独立前缀 /api/database-interfaces
+app.include_router(database_interfaces_router)
 
 
 @app.get("/")

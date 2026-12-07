@@ -191,6 +191,13 @@ functions:
   code_file: functions/checkOrderAmount.py
   type: VALIDATION
 behaviors:
+# 行为响应契约（权威口径见 core-backend/prompts/ontology_generate.py 的 behaviors 段，此处仅作样例说明）：
+# 1. response 只描述业务数据（即返回信封里的 data 内容），禁止 code / data / success / error 等包装层；每个字段必须有 type 与 title。
+# 2. 顶层形态由该行为的数据库操作语义决定，不按 query / command 二分：
+#    - query 行为与创建类 command 行为（产生一条新记录）：response.result 为 array，items 用 type: object + properties 描述单条；
+#    - 状态变更 / 删除类 command 行为（改状态或删记录）：response.affected_rows 为 integer（title 写「影响行数」），不回显整行。
+# 3. 判别口径：需求说「新增/创建一条记录」→ result 数组；说「取消/置为某状态」「删除某条记录」→ affected_rows。
+# 4. 同一行为的 response 只放 result 或 affected_rows 之一，不得混用。
 - name: CreateOrder
   description: 行为描述
   op_type: command
@@ -245,18 +252,42 @@ behaviors:
             required: true
             example: 10
   response:
-    orderId:
-      type: string
-      title: 订单编号
-      example: ORD001
-    total:
-      type: number
-      title: 订单总额
-      example: 1500.5
+    result:
+      type: array
+      title: 新建的订单
+      items:
+        type: object
+        properties:
+          orderId:
+            type: string
+            title: 订单编号
+            example: ORD001
+          total:
+            type: number
+            title: 订单总额
+            example: 1500.5
   concept: ConceptName
   title: 行为展示名称
   from_status: ''
   to_status: 有效
+- name: CancelOrder
+  description: 取消一笔尚未履约的订单（状态变更类行为，不返回整行，只返回影响行数）
+  op_type: command
+  params:
+    tradeId:
+      type: string
+      title: 交易编号
+      required: true
+      example: TRD001
+  response:
+    affected_rows:
+      type: integer
+      title: 影响行数
+      example: 1
+  concept: ConceptName
+  title: 取消订单
+  from_status: 有效
+  to_status: 无效
 - name: QueryOrderSQL
   description: 根据订单状态查询订单明细
   op_type: query

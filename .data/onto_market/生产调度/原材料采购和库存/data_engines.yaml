@@ -3,182 +3,122 @@ data_engines:
   title: 创建原材料采购单
   behavior_name: CreatePurchaseRecord
   target:
-    data_source_name: aps
-    api_name: 创建采购单
+    data_source_name: 业务系统 MCP
+    api_name: create_purchase_record
     server_url: http://optonto-business-mcp:8004/mcp
     tool_name: create_purchase_record
     output_fields: []
     envelope: auto
     headers: {}
   input_mapping:
-    rawMaterialId: rawMaterialId
-    rawMaterialName: rawMaterialName
-    arrivalQuantity: arrivalQuantity
-    supplierName: supplierName
-    arrivalTime: arrivalTime
-    relatedOrderId: relatedOrderId
-    relatedOrderName: relatedOrderName
+    rawMaterialId: raw_material_id
+    rawMaterialName: raw_material_name
     unit: unit
+    arrivalTime: arrival_time
+    arrivalQuantity: arrival_quantity
+    supplierName: supplier_name
+    relatedOrderId: related_order_id
+    relatedOrderName: related_order_name
   output_mapping:
-    purchaseRecordId: purchaseOrderId
-    rawMaterialId: rawMaterialId
-    rawMaterialName: rawMaterialName
-    purchaseTime: purchaseTime
-    arrivalTime: arrivalTime
-    arrivalQuantity: arrivalQuantity
-    unit: unit
-    supplierName: supplierName
-    relatedOrderId: relatedOrderId
-    relatedOrderName: relatedOrderName
-    leadTime: ''
-    status: status
-- name: CancelPurchaseRecord
-  title: 取消原材料采购单
-  behavior_name: CancelPurchaseRecord
-  target:
-    data_source_name: aps
-    api_name: 取消原材料采购单
-    server_url: http://optonto-business-mcp:8004/mcp
-    tool_name: cancel_purchase_record
-    output_fields: []
-    envelope: auto
-    headers: {}
-  input_mapping:
-    purchaseRecordId: purchaseOrderId
-  output_mapping:
-    purchaseRecordId: purchaseOrderId
-    rawMaterialId: rawMaterialId
-    rawMaterialName: rawMaterialName
-- name: ReceiveRawMaterial
-  title: 入库原材料
-  behavior_name: ReceiveRawMaterial
-  target:
-    data_source_name: aps
-    api_name: 入库原材料
-    server_url: http://optonto-business-mcp:8004/mcp
-    tool_name: receive_purchase_record
-    output_fields: []
-    envelope: auto
-    headers: {}
-  input_mapping:
-    purchaseRecordId: purchaseOrderId
-  output_mapping:
-    purchaseRecordId: purchaseOrderId
-    rawMaterialId: rawMaterialId
-    rawMaterialName: rawMaterialName
+    result: result
+    result[*].purchaseRecordId: result[*].purchase_order_id
 - name: QueryInventory
   title: 查询原材料库存信息
   behavior_name: QueryInventory
   target:
-    data_source_name: aps
-    api_name: 查询原材料库存
+    data_source_name: 业务系统 MCP
+    api_name: query_inventory
     server_url: http://optonto-business-mcp:8004/mcp
-    tool_name: query_inventories
+    tool_name: query_inventory
     output_fields: []
     envelope: auto
     headers: {}
   input_mapping:
-    rawMaterialId: rawMaterialId
-    rawMaterialName: rawMaterialName
+    rawMaterialId: raw_material_id
+    rawMaterialName: raw_material_name
   output_mapping:
     result: result
-    result[*].inventoryId: ''
-    result[*].rawMaterialId: result[*].rawMaterialId
-    result[*].rawMaterialName: result[*].rawMaterialName
+    result[*].inventoryId: result[*].id
+    result[*].rawMaterialId: result[*].raw_material_id
+    result[*].rawMaterialName: result[*].raw_material_name
     result[*].materialType: ''
-    result[*].pendingReceiptQuantity: result[*].pendingReceiptQuantity
-    result[*].cumulativeStockQuantity: result[*].cumulativeStockQuantity
-    result[*].availableStock: result[*].availableQuantity
+    result[*].pendingReceiptQuantity: result[*].pending_receipt_quantity
+    result[*].cumulativeStockQuantity: result[*].cumulative_stock_quantity
+    result[*].availableStock: result[*].available_quantity
     result[*].unit: result[*].unit
+- name: ReceiveRawMaterial
+  title: 入库原材料
+  behavior_name: ReceiveRawMaterial
+  target:
+    data_source_name: ''
+    api_name: ''
+    server_url: ''
+    tool_name: ''
+    output_fields: []
+    envelope: auto
+    headers: {}
+  input_mapping: {}
+  output_mapping: {}
 - name: QueryPurchaseRecords
   title: 查询原材料采购单信息
   behavior_name: QueryPurchaseRecords
   target:
-    data_source_name: aps
-    api_name: 查询原材料采购订单
+    data_source_name: 业务系统 MCP
+    api_name: query_purchase_record
     server_url: http://optonto-business-mcp:8004/mcp
-    tool_name: query_purchase_records
+    tool_name: query_purchase_record
     output_fields: []
     envelope: auto
     headers: {}
   input_mapping:
-    purchaseRecordId: purchaseOrderId
-    rawMaterialId: rawMaterialId
-    rawMaterialName: rawMaterialName
+    purchaseRecordId: ''
+    rawMaterialId: ''
+    rawMaterialName: raw_material_name
   output_mapping:
     result: result
-    result[*].purchaseRecordId: result[*].purchaseOrderId
-    result[*].rawMaterialId: result[*].rawMaterialId
-    result[*].rawMaterialName: result[*].rawMaterialName
-    result[*].purchaseTime: result[*].purchaseTime
-    result[*].arrivalTime: result[*].arrivalTime
-    result[*].arrivalQuantity: result[*].arrivalQuantity
+    result[*].purchaseRecordId: result[*].purchase_order_id
+    result[*].rawMaterialId: result[*].raw_material_id
+    result[*].rawMaterialName: result[*].raw_material_name
+    result[*].purchaseTime: result[*].purchase_time
+    result[*].arrivalTime: result[*].arrival_time
+    result[*].arrivalQuantity: result[*].arrival_quantity
     result[*].unit: result[*].unit
-    result[*].supplierName: result[*].supplierName
-    result[*].relatedOrderId: result[*].relatedOrderId
-    result[*].relatedOrderName: result[*].relatedOrderName
+    result[*].supplierName: result[*].supplier_name
+    result[*].relatedOrderId: result[*].related_order_id
+    result[*].relatedOrderName: result[*].related_order_name
     result[*].leadTime: ''
 - name: QueryRawMaterials
   title: 查询原材料基本信息
   behavior_name: QueryRawMaterials
   target:
-    data_source_name: aps
-    api_name: 查询原材料基本信息
+    data_source_name: 业务系统 MCP
+    api_name: query_raw_material
     server_url: http://optonto-business-mcp:8004/mcp
-    tool_name: query_raw_materials
+    tool_name: query_raw_material
     output_fields: []
     envelope: auto
     headers: {}
   input_mapping:
-    rawMaterialId: rawMaterialId
-    rawMaterialName: rawMaterialName
+    rawMaterialId: ''
+    rawMaterialName: raw_material_name
   output_mapping:
     result: result
-    result[*].rawMaterialId: result[*].rawMaterialId
-    result[*].rawMaterialName: result[*].rawMaterialName
-    result[*].unit: result[*].unit
-    result[*].safetyStock: result[*].safetyStock
-- name: QuerySuppliers
-  title: 查询供应商信息
-  behavior_name: QuerySuppliers
+    result[*].rawMaterialId: result[*].raw_material_id
+    result[*].rawMaterialName: result[*].raw_material_name
+    result[*].unit: ''
+    result[*].safetyStock: ''
+- name: CancelPurchaseRecord
+  title: 取消原材料采购单
+  behavior_name: CancelPurchaseRecord
   target:
-    data_source_name: aps
-    api_name: 供应商查询
+    data_source_name: 业务系统 MCP
+    api_name: update_purchase_record
     server_url: http://optonto-business-mcp:8004/mcp
-    tool_name: query_suppliers
+    tool_name: update_purchase_record
     output_fields: []
     envelope: auto
     headers: {}
   input_mapping:
-    supplierName: supplierName
-    rawMaterialName: rawMaterialName
+    purchaseRecordId: purchase_order_id
   output_mapping:
-    result: result
-    result[*].supplierId: ''
-    result[*].supplierName: result[*].supplierName
-    result[*].address: result[*].address
-    result[*].contactPerson: result[*].contactPerson
-    result[*].contactPhone: result[*].contactPhone
-- name: QuerySupplierCapability
-  title: 查询供应商供货能力
-  behavior_name: QuerySupplierCapability
-  target:
-    data_source_name: aps
-    api_name: 供应商查询
-    server_url: http://optonto-business-mcp:8004/mcp
-    tool_name: query_suppliers
-    output_fields: []
-    envelope: auto
-    headers: {}
-  input_mapping:
-    supplierName: supplierName
-    rawMaterialName: rawMaterialName
-  output_mapping:
-    result: result
-    result[*].supplierName: result[*].supplierName
-    result[*].address: result[*].address
-    result[*].contactPerson: result[*].contactPerson
-    result[*].contactPhone: result[*].contactPhone
-    result[*].rawMaterialId: result[*].rawMaterialId
-    result[*].rawMaterialName: result[*].rawMaterialName
-    result[*].leadTime: result[*].leadTime
+    affected_rows: affected_rows

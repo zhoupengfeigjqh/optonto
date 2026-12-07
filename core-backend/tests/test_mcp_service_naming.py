@@ -96,6 +96,23 @@ class FixedServiceRegistryCase(unittest.TestCase):
                     _container_name(bad)
                 self.assertEqual(err.exception.status_code, 404)
 
+    def test_重启端点走生命周期服务(self):
+        """013：重启必须经 ``services.mcp_lifecycle``（带就绪判定），路由不自己写 docker 逻辑。"""
+        import asyncio
+        from unittest.mock import AsyncMock, patch
+
+        from routers import mcp_ctl
+        from services import mcp_lifecycle
+
+        paths = {r.path for r in mcp_ctl.router.routes}
+        self.assertIn("/api/mcp/{service}/restart", paths)
+
+        fake = AsyncMock(return_value={"service": "business", "running": True, "message": "ok"})
+        with patch.object(mcp_lifecycle, "restart", new=fake):
+            result = asyncio.run(mcp_ctl.mcp_restart("business"))
+        fake.assert_awaited_once_with("business")
+        self.assertEqual(result, {"message": "ok", "running": True, "container": "optonto-business-mcp"})
+
     def test_不再保留business特例路由(self):
         """特例的 /business/status 路由已并入白名单通配路由——避免两套状态口径。"""
         from routers import mcp_ctl

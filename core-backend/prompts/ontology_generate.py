@@ -56,7 +56,11 @@ ONTOLOGY_GENERATE_PROMPT_TEMPLATE = """你是一个本体建模专家。请根�
 
 ## behaviors
 - 关联概念为单一值（字段 `concept`，禁止数组）；command 行为必须填写 `from_status` / `to_status`，取值必须来自其关联概念 status 属性的 `constraint.enum`（创建类行为 `from_status` 留空）；query 行为两者留空。
-- `response` 只描述业务数据（即行为返回信封里的 `data` 内容），每个字段必须有 `type` 与 `title`；**禁止输出 `code` / `data` / `status_code` 等包装层**。查询类行为把数组放进 `result` 字段（`response.result` 为 array），不使用根数组形态。
+- `response` 只描述业务数据（即行为返回信封里的 `data` 内容），每个字段必须有 `type` 与 `title`；**禁止输出 `code` / `data` / `status_code` 等包装层**。
+- `response` 的顶层形态由该行为的**数据库操作语义**决定（必须与运行时工具返回严格一致），**不得按 query / command 二分**：
+  - 查询类行为（`op_type: query`）与**创建类** command 行为（产生一条新记录）：`response.result` 为 `array`，`items` 用 `type: object` + `properties` 描述单条业务对象；**禁止根数组形态，禁止把业务字段平铺在 `response` 根上**；
+  - **状态变更 / 删除类** command 行为（把某条已有记录改成另一状态，或删除某条记录）：`response.affected_rows` 为 `integer`（`title` 写「影响行数」），**禁止输出被操作对象的整行或部分字段回显**。
+- 判别口径：需求说「新增/创建一条记录」→ `result` 数组；说「把某单取消/置为某状态」「删除某条记录」→ `affected_rows`。
 
 ## rules
 - 绑定行为为单一值（字段 `behavior`，禁止数组）；约束逻辑由 `related_functions`（关联函数列表）承载——只能引用本本体 functions 段已声明的函数名（或公共函数名）；其中**本体函数且 `type=VALIDATION` 者为判断函数**（运行期返回统一信封，`data` 内携带 `{{"pass": bool, "reason": str}}`；配置层 `response` 只写该 `data` 内容，即 `pass` / `reason` 直接位于 `response` 根上）；CALCULATION 等其他类型承担取数/计算；没有合适函数时留空数组。`data_supplements` 填规则判断需额外拉取的 query 行为名（可留空，前端按关联函数声明关联的概念自动推导）。
