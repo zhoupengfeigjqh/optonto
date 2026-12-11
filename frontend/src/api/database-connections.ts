@@ -9,7 +9,12 @@
  */
 import { request } from './http';
 
-/** 当前支持的数据库类型（可扩展枚举；卡片展示只依赖字段本身，未知类型原样显示不报错） */
+/**
+ * 当前支持的数据库类型。
+ *
+ * 只用于**请求体**（创建/测试只允许受支持类型，契约 012 §3.2）；响应里的 `db_type` 仍是
+ * `string`——展示只依赖字段本身，未来新增类型时不能让前端类型反过来约束需求（FR-006）。
+ */
 export type DbType = 'mysql';
 
 /** 一条已保存的连接（响应投影，不含密码） */
@@ -28,7 +33,7 @@ export interface DatabaseConnection {
 
 /** 创建 / 更新请求体（更新时 `password` 为空串表示保留原密码） */
 export interface ConnectionPayload {
-  db_type: string;
+  db_type: DbType;
   name: string;
   host: string;
   port: number;
@@ -41,7 +46,7 @@ export interface ConnectionPayload {
 
 /** 「测试」按钮的请求体（未保存的连接参数） */
 export interface TestConnectionPayload {
-  db_type: string;
+  db_type: DbType;
   host: string;
   port: number;
   username: string;
@@ -106,8 +111,19 @@ export const createDatabaseConnection = (payload: ConnectionPayload) =>
 export const updateDatabaseConnection = (name: string, payload: ConnectionPayload) =>
   request<DatabaseConnection>(`${BASE}/${seg(name)}`, { method: 'PUT', body: JSON.stringify(payload) });
 
+/**
+ * 删除连接的返回（契约 `contracts/rest-api.md`）：连接名 + 级联删除的接口数。
+ * `restart` **只在真有接口被级联删除时出现**（重启失败不回滚文件，调用方据此提示）。
+ */
+export interface ConnectionDeleteResult {
+  name: string;
+  message: string;
+  interfaces_removed: number;
+  restart?: RestartResult;
+}
+
 export const deleteDatabaseConnection = (name: string) =>
-  request<{ name: string; message: string }>(`${BASE}/${seg(name)}`, { method: 'DELETE' });
+  request<ConnectionDeleteResult>(`${BASE}/${seg(name)}`, { method: 'DELETE' });
 
 /**
  * 测试连接（不落盘）：验证参数能否连通并返回可选业务库。
@@ -153,14 +169,15 @@ export interface DatabaseInterface {
   title: string;
   description: string;
   op: InterfaceOp;
-  table: string;
+  /** 接口涉及的表：表/视图型为单元素；自定义 SQL 为语句实际用到的表（可能多张） */
+  tables: string[];
   connection: string;
   param_count: number;
   output_count: number;
   created_at: string;
   updated_at: string;
-  /** 表已不存在（结构性风险，仅当表检查成功时出现；缺省表示未知） */
-  table_missing?: boolean;
+  /** 已不存在的表（结构性风险，仅当表检查成功时出现；缺省表示未知） */
+  missing_tables?: string[];
   inputSchema: JsonSchemaNode;
   outputSchema: JsonSchemaNode;
 }

@@ -31,7 +31,9 @@ import {
 } from './connection-form';
 
 /** 改动这些字段会让"已测试"失效：库列表与已选库必须重来 */
-const ENDPOINT_FIELDS = ['host', 'port', 'username', 'password'] as const;
+const ENDPOINT_FIELDS: readonly string[] = ['host', 'port', 'username', 'password'];
+
+const isEndpointField = (field: keyof ConnectionFormState): boolean => ENDPOINT_FIELDS.includes(field);
 
 interface Props {
   open: boolean;
@@ -62,10 +64,10 @@ export default function ConnectionFormModal({ open, mode, initial, onCancel, onS
     setForm(prev => {
       const next = { ...prev, [field]: value };
       // 连接参数一变，"已测出的库列表"与"已选库"都不再可信
-      if ((ENDPOINT_FIELDS as readonly string[]).includes(field)) next.database = '';
+      if (isEndpointField(field)) next.database = '';
       return next;
     });
-    if ((ENDPOINT_FIELDS as readonly string[]).includes(field)) setDatabases([]);
+    if (isEndpointField(field)) setDatabases([]);
   }, []);
 
   const handleTest = async () => {

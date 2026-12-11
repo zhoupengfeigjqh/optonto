@@ -19,7 +19,6 @@ from routers import (
     relations_router,
     behaviors_router,
     rules_router,
-    processes_router,
     securities_router,
     functions_router,
     files_router,
@@ -61,7 +60,6 @@ app.include_router(concept_relations_router)
 app.include_router(relations_router)
 app.include_router(behaviors_router)
 app.include_router(rules_router)
-app.include_router(processes_router)
 app.include_router(securities_router)
 app.include_router(functions_router)
 app.include_router(mcp_ctl_router)

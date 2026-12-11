@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
-"""本体查询 MCP 服务契约测试（纯查询：只发布 list* 八件套，不含任何执行职责）。
+"""本体查询 MCP 服务契约测试（纯查询：只发布 list* 七件套，不含任何执行职责）。
 
 运行：cd ontology-query-mcp && python -m pytest tests -q
 
 背景（2026-10-04 拆分）：本服务从"本体语义面 + 函数执行"收缩为**纯查询**——
 函数执行迁至 ontology-function-executor（零工具、仅内网），行为执行在 data-engine-executor。
 因此这里锁定三件事：
-1. 发布面恰好是查询八件套（多一项、少一项都是契约漂移）；
+1. 发布面恰好是查询七件套（多一项、少一项都是契约漂移）；
 2. 协议注册正确（历史缺陷：@server.call_tool() 曾误挂辅助函数，导致全部工具不可调用）；
 3. 不再挂载任何执行端点（执行职责已迁走，留着就是双实现）。
 """
@@ -30,8 +30,7 @@ if _DATA.exists():
 import server  # noqa: E402
 
 _QUERY_TOOL_NAMES = {"listScenarios", "listOntologies", "listOntoBehaviors", "listOntoConcepts",
-                     "listOntoRelations", "listOntoFunctions", "listOntoSecurities",
-                     "listOntoProcesses"}
+                     "listOntoRelations", "listOntoFunctions", "listOntoSecurities"}
 
 
 def _published_tools() -> dict:
@@ -62,9 +61,9 @@ def test_处理器签名为_名称_加_参数():
     assert list(inspect.signature(server.handle_call_tool).parameters) == ["name", "arguments"]
 
 
-# ─── 发布面契约：恰好是查询八件套 ───────────────────────────────────────────────
+# ─── 发布面契约：恰好是查询七件套 ───────────────────────────────────────────────
 
-def test_发布面恰好是查询八件套():
+def test_发布面恰好是查询七件套():
     assert set(_published_tools()) == _QUERY_TOOL_NAMES
 
 
@@ -83,7 +82,7 @@ def test_中文名同时投影到协议title():
 def test_查询工具参数矩阵():
     queries = _published_tools()
     for name in ("listOntoBehaviors", "listOntoConcepts", "listOntoRelations",
-                 "listOntoFunctions", "listOntoSecurities", "listOntoProcesses"):
+                 "listOntoFunctions", "listOntoSecurities"):
         schema = queries[name].inputSchema
         assert schema["required"] == ["ontology_id"], name
         assert "scope" not in schema["properties"], name

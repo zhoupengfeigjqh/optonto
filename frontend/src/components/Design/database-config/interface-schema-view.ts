@@ -11,8 +11,8 @@
  */
 import type { JsonSchemaNode } from '@/api/database-connections';
 
-/** 生成器追加的分页参数：不是业务入参，展示时单列 */
-export const PAGING_KEYS = ['limit', 'offset'];
+/** 生成器追加的分页参数：不是业务入参，摘要里直接排除（列表页 param_count 同口径） */
+const PAGING_KEYS = ['limit', 'offset'];
 
 export interface ParamSummary {
   name: string;
@@ -27,7 +27,6 @@ export interface SchemaSummary {
   params: ParamSummary[];
   /** 至少传一个的组；后端只产一组，保持数组形态以便兼容后续多组 */
   anyGroups: string[][];
-  paging: string[];
 }
 
 const isText = (value: unknown): value is string => typeof value === 'string' && value.trim() !== '';
@@ -45,12 +44,8 @@ export function summarizeInputSchema(schema?: JsonSchemaNode | null): SchemaSumm
   const grouped = new Set(anyGroups.flat());
 
   const params: ParamSummary[] = [];
-  const paging: string[] = [];
   for (const [name, node] of Object.entries(properties)) {
-    if (PAGING_KEYS.includes(name)) {
-      paging.push(name);
-      continue;
-    }
+    if (PAGING_KEYS.includes(name)) continue; // 分页参数由运行期追加，不算业务入参
     params.push({
       name,
       type: typeof node?.type === 'string' && node.type ? node.type : 'string',
@@ -58,7 +53,7 @@ export function summarizeInputSchema(schema?: JsonSchemaNode | null): SchemaSumm
       inAnyGroup: grouped.has(name),
     });
   }
-  return { params, anyGroups, paging };
+  return { params, anyGroups };
 }
 
 /** 一句中文口径：`必传：a；至少传一个：b/c`；没有任何约束时返回「全部可选」 */

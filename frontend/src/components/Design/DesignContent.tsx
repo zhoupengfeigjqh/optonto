@@ -17,7 +17,6 @@ import RelationTable from './RelationTable';
 import FunctionTable from './FunctionTable';
 import BehaviorTable from './BehaviorTable';
 import RuleTable from './RuleTable';
-import ProcessTable from './ProcessTable';
 import SecurityTable from './SecurityTable';
 import DataEngineTable from './DataEngineTable';
 import MCPPublish from './MCPPublish';
@@ -62,7 +61,6 @@ export default function DesignContent({
       <div style={{ display: activeSection === 'design' && activeTab === 'functions' ? '' : 'none' }}><FunctionTable ontologyId={ontologyId} activeTab={activeTab} /></div>
       <div style={{ display: activeSection === 'design' && activeTab === 'behaviors' ? '' : 'none' }}><BehaviorTable ontologyId={ontologyId} activeTab={activeTab} /></div>
       <div style={{ display: activeSection === 'design' && activeTab === 'rules' ? '' : 'none' }}><RuleTable ontologyId={ontologyId} activeTab={activeTab} /></div>
-      <div style={{ display: activeSection === 'design' && activeTab === 'processes' ? '' : 'none' }}><ProcessTable ontologyId={ontologyId} activeTab={activeTab} /></div>
 
       {/* ── 权限控制：独立一级栏目，条件渲染 ── */}
       {activeSection === 'security' && (

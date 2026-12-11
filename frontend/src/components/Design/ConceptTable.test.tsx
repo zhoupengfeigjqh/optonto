@@ -38,8 +38,8 @@ beforeEach(() => {
 
 describe('ConceptTable — 操作列', () => {
   it('属性传递：操作列顺序为 属性 → 编辑 → 删除', async () => {
-    render(<ConceptTable ontologyId={1} activeTab="concepts" />);
-    await waitFor(() => expect(api.getConcepts).toHaveBeenCalledWith(1));
+    render(<ConceptTable ontologyId="1" activeTab="concepts" />);
+    await waitFor(() => expect(api.getConcepts).toHaveBeenCalledWith('1'));
     await screen.findByText('采购订单');
 
     const btns = actionButtons();
@@ -50,7 +50,7 @@ describe('ConceptTable — 操作列', () => {
   });
 
   it('边界：编辑按钮只保留笔头图标，不含「编辑」文字', async () => {
-    render(<ConceptTable ontologyId={1} activeTab="concepts" />);
+    render(<ConceptTable ontologyId="1" activeTab="concepts" />);
     await screen.findByText('采购订单');
 
     const editBtn = actionButtons()[1];
@@ -59,7 +59,7 @@ describe('ConceptTable — 操作列', () => {
   });
 
   it('事件触发：点击笔头进入行内编辑（出现输入框与确认/取消按钮）', async () => {
-    render(<ConceptTable ontologyId={1} activeTab="concepts" />);
+    render(<ConceptTable ontologyId="1" activeTab="concepts" />);
     await screen.findByText('采购订单');
 
     const row = rowOf('采购订单');
@@ -70,7 +70,7 @@ describe('ConceptTable — 操作列', () => {
   });
 
   it('事件触发：点击属性按钮打开属性弹窗（不影响行内编辑态）', async () => {
-    render(<ConceptTable ontologyId={1} activeTab="concepts" />);
+    render(<ConceptTable ontologyId="1" activeTab="concepts" />);
     await screen.findByText('采购订单');
 
     fireEvent.click(actionButtons()[0]);
@@ -80,7 +80,7 @@ describe('ConceptTable — 操作列', () => {
   });
 
   it('事件触发：点击删除按钮弹出二次确认', async () => {
-    render(<ConceptTable ontologyId={1} activeTab="concepts" />);
+    render(<ConceptTable ontologyId="1" activeTab="concepts" />);
     await screen.findByText('采购订单');
 
     fireEvent.click(actionButtons()[2]);

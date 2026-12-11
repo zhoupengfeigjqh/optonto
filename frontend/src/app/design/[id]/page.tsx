@@ -24,7 +24,6 @@ const DESIGN_TABS = [
   { key: 'behaviors', label: '行为' },
   { key: 'functions', label: '函数' },
   { key: 'rules', label: '规则' },
-  { key: 'processes', label: '流程' },
 ];
 
 export default function DesignPage() {

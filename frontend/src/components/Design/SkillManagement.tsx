@@ -234,7 +234,7 @@ metadata:            # 保存时由系统按当前本体自动写入
         open={genDialogOpen}
         onOk={handleGenerate}
         onCancel={() => setGenDialogOpen(false)}
-        okText="智能生成"
+        okText="按本体生成"
         cancelText="取消"
         confirmLoading={genLoading}
         width={500}
@@ -246,8 +246,11 @@ metadata:            # 保存时由系统按当前本体自动写入
           </div>
           <div>
             <span className="text-text-muted text-xs">技能简介</span>
-            <Input size="small" value={genDesc} onChange={e => setGenDesc(e.target.value)} className="bg-dark-bg border-dark-border text-text-primary" placeholder="简要描述该技能的用途" />
+            <Input size="small" value={genDesc} onChange={e => setGenDesc(e.target.value)} className="bg-dark-bg border-dark-border text-text-primary" placeholder="留空则按本体数据自动生成" />
           </div>
+          <p className="text-text-muted text-xs leading-relaxed">
+            正文按当前本体直接渲染四节（概念关系五元组、行为、函数、规则），不调用模型，内容与本体数据逐字段一致。
+          </p>
         </div>
       </Modal>
     </div>

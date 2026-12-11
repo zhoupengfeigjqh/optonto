@@ -237,7 +237,7 @@ class BuildToolsCase(unittest.TestCase):
         self.assertEqual(tool["sql"]["select"], [c["name"] for c in ORDER_COLUMNS])
         self.assertEqual(tool["sql"]["where"], [])
         props = tool["inputSchema"]["properties"]
-        self.assertEqual(props["limit"], {"type": "integer", "minimum": 1, "maximum": 1000, "default": 1000})
+        self.assertEqual(props["limit"], {"type": "integer", "minimum": 1, "maximum": 500, "default": 100})
         self.assertEqual(props["offset"], {"type": "integer", "minimum": 0, "default": 0})
         self.assertNotIn("required", tool["inputSchema"])
         self.assertEqual(tool["outputSchema"]["required"], ["result"])
@@ -449,7 +449,7 @@ class ServiceCase(StorageCase):
         self.assertEqual(stored["created_at"], original)
         self.assertEqual(stored["updated_at"], "2026-12-07T00:00:00+00:00")
 
-    def test_list_projection_and_table_missing(self):
+    def test_list_projection_and_missing_tables(self):
         self.create([{"op": "query"}])
         with patch.object(database_connections, "existing_tables",
                           new=AsyncMock(return_value=set())):
@@ -457,18 +457,18 @@ class ServiceCase(StorageCase):
         item = result["interfaces"][0]
         self.assertEqual(item["name"], "query_purchase_record")
         self.assertEqual(item["op"], "query")
-        self.assertEqual(item["table"], "purchase_record")
-        self.assertTrue(item["table_missing"])
+        self.assertEqual(item["tables"], ["purchase_record"])
+        self.assertEqual(item["missing_tables"], ["purchase_record"])
         self.assertEqual(item["param_count"], 0)
         self.assertEqual(item["output_count"], len(ORDER_COLUMNS))
         self.assertIn("inputSchema", item)
 
-    def test_list_omits_table_missing_when_check_fails(self):
+    def test_list_omits_missing_tables_when_check_fails(self):
         self.create([{"op": "query"}])
         with patch.object(database_connections, "existing_tables",
                           new=AsyncMock(side_effect=InvalidInputError("连不上"))):
             result = self.run_async(service.list_interfaces("onto_material"))
-        self.assertNotIn("table_missing", result["interfaces"][0])
+        self.assertNotIn("missing_tables", result["interfaces"][0])
 
     def test_summary_groups_by_connection_and_op(self):
         self.create([{"op": "query"}, {"op": "delete"}])
@@ -561,6 +561,30 @@ class CustomSqlCase(ServiceCase):
         self.assertEqual(stored["inputSchema"]["required"], ["startDate"])
         self.assertEqual(list(stored["outputSchema"]["properties"]["result"]["items"]["properties"]),
                          ["rawMaterialName", "qty"])
+
+    def test_custom_projection_exposes_parsed_tables(self):
+        """回归（2026-12-11）：自定义接口的涉及表此前恒为空——投影只读 ``sql.table``。
+
+        自定义 SQL 落盘的是 ``sql.tables``（多表），投影必须走同一口径，否则列表「表」列全空，
+        连"表已删除"的风险标注也永远给不出来。
+        """
+        self.create([self.op()])
+        with patch.object(database_connections, "existing_tables", new=AsyncMock(return_value=set())):
+            result = self.run_async(service.list_interfaces("onto_material"))
+        item = result["interfaces"][0]
+        self.assertEqual(item["tables"], ["purchase_record"])
+        self.assertEqual(item["missing_tables"], ["purchase_record"])
+
+    def test_custom_regenerate_refreshes_tables_and_description(self):
+        """「同步表结构」对自定义接口要一并刷新涉及表与描述，不能留下旧表清单。"""
+        self.create([self.op()])
+        checked = {"tables": ["purchase_record", "inventory"], "params": ["startDate"],
+                   "warnings": [], "statement": "SELECT 1"}
+        with patch.object(service.sql_guard, "validate", return_value=checked):
+            self.run_async(service.regenerate_interface("onto_material", "query_summary"))
+        stored = service.read_all()[0]
+        self.assertEqual(stored["sql"]["tables"], ["purchase_record", "inventory"])
+        self.assertIn("purchase_record、inventory", stored["description"])
 
     def test_custom_requires_allow_switch(self):
         with patch.object(database_connections, "find_connection",

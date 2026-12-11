@@ -6,7 +6,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   buildCustomOp,
-  columnsFromSchema,
+  defaultToolName,
   parseParamsText,
   parseSampleValues,
   sqlPayload,
@@ -95,34 +95,21 @@ describe('parseSampleValues', () => {
   });
 });
 
-describe('columnsFromSchema', () => {
-  it('从 result.items.properties 回填列名与类型', () => {
-    const columns = columnsFromSchema({
-      properties: {
-        result: {
-          items: {
-            properties: {
-              qty: { type: 'integer', description: '数量' },
-              name: { type: 'string' },
-            },
-          },
-        },
-      },
-    });
-    expect(columns).toEqual([
-      { name: 'qty', type: 'integer', description: '数量' },
-      { name: 'name', type: 'string', description: undefined },
-    ]);
+describe('defaultToolName', () => {
+  it('没有同名时用 query_custom', () => {
+    expect(defaultToolName([])).toBe('query_custom');
+    expect(defaultToolName(['query_purchase_summary'])).toBe('query_custom');
   });
 
-  it('结构缺省时返回空数组（不抛错）', () => {
-    expect(columnsFromSchema(undefined)).toEqual([]);
-    expect(columnsFromSchema({ type: 'object' })).toEqual([]);
+  it('已被占用则依次追加序号（避免第二个自定义接口撞名覆盖）', () => {
+    expect(defaultToolName(['query_custom'])).toBe('query_custom_2');
+    expect(defaultToolName(['query_custom', 'query_custom_2'])).toBe('query_custom_3');
   });
 });
 
 describe('buildCustomOp', () => {
   const draft = {
+    toolName: 'query_custom',
     tables: ['purchase_record'],
     statement: ' SELECT 1 FROM purchase_record ',
     params: [{ name: 'p', type: 'string' as const }],
@@ -153,6 +140,12 @@ describe('buildCustomOp', () => {
 
   it('无 # any 组时不下发 require（保持存量载荷）', () => {
     expect(buildCustomOp(draft).op?.require).toBeUndefined();
+  });
+
+  it('接口名写进 tool_name；空名或非法名给可读错误', () => {
+    expect(buildCustomOp(draft).op?.tool_name).toBe('query_custom');
+    expect(buildCustomOp({ ...draft, toolName: '  ' }).error).toContain('接口名');
+    expect(buildCustomOp({ ...draft, toolName: '1bad-name' }).error).toContain('不合法');
   });
 });
 

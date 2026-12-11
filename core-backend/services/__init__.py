@@ -140,12 +140,11 @@ def _load_from_dir(base_dir: Path) -> OntologyData:
 def _resolve_op_type(behavior) -> str:
     """推导行为操作类型：op_type 显式值为准；空 → query。
 
-    数据引擎唯一形态为 MCP（SQL/HTTP 已删除），无 method 语义可推导——
-    写行为必须在行为上显式 op_type=command。
+    实现已提为公开函数 ``services.op_type.resolve_op_type``（技能渲染层需要同一口径，
+    章程 II 禁止跨模块引用私有符号）；此处保留私有外壳，既有调用点与行为不变。
     """
-    if behavior.op_type in ("command", "query"):
-        return behavior.op_type
-    return "query"
+    from services.op_type import resolve_op_type
+    return resolve_op_type(behavior)
 
 
 def _sync_securities_roster(data: OntologyData) -> list[SecurityItem]:

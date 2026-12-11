@@ -9,9 +9,8 @@
  */
 import type { DataEngine, TargetApiConfig } from '@/api/client';
 
-export const emptyTarget: TargetApiConfig = {
-  data_source_name: '', api_name: '',
-};
+/** 空白 target：只含「有消费者」的字段（server_url / tool_name / envelope / headers / output_fields） */
+export const emptyTarget: TargetApiConfig = {};
 
 /** 拍平为「路径 → 类型」，覆盖 object 嵌套与 array/array[object] 元素（路径带 [*]） */
 export function flattenFieldTypes(obj: Record<string, unknown>, prefix = ''): Record<string, string> {
@@ -135,15 +134,11 @@ export function emptyEngine(behaviorName: string, behaviorTitle = ''): DataEngin
 
 // ─── 表格判据 ─────────────────────────────────────────────────────────────────
 
-/** 目标接口是否已设置（决定「目标接口设置」按钮显示「已设置 / 编辑」）。 */
-export function hasTargetEndpoint(target?: TargetApiConfig | null): boolean {
-  if (!target) return false;
-  return !!(target.server_url || target.tool_name || target.api_name || target.data_source_name);
-}
-
 /**
- * 是否已选定目标工具（智能对齐 / 智能映射的前提）。
- * 结构不再落盘，判据只能是"能定位到工具"：工具名齐备（服务地址缺省时按平台固定服务）。
+ * 目标接口是否已设置（决定按钮显示「已设置 / 编辑」）+ 智能映射的前提。
+ *
+ * 判据只看**能定位到工具**（工具名齐备；服务地址缺省时按平台固定服务兜底），与后端
+ * ``tool_contract.is_engine_ready`` 同口径——「已设置」就必须真能调用，不能靠备注字段充数。
  */
 export function hasTargetTool(target?: TargetApiConfig | null): boolean {
   return !!target?.tool_name;

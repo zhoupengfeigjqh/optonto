@@ -162,6 +162,7 @@ description: "Task list for 013-database-interfaces"
 - [x] **T062** [US6] 新增端点 `POST .../sql/generate` + 集成测试（打桩 LLM：成功 / 未配置 / 超时 / 校验失败回喂）
 - [x] **T063** [US6] `SqlQueryEditor.tsx` 接入「AI 生成」：描述输入、loading、失败提示、结果填入编辑器不保存
 - [x] **T064** [P] [US6] `SqlQueryEditor.test.tsx`：生成成功、未配置模型、超时、生成结果未通过校验的提示
+  —— 2026-12-10 复核对齐：补齐缺失的「504 超时透传且不覆盖编辑器」与「未通过校验时原文回填 + 原因常驻提示区」两例（此前仅有三例）
 - [x] **T065** [US6] 按 `quickstart.md` 场景 I 走查
   —— 2026-12-06 实测：用 `config/.env` 的真实 Key 生成 1569ms，输出合规单条 SELECT（只用勾选表、`:name` 参数、`LIMIT 500`），零 warning
 
@@ -374,3 +375,52 @@ Task: "T056 custom SQL 执行用例 in business-mcp/tests/test_custom_sql.py"
 > 双轨已结束（2026-12-06）：`business-mcp` 只加载 `interfaces.yaml`（`sql` 声明）；`config/tools.yaml`、
 > `endpoint` REST 分支、`httpx` 依赖、`BUSINESS_API_BASE` 与 `business-backend`(8080) 全部下线。
 > **接口由用户在前端「数据库配置 → 接口」自行设计生成**；存量 `data_engines.yaml` 的映射需按新接口重新配置。
+
+### 代码审查与清理（2026-12-10）
+
+**缺陷（已修 + 补单测）**：注释里的 `:name` 被当成真参数。
+
+| 环节 | 修复前 | 修复后 |
+|---|---|---|
+| `sql_guard.validate`（core 校验） | 跳过注释 → `params=['p']` | 不变 |
+| `sql_guard.bind`（探测绑定） | 只跳字符串，`-- 备注 :x` → 400「缺少参数值：x」 | 跳过 `--` / `/* */` |
+| `sql_exec._bind_custom`（运行期绑定） | 只跳字符串，注释里的 `:q` 会被多绑一个 `%s`/NULL | 跳过 `--` / `/* */` |
+
+复现：`SELECT id FROM t WHERE a = :p -- 备注 :x` 校验通过、探测/运行期 400。修复后三处同口径，
+单测：`test_sql_guard.BindCase` 增 3 例（行注释 / 块注释 / 校验与绑定一致），
+`test_custom_sql` 增 2 例（行注释 / 块注释不多绑参数）。
+
+**顺带清理**（等价重构，无行为变化）：
+- 删死代码 `sql_exec._PARAM_RE`（连带 `import re`）、`interface_schema._OTHER_STRING_TYPES`（注释移到生效的 `else` 分支）；
+- 删 `probe_sql` 里未文档化的 `sql_params` 兜底（契约 §8.2 只认 `params`）；
+- `params_of(root, originals)` 去掉从未生效的 `None` 默认值；
+- NL→SQL 提示词的上限改由 `interface_schema.MAX_ROWS` 注入，不再硬编码 500；
+- 前端：`interface-schema-view.paging`（无消费者）删除、`DbType` 按 012 契约用于请求体、`ConnectionFormModal` 去重端点字段判定。
+
+**回归**：core `668 passed`；business-mcp `66 passed`；前端受影响 3 文件 `36 passed`（tsc 在数据库配置相关文件 0 错误）。
+
+**未做（记录在案）**：`MAX_ROWS` / `DEFAULT_LIMIT` / `MAX_SQL_LEN` / `PARAM_TYPES` / 标识符正则
+在 core 与 business-mcp 各有副本；三处 `:name` 扫描器也可收进 `mcp-shared` 一份。
+两者都需同批重建两侧镜像，暂不合并——**改这些上限或正则时必须同批改两处**。
+
+---
+
+## 变更记录（2026-12-11）：接口投影统一「涉及表」口径
+
+**问题**：自定义 SQL 接口在「查看接口」里「表」列恒为空 `—`。自定义分支落盘的是 `sql.tables`（sqlglot 解析出的多表），
+而列表投影只读表型分支的 `sql.table`，两套形态各自拼装，投影与表存在性检查都漏掉了自定义分支。
+
+**口径归一（不是补丁）**：
+
+| 层 | 变化 |
+|---|---|
+| 领域层 | `services/interface_schema.source_tables(sql)` 成为「接口涉及哪些表」的唯一实现：表型取 `table`、自定义取 `tables`，去重保序；投影、存在性检查、缺失标注全部经它派生 |
+| 投影 | `table: string` + `table_missing: boolean` → `tables: string[]` + `missing_tables: string[]`（列出具体缺哪张表）。缺省仍表示未知（表检查失败不得渲染成"已删除"） |
+| 检查 | `list_interfaces` 的表存在性检查纳入自定义 SQL 的表清单（此前完全跳过） |
+| 重新生成 | 自定义分支重新解析语句并刷新 `sql.tables` 与 `description`（表清单变化不再留下旧文案）；`_custom_description` 由生成/重新生成共用 |
+| 前端 | `DatabaseInterface.tables/missing_tables`；「表」列按数组渲染 tag，缺失的表标红并加「已删除」，多表可读 |
+| 契约 | `contracts/rest-api.md`（示例 + TS 接口 + 字段说明）、`data-model.md §8` 同步 |
+
+**回归**：core `698 passed`（新增 2 条：自定义投影带表、重新生成刷新表与文案）；前端 `database-config` 11 文件全绿；
+`tsc --noEmit` 0 错误；真实数据验证 `GET /api/database-connections/test/interfaces` 中 `query_custom` 返回
+`tables: ["inventory"]`；core 与 frontend 镜像已重建并重启。

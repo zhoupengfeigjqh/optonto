@@ -52,11 +52,7 @@ async def _list_tools() -> list:
 
 
 # ─── 执行入口（REST；自建发布与 core 设计器测试共用同一实现）───────────────────
-
-
-def _envelope_response(result: dict) -> JSONResponse:
-    """执行结果信封原样返回：失败已由信封 ``success/error`` 表达，不再造第二套 HTTP 错误码。"""
-    return JSONResponse(result)
+# 成功一律原样返回信封：失败已由信封 ``success/error`` 表达，不再造第二套 HTTP 错误码。
 
 
 async def _handle_call_behavior(request: Request) -> JSONResponse:
@@ -80,7 +76,7 @@ async def _handle_call_behavior(request: Request) -> JSONResponse:
         return JSONResponse({"detail": str(e)}, status_code=400)
     except Exception as e:
         return JSONResponse({"detail": f"调用失败: {str(e)}"}, status_code=500)
-    return _envelope_response(result)
+    return JSONResponse(result)
 
 
 async def _handle_call_engine(request: Request) -> JSONResponse:
@@ -96,7 +92,7 @@ async def _handle_call_engine(request: Request) -> JSONResponse:
         return JSONResponse({"detail": str(e)}, status_code=400)
     except Exception as e:
         return JSONResponse({"detail": f"调用失败: {str(e)}"}, status_code=500)
-    return _envelope_response(result)
+    return JSONResponse(result)
 
 
 starlette_app = build_mcp_app(

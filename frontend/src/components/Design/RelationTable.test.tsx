@@ -55,9 +55,9 @@ beforeEach(() => {
 
 describe('RelationTable', () => {
   it('默认展示对象关系（沿用原表），右上角提供两类关系切换', async () => {
-    render(<RelationTable ontologyId={1} activeTab="relations" />);
+    render(<RelationTable ontologyId="1" activeTab="relations" />);
 
-    await waitFor(() => expect(api.getRelations).toHaveBeenCalledWith(1));
+    await waitFor(() => expect(api.getRelations).toHaveBeenCalledWith('1'));
     expect(screen.getByRole('radio', { name: /^概念关系/ })).toBeTruthy();
     expect(screen.getByRole('radio', { name: /^对象关系/ })).toBeTruthy();
     expect(screen.getByText('新增关系')).toBeTruthy();
@@ -65,10 +65,10 @@ describe('RelationTable', () => {
   });
 
   it('切到概念关系：拉取概念关系，SubClassOf 行置灰且无删除按钮', async () => {
-    const { container } = render(<RelationTable ontologyId={1} activeTab="relations" />);
+    const { container } = render(<RelationTable ontologyId="1" activeTab="relations" />);
     switchTo('概念关系');
 
-    await waitFor(() => expect(api.getConceptRelations).toHaveBeenCalledWith(1));
+    await waitFor(() => expect(api.getConceptRelations).toHaveBeenCalledWith('1'));
     expect(await screen.findByText('采购单 是一种 单据')).toBeTruthy();
     expect(screen.getByText('SubClassOf')).toBeTruthy();
     expect(screen.getByText('DisjointWith')).toBeTruthy();
@@ -80,7 +80,7 @@ describe('RelationTable', () => {
   });
 
   it('概念视图新增：只能新增等价/互斥，默认类型为 EquivalentClass', async () => {
-    render(<RelationTable ontologyId={1} activeTab="relations" />);
+    render(<RelationTable ontologyId="1" activeTab="relations" />);
     switchTo('概念关系');
     await waitFor(() => expect(api.getConceptRelations).toHaveBeenCalled());
 
@@ -91,11 +91,11 @@ describe('RelationTable', () => {
   });
 
   it('切回对象关系仍走原接口', async () => {
-    render(<RelationTable ontologyId={1} activeTab="relations" />);
+    render(<RelationTable ontologyId="1" activeTab="relations" />);
     switchTo('概念关系');
     await waitFor(() => expect(api.getConceptRelations).toHaveBeenCalled());
     switchTo('对象关系');
-    await waitFor(() => expect(api.getRelations).toHaveBeenCalledWith(1));
+    await waitFor(() => expect(api.getRelations).toHaveBeenCalledWith('1'));
     expect(screen.getByText('新增关系')).toBeTruthy();
   });
 
@@ -106,7 +106,7 @@ describe('RelationTable', () => {
     }));
     vi.mocked(api.getRelations).mockResolvedValue(many as any);
 
-    const { container } = render(<RelationTable ontologyId={1} activeTab="relations" />);
+    const { container } = render(<RelationTable ontologyId="1" activeTab="relations" />);
     await waitFor(() => expect(api.getRelations).toHaveBeenCalled());
     await screen.findByText('Rel1');
 
@@ -126,7 +126,7 @@ describe('RelationTable', () => {
     }));
     vi.mocked(api.getConceptRelations).mockResolvedValue(many as any);
 
-    const { container } = render(<RelationTable ontologyId={1} activeTab="relations" />);
+    const { container } = render(<RelationTable ontologyId="1" activeTab="relations" />);
     switchTo('概念关系');
     await waitFor(() => expect(api.getConceptRelations).toHaveBeenCalled());
     await screen.findByText('互斥1');

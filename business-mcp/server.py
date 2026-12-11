@@ -26,7 +26,7 @@ for _p in (Path(__file__).resolve().parent.parent / "mcp-shared",):
 from mcp.server import Server
 from mcp.types import TextContent, Tool
 
-from envelope import data_schema_to_output_schema, json_safe, ok
+from envelope import data_schema_to_output_schema, json_safe
 from mcp_app import build_mcp_app, tool_kwargs
 from decls import load_interface_decls
 from timeouts import MCP_CALL_TIMEOUT_S

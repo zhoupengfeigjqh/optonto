@@ -1,7 +1,7 @@
 """optonto-ontology-query-mcp — 本体查询 MCP 服务（**平台内置对外工具面之一**，另一个是公共函数 MCP 服务）。
 
-职责：回答「本体里有什么」——本体语义查询八件套（``list*`` 系列，含 6 个 ``listOnto*``）：
-概念、关系、函数清单、行为清单、流程、安全配置、场景与本体花名册。全部**只读**、无副作用。
+职责：回答「本体里有什么」——本体语义查询七件套（``list*`` 系列，含 5 个 ``listOnto*``）：
+概念、关系、函数清单、行为清单、安全配置、场景与本体花名册。全部**只读**、无副作用。
 
 **不承担执行职责**（2026-10-04 拆分）：
 
@@ -78,10 +78,6 @@ _QUERY_TOOL_SPECS: list[tuple[str, str, dict, str, bool]] = [
      "列出指定本体的行为安全管控配置（全行为花名册）。返回每行为的 action_name（行为名称）、title（中文名）、op_type（操作类型 command/query）、scope（权限范围：everyone 所有用户 / disable 全部禁用 / 用户或组织列表）、confirm（执行前是否需人工确认）、confirm_content（确认弹窗提示文案）。",
      {},
      "查询安全清单", True),
-    ("listOntoProcesses",
-     "列出指定本体的业务流程。返回流程的 name、title、goal（流程目标）、description、steps（流程步骤：current_action 当前动作、previous_action 上一动作、description 步骤描述、connection_type 衔接类型）。",
-     {"keyword": {"type": "string", "description": "搜索关键词（可选），模糊匹配流程名称或展示名称"}},
-     "查询流程清单", True),
 ]
 
 _QUERY_TOOLS = [
@@ -97,7 +93,7 @@ _QUERY_TOOLS = [
 
 
 async def _list_tools() -> list[Tool]:
-    """发布面 = 本体语义查询八件套（本体函数/公共函数已移交自建发布，见模块 docstring）。"""
+    """发布面 = 本体语义查询七件套（本体函数/公共函数已移交自建发布，见模块 docstring）。"""
     return list(_QUERY_TOOLS)
 
 
@@ -151,7 +147,7 @@ def _rule_behavior(rule: dict) -> str:
 
 @server.call_tool()
 async def handle_call_tool(name: str, arguments: dict) -> list[TextContent]:
-    """MCP 工具面 = 查询八件套（与 _list_tools 严格一致：未发布的工具不可经 MCP 调用）。"""
+    """MCP 工具面 = 查询七件套（与 _list_tools 严格一致：未发布的工具不可经 MCP 调用）。"""
     result = None
 
     if name == "listScenarios":
@@ -217,10 +213,6 @@ async def handle_call_tool(name: str, arguments: dict) -> list[TextContent]:
     elif name == "listOntoSecurities":
         data = _ontology_of(name, arguments)
         result = data.get("securities") or []
-
-    elif name == "listOntoProcesses":
-        data = _ontology_of(name, arguments)
-        result = _filter_list(data.get("processes") or [], arguments.get("keyword"), ["name", "title"])
 
     if result is None:
         raise ValueError(f"未知工具: {name}")

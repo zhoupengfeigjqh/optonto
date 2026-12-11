@@ -276,7 +276,7 @@ async def get_table_schema(name: str, table: str) -> dict:
 
 
 async def existing_tables(name: str, tables: list[str]) -> set[str]:
-    """批量判断表是否仍存在（接口列表的 `table_missing` 标注，一次查询不做 N+1）。"""
+    """批量判断表是否仍存在（接口列表的 `missing_tables` 标注，一次查询不做 N+1）。"""
     conn = find_connection(name)
     return await _mysql(
         mysql_client.tables_exist,

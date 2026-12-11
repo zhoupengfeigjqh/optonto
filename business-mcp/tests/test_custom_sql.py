@@ -3,7 +3,7 @@
 
 锁三点：
 1. ``:name`` → 驱动占位符，**按出现顺序**绑定；同名重复按位置重复绑定；
-2. 外层强制包裹并加 ``LIMIT 1000``（用户语句自带 LIMIT 也不放宽）；
+2. 外层强制包裹并加 ``LIMIT 500``（用户语句自带 LIMIT 也不放宽）；
 3. 缺参数 → ``success=false``；不可达 → ``isError``（RuntimeError）。
 """
 import sys
@@ -72,9 +72,21 @@ def test_binding_order_and_outer_limit(monkeypatch):
     payload = sql_exec.execute(CUSTOM, {"q": "b", "p": "a"}, "/cfg")
     statement, params = log[0]
     assert statement == (
-        "SELECT * FROM (SELECT x FROM a WHERE x = %s AND y = %s) AS _q LIMIT 1000")
+        "SELECT * FROM (SELECT x FROM a WHERE x = %s AND y = %s) AS _q LIMIT 500")
     assert params == ["a", "b"]
     assert payload["data"] == {"result": [{"x": 1}]}
+
+
+def test_trailing_semicolon_from_stored_declaration_is_stripped(monkeypatch):
+    """存量接口可能把带末尾分号的语句落了盘：包裹时裁掉，否则内层分号触发 MySQL 1064。"""
+    log = stub(monkeypatch)
+    decl = {**CUSTOM, "sql": {**CUSTOM["sql"],
+                              "statement": "SELECT x FROM a WHERE x = :p AND y = :q;"}}
+    sql_exec.execute(decl, {"p": "a", "q": "b"}, "/cfg")
+    statement, _params = log[0]
+    assert statement == (
+        "SELECT * FROM (SELECT x FROM a WHERE x = %s AND y = %s) AS _q LIMIT 500")
+    assert ";" not in statement
 
 
 def test_repeated_param_bound_by_position(monkeypatch):
@@ -94,6 +106,32 @@ def test_string_literal_placeholder_is_not_bound(monkeypatch):
     sql_exec.execute(decl, {"p": "v"}, "/cfg")
     statement, params = log[0]
     assert "':p'" in statement
+    assert params == ["v"]
+
+
+def test_placeholder_in_line_comment_is_not_bound(monkeypatch):
+    """注释里的 ``:q`` 不是参数：core 校验会跳过它，运行期若照扫会多绑一个 NULL。
+
+    回归（2026-12-10）：曾出现「校验通过 → 运行期 400 / 参数个数对不上」。
+    """
+    log = stub(monkeypatch)
+    decl = {**CUSTOM, "sql": {**CUSTOM["sql"],
+                              "statement": "SELECT x FROM a WHERE x = :p -- 备注 :q"}}
+    sql_exec.execute(decl, {"p": "v"}, "/cfg")
+    statement, params = log[0]
+    assert statement.count("%s") == 1
+    assert "-- 备注 :q" in statement
+    assert params == ["v"]
+
+
+def test_placeholder_in_block_comment_is_not_bound(monkeypatch):
+    log = stub(monkeypatch)
+    decl = {**CUSTOM, "sql": {**CUSTOM["sql"],
+                              "statement": "SELECT /* :q */ x FROM a WHERE x = :p"}}
+    sql_exec.execute(decl, {"p": "v"}, "/cfg")
+    statement, params = log[0]
+    assert statement.count("%s") == 1
+    assert "/* :q */" in statement
     assert params == ["v"]
 
 
@@ -152,4 +190,4 @@ def test_user_limit_is_not_widened(monkeypatch):
                               "statement": "SELECT x FROM a LIMIT 10"}}
     sql_exec.execute(decl, {}, "/cfg")
     statement, _ = log[0]
-    assert statement.endswith("AS _q LIMIT 1000")
+    assert statement.endswith("AS _q LIMIT 500")

@@ -42,13 +42,12 @@
       "title": "查询 采购记录",
       "description": "查询 purchase_record（连接 onto_material）",
       "op": "query",
-      "table": "purchase_record",
+      "tables": ["purchase_record"],
       "connection": "onto_material",
       "param_count": 6,
       "output_count": 5,
       "created_at": "2026-12-06T10:00:00+00:00",
       "updated_at": "2026-12-06T10:00:00+00:00",
-      "table_missing": false,
       "inputSchema": { "type": "object", "properties": {} },
       "outputSchema": { "type": "object", "properties": {} }
     }
@@ -57,8 +56,11 @@
 ```
 
 - 列表按 `created_at` 升序；
-- `table_missing: true` 表示该接口引用的表已不存在（读取 `information_schema` 判定），仅用于详情标注，不阻断列表；
-  连接/数据库不可达时**省略该字段**（前端按 `false` 处理），列表仍须正常返回，不得因表检查失败而整体报错；
+- `tables: string[]` 是接口涉及的表，**两种模式同一口径**：表/视图型为单元素（落盘 `sql.table`），
+  自定义 SQL 为语句实际用到的表（落盘 `sql.tables`，可能多张，去重保序）。前端不区分模式，统一按数组渲染；
+- `missing_tables: string[]` 只在表检查成功且**确实有表不存在**时出现，列出缺失的表名（`tables` 的子集），
+  仅用于标注，不阻断列表；连接/数据库不可达时**省略该字段**（缺省=未知，前端不得渲染成"已删除"），
+  列表仍须正常返回，不得因表检查失败而整体报错；
 - 读文件失败（损坏）→ 500 错误体，`detail` 含解析原因；文件缺失 → `interfaces: []`。
 
 ---
@@ -357,10 +359,12 @@
 export interface DatabaseInterface {
   name: string; title: string; description: string;
   op: 'query' | 'create' | 'update' | 'delete';
-  table: string; connection: string;
+  /** 涉及的表：表/视图型单元素，自定义 SQL 为语句实际用到的表 */
+  tables: string[]; connection: string;
   param_count: number; output_count: number;
   created_at: string; updated_at: string;
-  table_missing: boolean;
+  /** 已不存在的表（仅表检查成功且确实缺失时出现；缺省=未知） */
+  missing_tables?: string[];
   inputSchema: Record<string, unknown>;
   outputSchema: Record<string, unknown>;
 }

@@ -1048,25 +1048,3 @@ rules:
   position: 前置
   data_supplements:
   - QueryPurchaseRecords
-processes:
-- name: ProcureAndReceiveRawMaterial
-  title: 原材料采购到入库
-  goal: 完成从库存查询到采购、入库的完整流程。
-  description: 用户或系统查询原材料库存，判断是否需要采购；根据库存情况或客户订单需求，创建原材料采购单；定期或按需查询采购记录，跟踪已创建的采购单状态；确认原材料到货，执行入库操作，更新库存；入库完成后，再次查询库存，确认库存状态已更新。
-  steps:
-  - current_action: QueryInventory
-    previous_action: ''
-    description: 用户或系统查询原材料库存，判断是否需要采购。
-    connection_type: 串行
-  - current_action: CreatePurchaseRecord
-    previous_action: QueryInventory
-    description: 根据库存情况或客户订单需求，创建原材料采购单。
-    connection_type: 串行
-  - current_action: QueryPurchaseRecords
-    previous_action: CreatePurchaseRecord
-    description: 定期或主动按需查询采购记录，跟踪已创建的采购单状态。
-    connection_type: 串行
-  - current_action: ReceiveRawMaterial
-    previous_action: QueryPurchaseRecords
-    description: 确认原材料到货，执行入库操作，更新库存。
-    connection_type: 串行

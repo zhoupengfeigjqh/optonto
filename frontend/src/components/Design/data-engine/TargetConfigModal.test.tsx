@@ -23,7 +23,7 @@ vi.mock('@/api/mcp', async (importOriginal) => {
 
 import TargetConfigModal from './TargetConfigModal';
 import * as mcpApi from '@/api/mcp';
-import { BUSINESS_MCP_NAME, BUSINESS_MCP_URL, MCP_TEST_TIMEOUT_S } from '@/api/mcp';
+import { BUSINESS_MCP_URL, MCP_TEST_TIMEOUT_S } from '@/api/mcp';
 import { openSelect, optionTexts, clickOption } from '@/test/antd';
 import { emptyTarget } from './data-engine-helpers';
 
@@ -176,13 +176,11 @@ describe('TargetConfigModal — 结构实时预览（不落盘）', () => {
     expect(screen.queryByPlaceholderText(/每行一个字段路径/)).not.toBeInTheDocument();
   });
 
-  it('选中工具时把固定服务名与工具名带入数据源/接口名称（仍可手改）', async () => {
+  it('不再提供只写不读的「数据源名称/接口名称」备注字段', async () => {
     setup();
     await pickTool();
-    const inputs = Array.from(document.querySelectorAll('input.ant-input')) as HTMLInputElement[];
-    const values = inputs.map(i => i.value);
-    expect(values).toContain(BUSINESS_MCP_NAME);
-    expect(values).toContain('query_inventories');
+    expect(screen.queryByText('数据源名称')).not.toBeInTheDocument();
+    expect(screen.queryByText('接口名称')).not.toBeInTheDocument();
   });
 });
 

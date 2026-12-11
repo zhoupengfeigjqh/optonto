@@ -146,25 +146,6 @@ export function buildTestPayload(form: ConnectionFormState): TestConnectionPaylo
   };
 }
 
-/** 连接参数（地址/端口/用户名/密码/库）是否变更——变更即必须重新测试并重验（FR-018） */
-export function isEndpointChanged(initial: DatabaseConnection, form: ConnectionFormState): boolean {
-  return normalizeName(form.host) !== initial.host
-    || parsePort(form.port) !== initial.port
-    || normalizeName(form.username) !== initial.username
-    || Boolean(form.password)
-    || normalizeName(form.database) !== initial.database;
-}
-
-/**
- * 编辑态是否还需要「测试」才能保存：
- * 只改名 → 不需要（FR-018「仅改名不触发连通性验证」）；
- * 改了连接参数或清空了库 → 需要重新选库。
- */
-export function needsRetest(initial: DatabaseConnection, form: ConnectionFormState): boolean {
-  if (normalizeName(form.name) !== initial.name && !isEndpointChanged(initial, form)) return false;
-  return isEndpointChanged(initial, form) || !normalizeName(form.database);
-}
-
 /** 把异常转成可读文案：后端 `message` 已分类（认证失败/不可达/超时…），原样透传 */
 export function errorText(error: unknown): string {
   if (error instanceof Error && error.message) return error.message;

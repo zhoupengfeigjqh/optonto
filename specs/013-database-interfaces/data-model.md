@@ -199,8 +199,9 @@ TargetSchema（设计期映射：params ← inputSchema，dataSchema ← 剥信�
 ## 8. 容量与投影
 
 - 接口数量预期 <50；`GET interfaces` 一次返回全部，不做分页（超出后另评估）；
-- 列表投影（不含 schema，减少体积）：`name`、`title`、`op`、`table`、`connection`、`param_count`、`output_count`、`created_at`、`updated_at`、`table_missing`；
-  - `table_missing`：读取时该连接下表已不存在则为 `true`（不阻断列表，供详情标注）；连接/数据库不可达时省略该字段，前端按 `false` 处理；
+- 列表投影（不含 schema，减少体积）：`name`、`title`、`op`、`tables`、`connection`、`param_count`、`output_count`、`created_at`、`updated_at`、`missing_tables`；
+  - `tables`：接口涉及的表，**表型与自定义 SQL 同一口径**（表/视图型单元素、自定义为解析出的多表），由 `services/interface_schema.source_tables` 单点派生；
+  - `missing_tables`：读取时该连接下哪些表已不存在（`tables` 的子集，不阻断列表，供详情标注）；连接/数据库不可达时省略该字段（缺省=未知），前端不得渲染成"已删除"；
 - **汇总投影**（供卡片计数，一次请求覆盖全部连接）：
   `[{ connection, total, by_op: { query, create, update, delete } }]`；
   仅统计，不含接口明细，避免前端按连接逐个请求（FR-009）；

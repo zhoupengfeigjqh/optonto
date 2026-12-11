@@ -32,7 +32,7 @@ beforeEach(() => {
 
 describe('DeployedVersionBadge', () => {
   it('点击后只展示基本元数据，不渲染完整 YAML', async () => {
-    const { container } = render(<DeployedVersionBadge ontologyId={7} deployedVersion="v1.2" />);
+    const { container } = render(<DeployedVersionBadge ontologyId="7" deployedVersion="v1.2" />);
 
     fireEvent.click(screen.getByText('已部署: v1.2'));
 
@@ -48,7 +48,7 @@ describe('DeployedVersionBadge', () => {
   });
 
   it('未部署时不渲染可点击标签', () => {
-    render(<DeployedVersionBadge ontologyId={7} deployedVersion="" />);
+    render(<DeployedVersionBadge ontologyId="7" deployedVersion="" />);
     expect(screen.getByText('未部署')).toBeTruthy();
     expect(api.getDeployedOntology).not.toHaveBeenCalled();
   });

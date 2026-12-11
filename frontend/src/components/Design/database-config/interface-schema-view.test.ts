@@ -14,10 +14,9 @@ const schema = (over: Record<string, unknown> = {}) => ({
 });
 
 describe('summarizeInputSchema', () => {
-  it('分页参数单列，不进业务入参', () => {
+  it('分页参数被排除，不进业务入参', () => {
     const summary = summarizeInputSchema(schema());
     expect(summary.params.map(p => p.name)).toEqual(['purchaseOrderId', 'rawMaterialName']);
-    expect(summary.paging).toEqual(['limit', 'offset']);
   });
 
   it('required 标记全必传', () => {
@@ -41,7 +40,7 @@ describe('summarizeInputSchema', () => {
   });
 
   it('缺 schema / 空 properties 返回空摘要', () => {
-    expect(summarizeInputSchema(undefined)).toEqual({ params: [], anyGroups: [], paging: [] });
+    expect(summarizeInputSchema(undefined)).toEqual({ params: [], anyGroups: [] });
     expect(summarizeInputSchema({ type: 'object' }).params).toEqual([]);
   });
 

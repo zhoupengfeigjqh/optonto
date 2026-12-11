@@ -5,7 +5,7 @@
  * 以及「失败必须可读」的三类反馈（本地校验 / 后端 400 / 503）。
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import type { DatabaseConnection } from '@/api/database-connections';
 
 vi.mock('@/api/database-connections', async (importOriginal) => {
@@ -30,9 +30,9 @@ const conn: DatabaseConnection = {
 
 const tables = [{ name: 'purchase_record', type: 'BASE TABLE' as const, comment: '' }];
 
-function setup() {
+function setup(existingNames: string[] = []) {
   const onChange = vi.fn();
-  render(<SqlQueryEditor connection={conn} tables={tables} onChange={onChange} />);
+  render(<SqlQueryEditor connection={conn} tables={tables} existingNames={existingNames} onChange={onChange} />);
   return onChange;
 }
 
@@ -112,13 +112,27 @@ describe('SqlQueryEditor — 校验', () => {
 });
 
 describe('SqlQueryEditor — 探测输出', () => {
-  it('探测成功后回填输出列标签', async () => {
+  it('探测成功后按「列名 / 类型」表格回填输出列', async () => {
     setup();
     fillSql();
     fireEvent.click(screen.getByRole('button', { name: '探测输出' }));
     await waitFor(() => expect(api.probeCustomSql).toHaveBeenCalled());
-    expect(await screen.findByText('x: string')).toBeInTheDocument();
-    expect(screen.getByText('输出列（1）')).toBeInTheDocument();
+    const block = await screen.findByLabelText('输出列');
+    expect(within(block).getByText('x')).toBeInTheDocument();
+    expect(within(block).getByText('string')).toBeInTheDocument();
+    expect(within(block).getByText('输出列（1）')).toBeInTheDocument();
+  });
+
+  it('后端警告不再只是一闪而过的 toast，而是留在页面上', async () => {
+    vi.mocked(api.probeCustomSql).mockResolvedValue({
+      columns: [{ name: 'x', type: 'string' }],
+      outputSchema: { type: 'object', properties: {} },
+      warnings: ['语句未指定 LIMIT，运行期按上限 500 行截断'],
+    });
+    setup();
+    fillSql();
+    fireEvent.click(screen.getByRole('button', { name: '探测输出' }));
+    expect(await screen.findByText(/运行期按上限 500 行截断/)).toBeInTheDocument();
   });
 
   it('示例值非法 JSON 本地早退', async () => {
@@ -169,5 +183,56 @@ describe('SqlQueryEditor — AI 生成', () => {
     fireEvent.change(screen.getByLabelText('查询描述'), { target: { value: '查采购记录' } });
     fireEvent.click(screen.getByRole('button', { name: 'AI 生成' }));
     expect(await screen.findByText(/未配置 LLM_API_KEY/)).toBeInTheDocument();
+  });
+
+  it('模型超时（504）透传原因，且不覆盖编辑器已有语句', async () => {
+    vi.mocked(api.generateCustomSql).mockRejectedValue(new Error('SQL 生成模型 响应超时'));
+    setup();
+    selectOption('purchase_record');
+    fireEvent.change(screen.getByLabelText('查询描述'), { target: { value: '查采购记录' } });
+    fireEvent.click(screen.getByRole('button', { name: 'AI 生成' }));
+    expect(await screen.findByText(/响应超时/)).toBeInTheDocument();
+    // 失败不得把半成品写进编辑器：原语句（此处为空）必须原样保留
+    expect((screen.getByLabelText('SQL 语句') as HTMLTextAreaElement).value).toBe('');
+  });
+
+  it('生成结果未通过校验：原文填入编辑器，原因常驻在提示区（不只是一闪而过的 toast）', async () => {
+    vi.mocked(api.generateCustomSql).mockResolvedValue({
+      statement: 'DELETE FROM purchase_record',
+      warnings: ['生成结果未通过校验：只允许 SELECT / WITH 查询；请手写或修改后再保存'],
+    });
+    setup();
+    selectOption('purchase_record');
+    fireEvent.change(screen.getByLabelText('查询描述'), { target: { value: '删一条采购记录' } });
+    fireEvent.click(screen.getByRole('button', { name: 'AI 生成' }));
+    const alert = (await screen.findByText('校验 / 探测提示')).closest('.ant-alert');
+    expect(alert).not.toBeNull();
+    expect(within(alert as HTMLElement).getByText(/生成结果未通过校验/)).toBeInTheDocument();
+    // 原文仍可见，便于使用者手工修正后再校验
+    await waitFor(() => {
+      const textarea = screen.getByLabelText('SQL 语句') as HTMLTextAreaElement;
+      expect(textarea.value).toBe('DELETE FROM purchase_record');
+    });
+  });
+});
+
+describe('SqlQueryEditor — 接口名（工具名）', () => {
+  it('默认名按已有接口避重，并随草稿上报', async () => {
+    const onChange = setup(['query_custom']);
+    const input = screen.getByLabelText('接口名') as HTMLInputElement;
+    expect(input.value).toBe('query_custom_2');
+    await waitFor(() => expect(onChange.mock.lastCall?.[0].toolName).toBe('query_custom_2'));
+  });
+
+  it('改成已存在的名字时提示会被覆盖', async () => {
+    setup(['query_taken']);
+    fireEvent.change(screen.getByLabelText('接口名'), { target: { value: 'query_taken' } });
+    expect(await screen.findByText(/已存在同名接口/)).toBeInTheDocument();
+  });
+
+  it('非法名字给出可读错误', async () => {
+    setup();
+    fireEvent.change(screen.getByLabelText('接口名'), { target: { value: '1 bad-name' } });
+    expect(await screen.findByText(/接口名不合法/)).toBeInTheDocument();
   });
 });

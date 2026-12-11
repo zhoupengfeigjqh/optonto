@@ -214,8 +214,6 @@
 - 规则 `related_functions` 中的函数名必须存在于 本体函数 ∪ 公共函数 → 否则 400。
 - 关系（2026-10-05 补齐）：`source` / `target` 必须是本体内已存在的概念；非空的
   `source_attr` / `target_attr` 必须是对应概念已定义的属性 → 否则 400。
-- 流程（2026-10-05 补齐）：步骤 `current_action` 非空且必须命中本体内已存在的行为；
-  `previous_action` 非空时同理 → 否则 400。
 - 函数（2026-10-05 补齐）：`related_concepts` 中的概念必须存在于本体 → 否则 400。
 - 概念继承（2026-10-19，spec 005）：
   - `sub_class_of` 必须指向本体内已存在的**其他**概念，且不得形成环（自引用 / A→B→A 均 400）；
@@ -345,7 +343,7 @@ rule_design:
 **不留读时兼容、不留别名、不双写**。任何一端读到的旧键 `display_name` 一律视为不存在（Pydantic 对未知键静默忽略）。
 
 覆盖实体（落盘字段）：`concepts[]` / `concepts[].attributes[]` / `relations[]` / `concept_relations[]` /
-`functions[]` / `behaviors[]` / `rules[]` / `processes[]` / `securities[]`（`action_name` 之外的展示名快照）/
+`functions[]` / `behaviors[]` / `rules[]` / `securities[]`（`action_name` 之外的展示名快照）/
 `data_engines[]`（引擎自身，恒等于所属行为中文名的派生快照），以及 `functions[]` 与 `data_engines[]` 的 `params` / `response` 内每一层的
 字段声明（含 `items.properties` 深层）。
 

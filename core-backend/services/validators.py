@@ -20,7 +20,6 @@ from schemas import (
     ConceptRelationItem,
     FunctionItem,
     OntologyData,
-    ProcessItem,
     RelationItem,
     RuleItem,
 )
@@ -405,21 +404,6 @@ def validate_concept_relation(
     validate_link_attributes(
         data, relation.source, relation.target, relation.source_attr, relation.target_attr
     )
-
-
-def validate_process(process: ProcessItem, data: OntologyData) -> None:
-    """流程级校验：步骤的「当前动作」必须非空且命中本体行为；上一动作（可空 = 流程起点）同理。
-
-    动作即行为名——流程是行为的编排，引用不存在的动作会让流程图/技能摘要出现幽灵节点。
-    """
-    behavior_names = {b.name for b in data.behaviors if b.name}
-    for step in process.steps or []:
-        if not step.current_action:
-            raise InvalidInputError("流程步骤缺少 current_action（当前动作）")
-        if step.current_action not in behavior_names:
-            raise InvalidInputError(f"流程步骤引用的行为不存在: {step.current_action}")
-        if step.previous_action and step.previous_action not in behavior_names:
-            raise InvalidInputError(f"流程步骤引用的上一动作不存在: {step.previous_action}")
 
 
 def validate_function_concepts(function: FunctionItem, data: OntologyData) -> None:

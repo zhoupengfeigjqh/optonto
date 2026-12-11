@@ -73,14 +73,14 @@ beforeEach(() => {
 describe('DataEngineTable — 属性传递', () => {
   it('按行为渲染表格行，显示名缺失时回退英文名', async () => {
     mockLoaded();
-    render(<DataEngineTable ontologyId={1} activeTab="api-mapping" />);
+    render(<DataEngineTable ontologyId="1" activeTab="api-mapping" />);
     expect(await screen.findByText('查询库存')).toBeInTheDocument();
     expect(screen.getByText('创建原材料采购单')).toBeInTheDocument();
   });
 
   it('已配置目标接口时按钮显示「已设置」，未配置显示「编辑」', async () => {
     mockLoaded();
-    render(<DataEngineTable ontologyId={1} activeTab="api-mapping" />);
+    render(<DataEngineTable ontologyId="1" activeTab="api-mapping" />);
     await screen.findByText('查询库存');
     expect(screen.getAllByText('已设置').length).toBe(1);
     expect(screen.getAllByText('编辑').length).toBeGreaterThan(0);
@@ -88,13 +88,13 @@ describe('DataEngineTable — 属性传递', () => {
 
   it('输入映射已填充 2 条时按钮显示「已映射2」', async () => {
     mockLoaded();
-    render(<DataEngineTable ontologyId={1} activeTab="api-mapping" />);
+    render(<DataEngineTable ontologyId="1" activeTab="api-mapping" />);
     expect(await screen.findByText('已映射2')).toBeInTheDocument();
   });
 
   it('已选目标工具时智能映射可用，未选时禁用', async () => {
     mockLoaded();
-    render(<DataEngineTable ontologyId={1} activeTab="api-mapping" />);
+    render(<DataEngineTable ontologyId="1" activeTab="api-mapping" />);
     await screen.findByText('查询库存');
     const smartMappingBtns = screen.getAllByRole('button', { name: '智能映射' });
     expect(smartMappingBtns[0]).toBeEnabled();   // QueryInventory 已选 query_inventories
@@ -106,7 +106,7 @@ describe('DataEngineTable — 属性传递', () => {
 describe('DataEngineTable — 事件触发', () => {
   it('点击目标接口设置打开目标配置弹窗', async () => {
     mockLoaded();
-    render(<DataEngineTable ontologyId={1} activeTab="api-mapping" />);
+    render(<DataEngineTable ontologyId="1" activeTab="api-mapping" />);
     await screen.findByText('查询库存');
     fireEvent.click(screen.getAllByRole('button', { name: /已设置/ })[0]);
     expect(await screen.findByText(/目标接口设置 - 查询库存/)).toBeInTheDocument();
@@ -114,7 +114,7 @@ describe('DataEngineTable — 事件触发', () => {
 
   it('点击输入映射打开映射弹窗并带入本体字段', async () => {
     mockLoaded();
-    render(<DataEngineTable ontologyId={1} activeTab="api-mapping" />);
+    render(<DataEngineTable ontologyId="1" activeTab="api-mapping" />);
     await screen.findByText('查询库存');
     fireEvent.click(screen.getByText('已映射2'));
     expect(await screen.findByText(/输入映射 - 查询库存/)).toBeInTheDocument();
@@ -123,7 +123,7 @@ describe('DataEngineTable — 事件触发', () => {
 
   it('点击智能映射打开确认弹窗（不直接调接口）', async () => {
     mockLoaded();
-    render(<DataEngineTable ontologyId={1} activeTab="api-mapping" />);
+    render(<DataEngineTable ontologyId="1" activeTab="api-mapping" />);
     await screen.findByText('查询库存');
     fireEvent.click(screen.getAllByRole('button', { name: '智能映射' })[0]);
     expect(await screen.findByText(/智能映射 - 查询库存/)).toBeInTheDocument();
@@ -132,7 +132,7 @@ describe('DataEngineTable — 事件触发', () => {
 
   it('点击连接测试打开连接测试弹窗', async () => {
     mockLoaded();
-    render(<DataEngineTable ontologyId={1} activeTab="api-mapping" />);
+    render(<DataEngineTable ontologyId="1" activeTab="api-mapping" />);
     await screen.findByText('查询库存');
     fireEvent.click(screen.getAllByRole('button', { name: /连接测试/ })[0]);
     expect(await screen.findByText(/连接测试 - 查询库存/)).toBeInTheDocument();
@@ -143,13 +143,13 @@ describe('DataEngineTable — 边界条件', () => {
   it('无行为时不渲染数据行', async () => {
     vi.mocked(api.getBehaviors).mockResolvedValue([]);
     vi.mocked(api.getDataEngines).mockResolvedValue([]);
-    render(<DataEngineTable ontologyId={1} activeTab="api-mapping" />);
+    render(<DataEngineTable ontologyId="1" activeTab="api-mapping" />);
     await waitFor(() => expect(vi.mocked(api.getBehaviors)).toHaveBeenCalled());
     expect(document.querySelectorAll('.ant-table-row').length).toBe(0);
   });
 
   it('非映射页签不触发加载', async () => {
-    render(<DataEngineTable ontologyId={1} activeTab="concepts" />);
+    render(<DataEngineTable ontologyId="1" activeTab="concepts" />);
     await waitFor(() => expect(document.querySelector('.ant-table')).toBeTruthy());
     expect(vi.mocked(api.getBehaviors)).not.toHaveBeenCalled();
   });
@@ -157,14 +157,14 @@ describe('DataEngineTable — 边界条件', () => {
   it('加载失败给出错误提示且不抛错', async () => {
     vi.mocked(api.getBehaviors).mockRejectedValue(new Error('后端不可达'));
     vi.mocked(api.getDataEngines).mockRejectedValue(new Error('后端不可达'));
-    render(<DataEngineTable ontologyId={1} activeTab="data-engines" />);
+    render(<DataEngineTable ontologyId="1" activeTab="data-engines" />);
     expect(await screen.findByText(/加载失败: 后端不可达/)).toBeInTheDocument();
   });
 
   it('目标工具结构读取失败时映射弹窗仍可打开并告警（目标侧无可选字段）', async () => {
     mockLoaded();
     vi.mocked(mcpApi.listMCPTools).mockResolvedValue({ success: false, tools: [], error: '服务未响应' } as any);
-    render(<DataEngineTable ontologyId={1} activeTab="api-mapping" />);
+    render(<DataEngineTable ontologyId="1" activeTab="api-mapping" />);
     await screen.findByText('查询库存');
     fireEvent.click(screen.getByText('已映射2'));
     expect(await screen.findByText(/输入映射 - 查询库存/)).toBeInTheDocument();
@@ -173,8 +173,8 @@ describe('DataEngineTable — 边界条件', () => {
 
   it('activeTab 为 data-engines 时同样加载（两个页签共用同一数据）', async () => {
     mockLoaded();
-    render(<DataEngineTable ontologyId={1} activeTab="data-engines" />);
-    await waitFor(() => expect(vi.mocked(api.getDataEngines)).toHaveBeenCalledWith(1));
+    render(<DataEngineTable ontologyId="1" activeTab="data-engines" />);
+    await waitFor(() => expect(vi.mocked(api.getDataEngines)).toHaveBeenCalledWith('1'));
   });
 });
 
@@ -184,7 +184,7 @@ describe('DataEngineTable — 智能映射', () => {
   it('确认智能映射后调用分析接口并展示结论弹窗', async () => {
     mockLoaded();
     vi.mocked(api.analyzeMapping).mockResolvedValue({ status: 'ok', message: '字段一一对应，可直接映射', issues: [] } as any);
-    render(<DataEngineTable ontologyId={1} activeTab="api-mapping" />);
+    render(<DataEngineTable ontologyId="1" activeTab="api-mapping" />);
     await screen.findByText('查询库存');
 
     fireEvent.click(screen.getAllByRole('button', { name: '智能映射' })[0]);
@@ -198,7 +198,7 @@ describe('DataEngineTable — 智能映射', () => {
   it('智能映射失败时把错误作为结论展示（不抛错）', async () => {
     mockLoaded();
     vi.mocked(api.analyzeMapping).mockRejectedValue(new Error('模型不可用'));
-    render(<DataEngineTable ontologyId={1} activeTab="api-mapping" />);
+    render(<DataEngineTable ontologyId="1" activeTab="api-mapping" />);
     await screen.findByText('查询库存');
 
     fireEvent.click(screen.getAllByRole('button', { name: '智能映射' })[0]);
@@ -212,18 +212,18 @@ describe('DataEngineTable — 映射保存 / 连接测试 / 行为编辑', () =>
   it('保存输入映射写回已有引擎', async () => {
     mockLoaded();
     vi.mocked(api.updateDataEngine).mockResolvedValue({} as any);
-    render(<DataEngineTable ontologyId={1} activeTab="api-mapping" />);
+    render(<DataEngineTable ontologyId="1" activeTab="api-mapping" />);
     await screen.findByText('查询库存');
 
     fireEvent.click(screen.getByText('已映射2'));
     fireEvent.click(await screen.findByRole('button', { name: '保 存' }));
-    await waitFor(() => expect(vi.mocked(api.updateDataEngine)).toHaveBeenCalledWith(1, 'QueryInventory', expect.objectContaining({ input_mapping: { 原材料编号: 'rawMaterialId', 数量: 'qty' } })));
+    await waitFor(() => expect(vi.mocked(api.updateDataEngine)).toHaveBeenCalledWith('1', 'QueryInventory', expect.objectContaining({ input_mapping: { 原材料编号: 'rawMaterialId', 数量: 'qty' } })));
   });
 
   it('保存输出映射：尚无引擎的行为走新建，title 取自行为中文名', async () => {
     mockLoaded();
     vi.mocked(api.createDataEngine).mockResolvedValue({} as any);
-    render(<DataEngineTable ontologyId={1} activeTab="api-mapping" />);
+    render(<DataEngineTable ontologyId="1" activeTab="api-mapping" />);
     const row = (await screen.findByText('创建原材料采购单')).closest('tr') as HTMLElement;
 
     // 按行定位：同一行里有「目标接口设置 / 输入映射 / 输出映射」三个「编辑」按钮，
@@ -231,7 +231,7 @@ describe('DataEngineTable — 映射保存 / 连接测试 / 行为编辑', () =>
     const buttons = within(row).getAllByRole('button').filter(b => (b.textContent || '').includes('编辑'));
     fireEvent.click(buttons[2]);
     fireEvent.click(await screen.findByRole('button', { name: '保 存' }));
-    await waitFor(() => expect(vi.mocked(api.createDataEngine)).toHaveBeenCalledWith(1, expect.objectContaining({
+    await waitFor(() => expect(vi.mocked(api.createDataEngine)).toHaveBeenCalledWith('1', expect.objectContaining({
       behavior_name: 'CreatePurchaseRecord',
       title: '创建原材料采购单',
     })));
@@ -240,19 +240,19 @@ describe('DataEngineTable — 映射保存 / 连接测试 / 行为编辑', () =>
   it('连接测试发送请求调用行为接口并展示响应', async () => {
     mockLoaded();
     vi.mocked(api.callBehavior).mockResolvedValue({ data: [{ stock: 35 }] } as any);
-    render(<DataEngineTable ontologyId={1} activeTab="api-mapping" />);
+    render(<DataEngineTable ontologyId="1" activeTab="api-mapping" />);
     await screen.findByText('查询库存');
 
     fireEvent.click(screen.getAllByRole('button', { name: /连接测试/ })[0]);
     fireEvent.click(await screen.findByRole('button', { name: /发送请求/ }));
-    await waitFor(() => expect(vi.mocked(api.callBehavior)).toHaveBeenCalledWith(1, 'QueryInventory', expect.any(Object)));
+    await waitFor(() => expect(vi.mocked(api.callBehavior)).toHaveBeenCalledWith('1', 'QueryInventory', expect.any(Object)));
     expect(await screen.findByText(/stock/)).toBeInTheDocument();
   });
 
   it('连接测试失败时把错误渲染进结果区', async () => {
     mockLoaded();
     vi.mocked(api.callBehavior).mockRejectedValue(new Error('下游不可达'));
-    render(<DataEngineTable ontologyId={1} activeTab="api-mapping" />);
+    render(<DataEngineTable ontologyId="1" activeTab="api-mapping" />);
     await screen.findByText('查询库存');
 
     fireEvent.click(screen.getAllByRole('button', { name: /连接测试/ })[0]);
@@ -263,17 +263,17 @@ describe('DataEngineTable — 映射保存 / 连接测试 / 行为编辑', () =>
   it('点击行为名打开编辑弹窗，保存后写回行为定义', async () => {
     mockLoaded();
     vi.mocked(api.updateBehavior).mockResolvedValue({} as any);
-    render(<DataEngineTable ontologyId={1} activeTab="api-mapping" />);
+    render(<DataEngineTable ontologyId="1" activeTab="api-mapping" />);
     fireEvent.click(await screen.findByText('查询库存'));
 
     expect(await screen.findByText(/编辑行为参数 - 查询库存/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '保 存' }));
-    await waitFor(() => expect(vi.mocked(api.updateBehavior)).toHaveBeenCalledWith(1, 'QueryInventory', expect.objectContaining({ params: expect.any(Object) })));
+    await waitFor(() => expect(vi.mocked(api.updateBehavior)).toHaveBeenCalledWith('1', 'QueryInventory', expect.objectContaining({ params: expect.any(Object) })));
   });
 
   it('行为编辑时 JSON 非法则拦截并提示', async () => {
     mockLoaded();
-    render(<DataEngineTable ontologyId={1} activeTab="api-mapping" />);
+    render(<DataEngineTable ontologyId="1" activeTab="api-mapping" />);
     fireEvent.click(await screen.findByText('查询库存'));
     await screen.findByText(/编辑行为参数 - 查询库存/);
 

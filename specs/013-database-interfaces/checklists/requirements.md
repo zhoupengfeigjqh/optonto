@@ -44,7 +44,7 @@
   （多语句、注释绕过、CTE/UNION、伪参数、探测失败、危险函数、大结果集）一一对应，可直接转安全用例集。
 - AI 生成明确“只填编辑器、不自动保存、必须过同一校验管线”，并有未配置模型/超时/校验失败的验收，
   不依赖模型可用性即可交付手写路径。
-- 契约端点与 FR 已对齐：`summary`（FR-009 一次汇总计数）、`regenerate`（FR-021）、`table_missing`（US4）、
+- 契约端点与 FR 已对齐：`summary`（FR-009 一次汇总计数）、`regenerate`（FR-021）、`missing_tables`（US4）、
   `create` 返回口径（FR-003 按 `select` 是否为空分支）均已在 `contracts/` 登记。
 - 测试组织沿用 core `tests/` 平行树与 business-mcp pytest（plan D14 存量偏差声明），
   新增端点均需 service 单测 + `fastapi.testclient` 集成测试。

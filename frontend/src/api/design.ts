@@ -1,5 +1,5 @@
 /**
- * 本体设计要素接口（概念/关系/函数/行为/规则/流程/安全）—— 自原 client.ts 拆出，行为不变。
+ * 本体设计要素接口（概念/关系/函数/行为/规则/安全）—— 自原 client.ts 拆出，行为不变。
  */
 import { request } from './http';
 
@@ -313,35 +313,6 @@ export const deleteRule = (ontologyId: string, name: string) =>
 
 export const updateRule = (ontologyId: string, name: string, data: Rule) =>
   request<Rule>(`/api/ontologies/${ontologyId}/rules/${encodeURIComponent(name)}`, { method: 'PUT', body: JSON.stringify(data) });
-
-// ─── Business Process ──────────────────────────────────────────────────────
-
-export interface ProcessStep {
-  current_action: string;
-  previous_action: string;
-  description?: string;
-  connection_type?: string;
-}
-
-export interface Process {
-  name: string;
-  title?: string;
-  goal?: string;
-  description?: string;
-  steps?: ProcessStep[];
-}
-
-export const getProcesses = (ontologyId: string) =>
-  request<Process[]>(`/api/ontologies/${ontologyId}/processes`);
-
-export const createProcess = (ontologyId: string, data: Process) =>
-  request<Process>(`/api/ontologies/${ontologyId}/processes`, { method: 'POST', body: JSON.stringify(data) });
-
-export const deleteProcess = (ontologyId: string, name: string) =>
-  request<{ message: string }>(`/api/ontologies/${ontologyId}/processes/${encodeURIComponent(name)}`, { method: 'DELETE' });
-
-export const updateProcess = (ontologyId: string, name: string, data: Process) =>
-  request<Process>(`/api/ontologies/${ontologyId}/processes/${encodeURIComponent(name)}`, { method: 'PUT', body: JSON.stringify(data) });
 
 // ─── Security（行为安全管控，独立 securities.yaml 全花名册存储，六字段齐全） ────────
 

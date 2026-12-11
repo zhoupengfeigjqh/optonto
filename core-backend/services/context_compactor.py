@@ -53,7 +53,7 @@ _NUMBER_RE = re.compile(r"\d+(?:\.\d+)?%?")
 _QUOTED_RE = re.compile(r"[「『“\"《]([^」』”\"》]{2,20})[」』”\"》]")
 _CONSTRAINT_WORDS = ("只能", "必须", "不得", "不允许", "至少", "至多", "最多")
 
-_DIGEST_KEYS_BY_NAME = ("concepts", "concept_relations", "functions", "behaviors", "rules", "processes")
+_DIGEST_KEYS_BY_NAME = ("concepts", "concept_relations", "functions", "behaviors", "rules")
 _DIGEST_KEYS_APPEND = ("rejected",)
 _DIGEST_KEYS_REPLACE = ("open_questions",)
 

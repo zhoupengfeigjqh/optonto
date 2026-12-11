@@ -22,7 +22,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Button, Input, Modal, Select, message } from 'antd';
 import type { MCPToolInfo } from '@/api/mcp';
 import {
-  listMCPTools, callMCPTool, BUSINESS_MCP_NAME, BUSINESS_MCP_URL, MCP_TEST_TIMEOUT_S,
+  listMCPTools, callMCPTool, BUSINESS_MCP_URL, MCP_TEST_TIMEOUT_S,
 } from '@/api/mcp';
 import type { TargetApiConfig } from '@/api/client';
 import JsonEditor from '@/components/JsonEditor';
@@ -186,13 +186,6 @@ export default function TargetConfigModal({ open, behaviorLabel, initialTarget, 
     } else {
       message.info('该工具未声明输出 schema，请用"试调提取"或手工填写输出字段');
     }
-    // 数据源/接口名称自动带入（仍可手改）
-    setTargetData(p => ({
-      ...p,
-      data_source_name: p.data_source_name
-        || (isBusinessServer(serverUrl) ? BUSINESS_MCP_NAME : ''),
-      api_name: toolName,
-    }));
   };
 
   const handleTrial = async () => {
@@ -316,20 +309,6 @@ export default function TargetConfigModal({ open, behaviorLabel, initialTarget, 
               style={{ width: '100%' }} popupClassName="!bg-dark-card"
               showSearch optionFilterProp="label"
             />
-          </div>
-          <div className="flex-1">
-            <span className="text-text-muted text-xs">数据源名称</span>
-            <Input value={targetData.data_source_name}
-              onChange={e => setTargetData(p => ({ ...p, data_source_name: e.target.value }))}
-              className="bg-dark-bg border-dark-border text-text-primary" />
-          </div>
-        </div>
-        <div className="flex gap-2">
-          <div className="flex-1">
-            <span className="text-text-muted text-xs">接口名称</span>
-            <Input value={targetData.api_name}
-              onChange={e => setTargetData(p => ({ ...p, api_name: e.target.value }))}
-              className="bg-dark-bg border-dark-border text-text-primary" />
           </div>
         </div>
 

@@ -14,7 +14,6 @@
 
 import json
 import logging
-import re
 from pathlib import Path
 
 import mysql.connector
@@ -23,8 +22,9 @@ from envelope import fail, ok
 
 logger = logging.getLogger("business-mcp")
 
-MAX_ROWS = 1000
-DEFAULT_LIMIT = 1000
+# 与 core ``services/interface_schema.py`` 同一口径（spec FR-015/FR-028：上限 500、默认 100）
+MAX_ROWS = 500
+DEFAULT_LIMIT = 100
 CONNECT_TIMEOUT_S = 10
 
 # 可重试（isError）的错误码：连不上、认证、锁等待、连接中断
@@ -33,8 +33,6 @@ RETRYABLE_ERRNOS = frozenset({1040, 1045, 1205, 1213, 2002, 2003, 2005, 2013, 20
 # 业务拒绝（不可重试）的参数类错误码：缺失必填列、NOT NULL、值超长、类型不符
 # （spec FR-017 把「参数缺失」明确归入业务拒绝；重试同一入参永远不会成功）
 ARGUMENT_ERRNOS = frozenset({1048, 1264, 1364, 1366, 1406})
-
-_PARAM_RE = re.compile(r":([A-Za-z_][A-Za-z0-9_]*)")
 
 
 class Reject(Exception):
@@ -131,12 +129,28 @@ def _readback_sql(sql: dict, arguments: dict, last_id) -> tuple[str, list] | Non
     return f"SELECT {columns} FROM {table} WHERE {' AND '.join(conditions)}", values
 
 
+def _strip_trailing_semicolon(statement: str) -> str:
+    """裁掉语句末尾的分号：自定义 SQL 会被包成 ``SELECT * FROM (<statement>) AS _q``。
+
+    内层多一个分号就是 MySQL 1064（``near ') AS _q LIMIT 500'``）。core 落盘时已规范化，
+    这里再兜一层是为了**存量接口**（2026-12-10 之前落盘、末尾带分号的）也能直接跑。
+    只裁末尾：中间的分号属多语句，core ``sql_guard`` 已拒绝，本层不重复判定。
+    """
+    text = (statement or "").strip()
+    while text.endswith(";"):
+        text = text[:-1].rstrip()
+    return text
+
+
 def _bind_custom(statement: str, arguments: dict, optional: set[str] | None = None) -> tuple[str, list]:
     """``:name`` → 驱动占位符 ``%s``（同名重复按位置重复绑定；值不进入 SQL 文本）。
 
     ``optional`` 是声明里未标 ``required`` 的参数：未传时绑定 ``None``（SQL NULL），
     让语句可以写 ``(:p IS NULL OR x = :p)`` 这类条件式过滤——「至少传一个」组要靠它才成立。
     已标 ``required`` 的缺参仍然 400，口径与 ``inputSchema.required`` 一致。
+
+    注释（``--`` / ``/* */``）整体跳过：core 校验阶段就不把注释里的 ``:x`` 当参数，
+    这里若照扫，用户写「-- 备注 :x」会变成运行期 400「缺少参数值：x」。
     """
     optional = optional or set()
     params: list = []
@@ -159,6 +173,18 @@ def _bind_custom(statement: str, arguments: dict, optional: set[str] | None = No
             quote = char
             out.append(char)
             index += 1
+            continue
+        if statement.startswith("--", index):
+            end = statement.find("\n", index)
+            end = length if end < 0 else end
+            out.append(statement[index:end])
+            index = end
+            continue
+        if statement.startswith("/*", index):
+            end = statement.find("*/", index + 2)
+            end = length if end < 0 else end + 2
+            out.append(statement[index:end])
+            index = end
             continue
         if char == ":" and index + 1 < length and (statement[index + 1].isalpha() or statement[index + 1] == "_"):
             end = index + 1
@@ -187,7 +213,8 @@ def build(decl: dict, arguments: dict) -> tuple[str, list, str, tuple | None]:
     if str(sql.get("mode") or "table").lower() == "custom":
         _check_require_groups(sql, arguments)
         optional = {str(param.get("name")) for param in sql.get("params") or [] if not param.get("required")}
-        statement, params = _bind_custom(str(sql.get("statement") or ""), arguments, optional)
+        statement, params = _bind_custom(
+            _strip_trailing_semicolon(str(sql.get("statement") or "")), arguments, optional)
         return f"SELECT * FROM ({statement}) AS _q LIMIT {MAX_ROWS}", params, "rows", None
 
     table = _quote(sql.get("table"))

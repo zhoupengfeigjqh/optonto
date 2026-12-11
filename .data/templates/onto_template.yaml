@@ -7,6 +7,8 @@ metadata:
   ontology_name: ''
   ontology_id: '0'
 concepts:
+# 概念骨架：每个概念的字段集一致（name/description/attributes/title/instance_label/terms），
+# 仅子概念额外有 sub_class_of/attribute_restrictions。属性类型不得写 type: enum——枚举写 constraint.enum。
 - name: ConceptName
   description: 概念描述
   attributes:
@@ -22,7 +24,7 @@ concepts:
   - name: status
     type: string
     title: 状态
-    description: 生命周期状态；有生命周期的概念必须有且仅有一个 status，枚举值即状态全集
+    description: 生命周期状态；有生命周期的概念必须有且仅有一个 status，枚举值即状态全集，第一个枚举值（有效）即初始状态，创建类行为的 to_status 取该值
     example: 有效
     constraint:
       enum:
@@ -37,6 +39,16 @@ concepts:
     constraint:
       min: 0
       max: 100
+  - name: tagList
+    type: array
+    title: 标签列表
+    description: array 类型属性的示例；行为参数里同名参数用 items 展开元素结构
+    example: 加急
+  - name: extraInfo
+    type: object
+    title: 扩展信息
+    description: object 类型属性的示例；行为参数里同名参数用 properties 展开字段
+    example: 详见扩展信息
   title: 概念展示名称
   instance_label: attrName
   terms:
@@ -52,6 +64,8 @@ concepts:
     constraint:
       required: true
   title: 关联概念
+  instance_label: attrName
+  terms: []
 - name: ParentConcept
   description: 父概念（用于继承与属性收窄示例）
   attributes:
@@ -65,15 +79,24 @@ concepts:
   - name: parentAttrName
     type: string
     title: 可收窄属性
-    description: 供子概念通过 attribute_restrictions 收窄
+    description: 供子概念通过 attribute_restrictions 收窄（enum 维度）
     example: 有效
     constraint:
       enum:
       - 有效
       - 无效
       required: true
+  - name: parentNumericAttr
+    type: number
+    title: 可收窄数值属性
+    description: 供子概念通过 attribute_restrictions 收窄（min/max 维度）
+    example: '50'
+    constraint:
+      min: 0
+      max: 100
   title: 父概念
   instance_label: attrName
+  terms: []
 - name: ChildConcept
   description: 子概念（单父继承，只允许收窄）
   attributes:
@@ -83,13 +106,19 @@ concepts:
     description: 子概念新增的属性；父概念已有属性不得重复声明
     example: 子类值
   title: 子概念
+  instance_label: ''
+  terms: []
   sub_class_of: ParentConcept
   attribute_restrictions:
     parentAttrName:
       enum:
       - 有效
+    parentNumericAttr:
+      min: 10
+      max: 50
 concept_relations:
 - name: ChildConceptSubClassOfParentConcept
+  title: 子概念 是一种 父概念
   relation_type: SubClassOf
   source: ChildConcept
   target: ParentConcept
@@ -202,55 +231,45 @@ behaviors:
   description: 行为描述
   op_type: command
   params:
-    tradeId:
+  # 参数名必须取自关联概念已声明的属性（此处 = ConceptName 的属性），type 与概念属性一致：
+    attrName:
       type: string
-      title: 交易编号
+      title: 属性展示名称
       required: true
-      example: TRD001
+      example: A-001
     status:
       type: string
       title: 状态
       required: true
       example: 有效
-    user:
-      type: object
-      title: 用户信息
+    numericAttrName:
+      type: number
+      title: 数值属性示例
       required: true
-      properties:
-        id:
-          type: string
-          title: 用户ID
-          required: true
-          example: USR001
-        name:
-          type: string
-          title: 用户名称
-          required: true
-          example: 张三
-    tags:
+      example: 50
+    tagList:
       type: array
       title: 标签列表
       required: false
       items:
         type: string
+        title: 标签
         example: 加急
-    products:
-      type: array
-      title: 产品列表
+    extraInfo:
+      type: object
+      title: 扩展信息
       required: true
-      items:
-        type: object
-        properties:
-          sku:
-            type: string
-            title: SKU
-            required: true
-            example: SKU-001
-          quantity:
-            type: number
-            title: 数量
-            required: true
-            example: 10
+      properties:
+        id:
+          type: string
+          title: 标识
+          required: true
+          example: ID-001
+        name:
+          type: string
+          title: 名称
+          required: true
+          example: 示例名称
   response:
     result:
       type: array
@@ -274,11 +293,11 @@ behaviors:
   description: 取消一笔尚未履约的订单（状态变更类行为，不返回整行，只返回影响行数）
   op_type: command
   params:
-    tradeId:
+    attrName:
       type: string
-      title: 交易编号
+      title: 属性展示名称
       required: true
-      example: TRD001
+      example: A-001
   response:
     affected_rows:
       type: integer
@@ -288,38 +307,9 @@ behaviors:
   title: 取消订单
   from_status: 有效
   to_status: 无效
-- name: QueryOrderSQL
-  description: 根据订单状态查询订单明细
-  op_type: query
-  params:
-    status:
-      type: string
-      title: 订单状态
-      required: true
-      example: 有效
-    orderDate:
-      type: string
-      title: 订单日期
-      required: false
-      example: '2026-01-01'
-  response:
-    result:
-      type: array
-      title: 订单明细
-      items:
-        type: object
-        properties:
-          orderId:
-            type: string
-            title: 订单编号
-            example: ORD001
-          amount:
-            type: number
-            title: 订单金额
-            example: 1500
-  concept: ConceptName
-  title: SQL查询订单
 rules:
+# 规则骨架：规则名大驼峰且只用字母与数字（不要写 V01_ 之类前缀）；position 只填 前置（后置暂不在建模范围内）；
+# rule_design 由设计面「规则设计」生成，模板不提供示例。
 - name: OrderTypeValid
   description: 规则描述，详细的规则逻辑
   behavior: CreateOrder
@@ -330,13 +320,4 @@ rules:
   position: 前置
   data_supplements:
   - QueryOrderSQL
-processes:
-- name: OrderFulfillment
-  title: 流程展示名称
-  goal: 流程目标
-  description: 流程描述
-  steps:
-  - current_action: CreateOrder
-    previous_action: ''
-    description: 步骤描述
-    connection_type: 串行
+

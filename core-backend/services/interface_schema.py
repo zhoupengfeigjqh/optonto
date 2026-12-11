@@ -14,13 +14,39 @@ import re
 
 from errors import InvalidInputError
 
-MAX_ROWS = 1000
-DEFAULT_LIMIT = 1000
+# 单次查询行数口径（spec 013 FR-015/FR-028：上限 500、默认 100）。
+# 默认必须**小于**上限，否则 offset 分页没有余量（默认值本身就是上限时，分页形同虚设）。
+MAX_ROWS = 500
+DEFAULT_LIMIT = 100
 
 OP_TITLES = {"query": "查询", "create": "新增", "update": "修改", "delete": "删除"}
 _WRITE_OPS = ("create", "update", "delete")
 
 TOOL_NAME_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
+
+
+# ─── 接口涉及的表（唯一口径）─────────────────────────────────────────────────
+
+
+def source_tables(sql: dict) -> list[str]:
+    """接口引用的表清单——表型单表与自定义 SQL 多表的**唯一**读取口径。
+
+    落盘形态按模式分两种（data-model §2）：表/视图型写 ``table``（单个，运行期定位行用），
+    自定义 SQL 写 ``tables``（sqlglot 解析出的白名单）。投影、表存在性检查、缺失标注都必须
+    从这里取——曾经各自只读 ``table``，导致自定义接口在列表里永远显示为空。
+
+    返回去重保序后的清单：同名表只出现一次（人工编辑的 ``tables`` 可能重复）。
+    """
+    result: list[str] = []
+    table = str(sql.get("table") or "").strip()
+    if table:
+        result.append(table)
+    for entry in sql.get("tables") or []:
+        name = str(entry or "").strip()
+        if name and name not in result:
+            result.append(name)
+    return result
+
 
 # ─── 类型映射（data-model §3 / §3.1）─────────────────────────────────────────
 
@@ -30,12 +56,6 @@ _DECIMAL_TYPES = frozenset({"decimal", "numeric"})
 _FLOAT_TYPES = frozenset({"float", "double", "real"})
 _DATE_TYPES = frozenset({"date"})
 _DATETIME_TYPES = frozenset({"datetime", "timestamp"})
-# blob / binary / 几何等：按字符串生成，不阻断生成（data-model §3 末行）
-_OTHER_STRING_TYPES = frozenset({
-    "bit", "binary", "varbinary", "blob", "tinyblob", "mediumblob", "longblob",
-    "geometry", "point", "linestring", "polygon", "multipoint", "multilinestring",
-    "multipolygon", "geometrycollection", "set", "year",
-})
 
 _TINYINT_BOOL_RE = re.compile(r"^tinyint\(1\)", re.IGNORECASE)
 _LENGTH_RE = re.compile(r"\((\d+)")
@@ -117,6 +137,7 @@ def json_schema_of_column(column: dict) -> dict:
         if length is not None:
             schema["maxLength"] = length
     else:
+        # blob / binary / 几何 / set / year 等：按字符串生成，不阻断生成（data-model §3 末行）
         schema = {"type": "string"}
         note = _OTHER_NOTE
 

@@ -23,7 +23,7 @@ import ResizableTable from '@/components/ResizableTable';
 import { clickableProps } from '@/utils/a11y';
 import {
   flattenFields, flattenFieldTypes, emptyEngine, emptyTarget,
-  hasTargetEndpoint, hasTargetTool, countMappedFields,
+  hasTargetTool, countMappedFields,
   buildConnectFormValues, coerceConnectParams,
 } from './data-engine/data-engine-helpers';
 import { fetchTargetSchema, type TargetSchema } from './data-engine/target-schema';
@@ -308,7 +308,7 @@ export default function DataEngineTable({ ontologyId, activeTab }: Props) {
     }},
     { title: '目标接口设置', key: 'target', width: 100, render: (_: any, r: any) => {
       const de = getEngine(r._behavior.name);
-      const hasConfig = hasTargetEndpoint(de.target);
+      const hasConfig = hasTargetTool(de.target);
       return <Button size="small" icon={<EditOutlined />} onClick={() => openTargetConfig(r._behavior.name)}>{hasConfig ? '已设置' : '编辑'}</Button>;
     }},
     { title: '输入映射', key: 'input_mapping', width: 80, render: (_: any, r: any) => {

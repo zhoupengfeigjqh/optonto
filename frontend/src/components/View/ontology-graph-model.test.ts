@@ -16,7 +16,6 @@ const makeData = (over: Partial<OntologyData> = {}): OntologyData =>
     relations: [],
     behaviors: [],
     rules: [],
-    processes: [],
     securities: [],
     data_engines: [],
     functions: [],

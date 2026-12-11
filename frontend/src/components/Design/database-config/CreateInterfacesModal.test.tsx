@@ -14,6 +14,7 @@ vi.mock('@/api/database-connections', async (importOriginal) => {
     ...actual,
     listTables: vi.fn(),
     getTableSchema: vi.fn(),
+    listInterfaces: vi.fn(),
     previewInterfaces: vi.fn(),
     createInterfaces: vi.fn(),
   };
@@ -24,6 +25,7 @@ vi.mock('./SqlQueryEditor', () => ({
   default: ({ onChange }: { onChange: (draft: unknown) => void }) => (
     <div data-testid="sql-editor">
       <button onClick={() => onChange({
+        toolName: 'query_custom',
         tables: ['purchase_record'],
         statement: 'SELECT 1 AS x FROM purchase_record',
         params: [],
@@ -98,6 +100,9 @@ beforeEach(() => {
     tables: [{ name: 'purchase_record', type: 'BASE TABLE', comment: '' }],
   });
   vi.mocked(api.getTableSchema).mockResolvedValue(schema);
+  vi.mocked(api.listInterfaces).mockResolvedValue({
+    connection: 'onto_material', database: 'onto_material', interfaces: [],
+  });
   vi.mocked(api.previewInterfaces).mockResolvedValue({
     tools: [{ name: 'query_purchase_record', title: '查询 purchase_record', description: '',
       sql: {}, inputSchema: { type: 'object' }, outputSchema: { type: 'object' } }],

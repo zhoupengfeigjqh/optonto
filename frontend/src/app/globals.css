@@ -172,6 +172,64 @@ html, body {
   background: var(--bg-card) !important;
   color: var(--text-primary) !important;
 }
+/* Alert（就地提示，如自定义 SQL 的校验/探测告警）：与卡片同底色，不出现白块 */
+.ant-alert {
+  background-color: var(--bg-card) !important;
+  border-color: var(--border-color) !important;
+}
+.ant-alert .ant-alert-message,
+.ant-alert .ant-alert-description {
+  color: var(--text-primary) !important;
+}
+.ant-alert .ant-alert-close-icon {
+  color: var(--text-secondary) !important;
+}
+/* 多行文本域：去掉内层背景差，避免与外壳（代码块式边框）拼出双层底；
+   等宽字体由使用处按需加 `font-mono`，不在全局强制（避免影响描述类长文本） */
+textarea.ant-input {
+  background-color: transparent !important;
+}
+/* SQL 着色编辑器：文字必须真正透明，彩色只来自下层 pre。
+   注意 `.ant-input { color: ... !important }` 在本文件后面、优先级同为 (0,1,0)，
+   会把 Tailwind 的 `!text-transparent` 压掉 —— 那正是「蓝色 + 白色重影」的来源。
+   这里用 `textarea.sql-code-area`（(0,1,1) + !important）压回来，
+   并补 `-webkit-text-fill-color`（部分浏览器用它渲染输入文字，不认 color）。 */
+textarea.sql-code-area {
+  color: transparent !important;
+  -webkit-text-fill-color: transparent !important;
+  caret-color: var(--text-primary) !important;
+  background-color: transparent !important;
+}
+/* 着色层与输入层必须「逐字同宽」：字体/字号/行高/内边距/字距全部钉死在同一组值上。
+   antd 的 CSS-in-JS 会在运行时注入 <style>（可能排在 Tailwind 之后），
+   只靠工具类无法保证一致，所以这里用 !important 统一收口。 */
+.sql-code-block pre {
+  color: var(--text-primary);
+}
+/* 占位示例：`--text-muted`(#64748b) 在深底上接近黑字，且 `-webkit-text-fill-color`
+   会从 textarea 继承成 transparent，所以这里显式提亮并给足不透明度 */
+textarea.sql-code-area::placeholder {
+  color: var(--text-secondary) !important;
+  -webkit-text-fill-color: var(--text-secondary) !important;
+  opacity: 1 !important;
+}
+.sql-code-block pre,
+.sql-code-block textarea {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', 'Courier New', monospace !important;
+  font-size: 14px !important;
+  line-height: 1.6 !important;
+  letter-spacing: 0 !important;
+  word-spacing: 0 !important;
+  padding: 8px !important;
+  margin: 0 !important;
+  tab-size: 4;
+}
+/* 选区只给半透明蓝，别再叠一层文字色 */
+textarea.sql-code-area::selection {
+  background: rgba(59, 130, 246, 0.28);
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
 .ant-popover-content .ant-popover-inner {
   background-color: var(--bg-card) !important;
 }

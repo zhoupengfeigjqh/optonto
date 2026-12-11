@@ -54,9 +54,10 @@ def _string_list(value, where: str, field: str, *, required: bool) -> list[str]:
         items = value
     else:
         raise ValueError(f"{where}: {field} 必须是数组")
-    names = [str(item).strip() for item in items if str(item).strip()]
-    if all(not isinstance(item, str) for item in items) and items:
+    # 元素类型先判：标识符只能是字符串，先 ``str()`` 再判会让「数字/布尔混在列表里」静默通过
+    if any(not isinstance(item, str) for item in items):
         raise ValueError(f"{where}: {field} 的元素必须是字符串")
+    names = [item.strip() for item in items if item.strip()]
     if required and not names:
         raise ValueError(f"{where}: {field} 不能为空")
     return names

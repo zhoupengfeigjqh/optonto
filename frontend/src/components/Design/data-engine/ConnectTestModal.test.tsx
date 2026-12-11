@@ -18,7 +18,7 @@ const mcpEngine = {
 /** 未配置目标（无 server_url / tool_name）的引擎：仅用于空态展示 */
 const unconfiguredEngine = {
   name: 'Unconfigured', behavior_name: 'Unconfigured', title: '',
-  target: { data_source_name: '', api_name: '' },
+  target: {},
   input_mapping: {}, output_mapping: {},
 } as unknown as DataEngine;
 

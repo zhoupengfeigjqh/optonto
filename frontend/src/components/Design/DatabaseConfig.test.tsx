@@ -74,8 +74,8 @@ beforeEach(() => {
   vi.mocked(api.createDatabaseConnection).mockResolvedValue(conn);
   vi.mocked(api.updateDatabaseConnection).mockResolvedValue(conn);
   vi.mocked(api.deleteDatabaseConnection).mockResolvedValue({
-    name: conn.name, message: '已删除',
-  } as Awaited<ReturnType<typeof api.deleteDatabaseConnection>>);
+    name: conn.name, message: '已删除', interfaces_removed: 0,
+  });
   vi.mocked(api.getInterfaceSummary).mockResolvedValue({
     connections: [{
       connection: conn.name, total: 2,

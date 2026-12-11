@@ -1,8 +1,9 @@
-"""技能管理 API —— CRUD + LLM 生成。
+"""技能管理 API —— CRUD + 按本体确定性生成。
 
 分层（章程 II）：本模块为接口层，只做参数接收、编排与响应组装；
 技能文件的读写经业务层 ``services.skill_store``（该领域唯一存储出口），
-本体摘要经 ``services.ontology_summary``（纯函数），注册表查询经 ``services.ontology_registry``。
+正文渲染经 ``services.skill_render``（纯函数，无 I/O、无模型调用），
+注册表查询经 ``services.ontology_registry``。
 """
 
 import logging
@@ -12,13 +13,10 @@ from fastapi import APIRouter, Body
 
 from errors import DomainError, InternalError, InvalidInputError
 from dependencies import get_ontology_names
-from services import load_ontology_data, ontology_registry, ontology_summary, skill_store
-from llm_utils import load_env, llm_text
+from services import load_ontology_data, ontology_registry, skill_render, skill_store
 
 router = APIRouter(prefix="/api/ontologies/{ontology_id}/skills", tags=["技能"])
 logger = logging.getLogger(__name__)
-
-load_env()
 
 
 def _skill_meta(ontology_id: str, scenario_name: str, ontology_name: str) -> dict:
@@ -100,6 +98,11 @@ async def update_skill_meta(ontology_id: str, skill_name: str, body: dict):
 
 @router.post("/{skill_name}/generate")
 async def generate_skill(ontology_id: str, skill_name: str, body: dict = Body(default={})):
+    """按本体数据**确定性渲染** SKILL.md（不读模板、不调模型）。
+
+    正文四节由 ``services.skill_render`` 纯函数产出；``description`` 与头部 ``metadata``
+    仍经 ``services.skill_store`` 在落盘前注入，保证"技能描述唯一来源 = frontmatter"不变。
+    """
     if not re.match(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?$", skill_name) or len(skill_name) > 64:
         raise InvalidInputError("技能名称必须为小写字母/数字/连字符，1-64字符")
     if "claude" in skill_name.lower() or "anthropic" in skill_name.lower():
@@ -108,50 +111,22 @@ async def generate_skill(ontology_id: str, skill_name: str, body: dict = Body(de
     sc_name, on_name = await get_ontology_names(ontology_id)
     data = load_ontology_data(sc_name, on_name)
     description = str(body.get("description", "") or "")
-
-    skill_template = skill_store.read_skill_template()
-    ontology_yaml = ontology_summary.build(data)
-
-    from config import SKILL_GENERATE_SYSTEM_PROMPT, SKILL_GENERATE_PROMPT
-
     meta = _skill_meta(ontology_id, sc_name, on_name)
 
-    prompt = SKILL_GENERATE_PROMPT.format(
-        ontology_name=on_name,
-        ontology_id=str(ontology_id),
-        scenario_name=sc_name,
-        scenario_id=str(meta.get("scenario_id", "")),
-        ontology_yaml=ontology_yaml,
-        skill_template=skill_template,
-        skill_name=skill_name,
-    )
-
     try:
-        content, _ = await llm_text(SKILL_GENERATE_SYSTEM_PROMPT, prompt, 0.3)
-        if content is None:
-            raise InvalidInputError("未配置 LLM API Key")
+        content = skill_render.render_skill(
+            data,
+            skill_name=skill_name,
+            description=description,
+            ontology_name=on_name,
+            scenario_name=sc_name,
+        )
 
-        # Strip leading conversational text only if content doesn't start with --- (YAML frontmatter)
-        if not content.startswith("---"):
-            first_hr = content.find("\n---\n")
-            if first_hr > 0 and content[:first_hr].count('\n') < 5:
-                content = content[first_hr + 1:].strip()
-            else:
-                first_h1 = content.find("\n# ")
-                if first_h1 > 0 and content[:first_h1].count('\n') < 5 and not content.startswith("#"):
-                    content = content[first_h1 + 1:].strip()
-
-        # 硬校验：frontmatter 必须含 name/description，正文无多余内容。不合格则不落盘，报错让前端重试。
-        check_error = skill_store.validate_generated_skill(content)
-        if check_error:
-            logger.warning("技能 %s 生成结果校验失败: %s", skill_name, check_error)
-            raise InvalidInputError(f"生成结果不符合模板要求：{check_error}，请重新生成")
-
-        # 描述单一来源 = SKILL.md frontmatter：用户填了"技能简介"就用它覆盖模型写的 description
+        # 描述单一来源 = SKILL.md frontmatter：用户填了"技能简介"就以它为准（未填用渲染出的默认文案）
         if description.strip():
             content = skill_store.with_description(content, description.strip()) or content
 
-        # 头部 metadata（本体/场景四元组）由服务端落盘前注入 —— 不依赖模型输出，且覆盖模型可能抄错的 id
+        # 头部 metadata（本体/场景四元组）由服务端落盘前注入 —— 不依赖正文，且覆盖任何外部来源的 id
         content = skill_store.stamp_metadata(content, meta) or content
 
         skill_store.write_skill_md(sc_name, on_name, skill_name, content)

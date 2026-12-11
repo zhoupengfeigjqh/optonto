@@ -15,7 +15,7 @@
  *
  * 2026-10-06 引入 eslint 时，这些规则暴露出**约 27 处存量违规**
  * （page.tsx / DeployedVersionBadge / ConversationChat / ConversationManager /
- *   OntologyDeployer / ProcessTable），全部属于 agent 环节之外的存量代码。
+ *   OntologyDeployer），全部属于 agent 环节之外的存量代码。
  *
  * 定为 error 会让 `npm run lint` 从第一天就红 —— 不可用的门禁等于没有门禁，
  * 开发者会养成忽略它的习惯。故先降为 warn：让门禁可跑、可报告、能看见存量债，

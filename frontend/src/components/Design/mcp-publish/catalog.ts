@@ -61,7 +61,7 @@ export const FIXED_SERVICES: FixedServiceDef[] = [
     endpoint: 'http://{host}:8002/mcp', exposure: '对外', publishTools: true,
     clientKey: 'optonto-ontology-query',
     transport: 'streamable',
-    role: '回答「本体里有什么」：概念 / 关系 / 函数清单 / 行为清单 / 流程 / 安全配置 / 花名册（只读、无副作用）。',
+    role: '回答「本体里有什么」：概念 / 关系 / 函数清单 / 行为清单 / 安全配置 / 花名册（只读、无副作用）。',
   },
   {
     key: 'commonFunction', title: '公共函数 MCP 服务', service: 'common-function',

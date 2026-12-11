@@ -60,7 +60,7 @@ beforeEach(() => {
 
 describe('MCPPublish', () => {
   it('默认展示「固定发布」块：五张固定服务卡片；两块互斥（未见自建发布内容）', async () => {
-    render(<MCPPublish ontologyId={1} />);
+    render(<MCPPublish ontologyId="1" />);
     await waitFor(() => expect(api.listPublished).toHaveBeenCalled());
 
     // 卡片标题在「顶部说明」里也可能被提及（如「本体查询 MCP 服务」），故按出现次数断言
@@ -76,7 +76,7 @@ describe('MCPPublish', () => {
   });
 
   it('切换到「自建发布」显示空态与新建入口', async () => {
-    render(<MCPPublish ontologyId={1} />);
+    render(<MCPPublish ontologyId="1" />);
     await waitFor(() => expect(api.listPublished).toHaveBeenCalled());
 
     switchTo('自建发布');
@@ -88,14 +88,14 @@ describe('MCPPublish', () => {
 
   it('渲染自建发布卡片', async () => {
     vi.mocked(api.listPublished).mockResolvedValue({ services: [publishedSvc] } as any);
-    render(<MCPPublish ontologyId={1} />);
+    render(<MCPPublish ontologyId="1" />);
     switchTo('自建发布');
     await waitFor(() => expect(screen.getByText('order-query')).toBeTruthy());
     expect(screen.getByRole('button', { name: '删 除' })).toBeTruthy();
   });
 
   it('自建发布「刷新」给出提示（与固定发布一致）；首屏自动加载保持静默', async () => {
-    render(<MCPPublish ontologyId={1} />);
+    render(<MCPPublish ontologyId="1" />);
     switchTo('自建发布');
     await waitFor(() => expect(screen.getByRole('button', { name: /刷\s*新/ })).toBeTruthy());
     // 首屏自动加载不应弹「状态已刷新」（那是上一次刷新动作的扰动）
@@ -109,7 +109,7 @@ describe('MCPPublish', () => {
 
   it('自建发布「刷新」期间卡片状态位显示「检查中...」（与固定发布同一套反馈）', async () => {
     vi.mocked(api.listPublished).mockResolvedValue({ services: [publishedSvc] } as any);
-    render(<MCPPublish ontologyId={1} />);
+    render(<MCPPublish ontologyId="1" />);
     switchTo('自建发布');
     await waitFor(() => expect(screen.getByText('order-query')).toBeTruthy());
     expect(screen.getByText('运行中')).toBeTruthy();
@@ -127,7 +127,7 @@ describe('MCPPublish', () => {
   it('自建发布超过 6 个时分页：首页仅 6 张卡片', async () => {
     const many = Array.from({ length: 7 }, (_, i) => ({ ...publishedSvc, name: `svc-${i + 1}` }));
     vi.mocked(api.listPublished).mockResolvedValue({ services: many } as any);
-    render(<MCPPublish ontologyId={1} />);
+    render(<MCPPublish ontologyId="1" />);
     switchTo('自建发布');
 
     await waitFor(() => expect(screen.getByText('svc-6')).toBeTruthy());
@@ -139,7 +139,7 @@ describe('MCPPublish', () => {
     vi.mocked(api.getPublishedClientConfig).mockResolvedValue({
       mcpServers: { 'order-query': { type: 'http', url: 'http://h:8030/mcp', headers: { 'X-MCP-Token': 'tk' } } },
     } as any);
-    render(<MCPPublish ontologyId={1} />);
+    render(<MCPPublish ontologyId="1" />);
     switchTo('自建发布');
     await waitFor(() => expect(screen.getByText('order-query')).toBeTruthy());
 
@@ -156,7 +156,7 @@ describe('MCPPublish', () => {
       name: 'order-query', kind: 'behavior', ontology_name: '订单排程',
       tools: [{ name: 'QueryOrder', description: '查询订单', inputSchema: { type: 'object', properties: {} } }],
     } as any);
-    render(<MCPPublish ontologyId={1} />);
+    render(<MCPPublish ontologyId="1" />);
     switchTo('自建发布');
     await waitFor(() => expect(screen.getByText('order-query')).toBeTruthy());
 
@@ -170,7 +170,7 @@ describe('MCPPublish', () => {
   it('自建发布「查看工具」失败：提示原因且不打开空清单', async () => {
     vi.mocked(api.listPublished).mockResolvedValue({ services: [publishedSvc] } as any);
     vi.mocked(api.getPublishedTools).mockRejectedValue(new Error('不存在'));
-    render(<MCPPublish ontologyId={1} />);
+    render(<MCPPublish ontologyId="1" />);
     switchTo('自建发布');
     await waitFor(() => expect(screen.getByText('order-query')).toBeTruthy());
 
@@ -186,7 +186,7 @@ describe('MCPPublish', () => {
     vi.mocked(api.getPublishMeta).mockResolvedValue({
       kinds: ['behavior'], transports: ['sse'], host_port_min: 8020, host_port_max: 8099,
     } as any);
-    render(<MCPPublish ontologyId={1} />);
+    render(<MCPPublish ontologyId="1" />);
     switchTo('自建发布');
     fireEvent.click(screen.getByRole('button', { name: /新建发布/ }));
     await waitFor(() => expect(screen.getByText('新建 MCP 发布')).toBeTruthy());
@@ -198,14 +198,14 @@ describe('MCPPublish', () => {
   });
 
   it('打开新建弹窗时拉取本体函数/行为/数据引擎（就绪判据的唯一数据源）', async () => {
-    render(<MCPPublish ontologyId={1} />);
+    render(<MCPPublish ontologyId="1" />);
     switchTo('自建发布');
     fireEvent.click(screen.getByRole('button', { name: /新建发布/ }));
     await waitFor(() => expect(screen.getByText('新建 MCP 发布')).toBeTruthy());
 
-    await waitFor(() => expect(api.getFunctions).toHaveBeenCalledWith(1));
-    expect(api.getBehaviors).toHaveBeenCalledWith(1);
-    expect(api.getDataEngines).toHaveBeenCalledWith(1);
+    await waitFor(() => expect(api.getFunctions).toHaveBeenCalledWith('1'));
+    expect(api.getBehaviors).toHaveBeenCalledWith('1');
+    expect(api.getDataEngines).toHaveBeenCalledWith('1');
     expect(api.getPublishMeta).toHaveBeenCalled();
   });
 });

@@ -79,6 +79,8 @@ export default defineConfig({
         'src/components/Design/database-config/CreateInterfacesModal.tsx',
         'src/components/Design/database-config/SqlQueryEditor.tsx',
         'src/components/Design/database-config/sql-query.ts',
+        // 2026-12-10 自定义 SQL 的零依赖着色输入（词法切分 + 覆盖层，章程 III：抽出即进门禁）
+        'src/components/Design/database-config/sql-highlight.tsx',
         // 2026-12-06 行为返回结构契约（与后端 services/behavior_response.py 同口径）
         'src/components/Design/behavior-response.ts',
         // 2026-12-07 接口入参必填方式（and/or）的 schema 预览投影

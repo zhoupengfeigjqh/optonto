@@ -492,28 +492,6 @@ class RuleItem(BaseModel):
         return v
 
 
-class ProcessStep(BaseModel):
-    current_action: str = Field("", description="当前动作")
-    previous_action: str = Field("", description="上一动作")
-    description: str = Field("", description="步骤描述")
-    connection_type: str = Field("串行", description="衔接类型（串行/并行）")
-
-    @field_validator('connection_type', mode='before')
-    @classmethod
-    def coerce_connection_type(cls, v: any) -> str:
-        valid = {'串行', '并行'}
-        s = str(v) if v is not None else "串行"
-        return s if s in valid else "串行"
-
-
-class ProcessItem(BaseModel):
-    name: str = Field(..., description="流程英文名称")
-    title: str = Field("", description="流程中文名")
-    goal: str = Field("", description="流程目标")
-    description: str = Field("", description="流程描述")
-    steps: list[ProcessStep] = Field(default_factory=list, description="流程步骤列表")
-
-
 class SecurityItem(BaseModel):
     """行为安全管控配置（独立存放于 securities.yaml，与安全页签列一一对应，六字段齐全）。
 
@@ -582,9 +560,12 @@ class TargetApiConfig(BaseModel):
 
     结构（输入/输出字段）**不落盘**：唯一权威是工具自身的 inputSchema/outputSchema，
     设计期由 ``/api/mcp-probe/tools`` 实时探询，运行期由执行器直连工具（映射只换名，不校验 schema）。
+
+    只保留**有消费者**的字段（章程 VI）：``server_url`` / ``tool_name`` 决定调到哪个工具（执行器与
+    ``tool_contract.is_engine_ready`` 共用），``output_fields`` 是前端输出字段下拉的兜底名单，
+    ``envelope`` / ``headers`` 由执行器解信封与鉴权时读取。
+    （历史字段 ``data_source_name`` / ``api_name`` 已于 2026-12-08 移除：只写不读。）
     """
-    data_source_name: str = Field("", description="数据源名称")
-    api_name: str = Field("", description="接口名称")
     # 下游 MCP 服务与工具（落盘自包含，不引用外部注册表；引擎唯一形态=MCP）
     server_url: str = Field("", description="下游 MCP 服务地址（Streamable HTTP 端点，必填）")
     tool_name: str = Field("", description="下游 MCP 工具名（必填）")
@@ -620,7 +601,6 @@ class OntologyData(BaseModel):
     functions: list[FunctionItem] = Field(default_factory=list, description="函数列表")
     behaviors: list[BehaviorItem] = Field(default_factory=list)
     rules: list[RuleItem] = Field(default_factory=list)
-    processes: list[ProcessItem] = Field(default_factory=list)
     securities: list[SecurityItem] = Field(default_factory=list)
     data_engines: list[DataEngineItem] = Field(default_factory=list)
 

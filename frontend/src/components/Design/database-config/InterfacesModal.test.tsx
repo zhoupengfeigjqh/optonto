@@ -1,7 +1,8 @@
 /**
  * 接口列表弹窗单测（013，章程 III）。
  *
- * 覆盖：加载/成功/空/失败四态、`table_missing` 标注、删除二次确认与重启失败提示、同步表结构后刷新。
+ * 覆盖：加载/成功/空/失败四态、涉及表与 `missing_tables` 标注（含自定义 SQL 多表）、
+ * 删除二次确认与重启失败提示、同步表结构后刷新。
  * 弹窗为只读视图，不带「关闭 / 新建接口」页脚（新建入口在连接卡片上）。
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -32,13 +33,13 @@ const item: DatabaseInterface = {
   title: '查询采购记录',
   description: '查询 purchase_record',
   op: 'query',
-  table: 'purchase_record',
+  tables: ['purchase_record'],
   connection: 'onto_material',
   param_count: 2,
   output_count: 5,
   created_at: '2026-12-06T00:00:00+00:00',
   updated_at: '2026-12-06T03:00:00+00:00',
-  table_missing: true,
+  missing_tables: ['purchase_record'],
   inputSchema: { type: 'object', properties: {} },
   outputSchema: { type: 'object', properties: {} },
 };
@@ -65,25 +66,40 @@ beforeEach(() => {
 });
 
 describe('InterfacesModal — 列表与状态', () => {
-  it('打开即拉列表：展示标题/名称/操作/入参出参与「表已删除」标注', async () => {
+  it('打开即拉列表：展示标题/名称/操作/入参出参与缺失表标注', async () => {
     setup();
     expect(await screen.findByText('查询采购记录')).toBeInTheDocument();
     expect(screen.getByText('query_purchase_record')).toBeInTheDocument();
     expect(screen.getByText('查询')).toBeInTheDocument();
-    expect(screen.getByText('purchase_record')).toBeInTheDocument();
-    expect(screen.getByText('表已删除')).toBeInTheDocument();
+    expect(screen.getByText('purchase_record（已删除）')).toBeInTheDocument();
     expect(screen.getByText('2 / 5')).toBeInTheDocument();
     expect(api.listInterfaces).toHaveBeenCalledWith('onto_material');
   });
 
-  it('table_missing 缺省时不显示「表已删除」（未知 ≠ 已删除）', async () => {
+  it('自定义 SQL 多表：全部列出，只标缺失的那张', async () => {
     vi.mocked(api.listInterfaces).mockResolvedValue({
       connection: conn.name, database: conn.database,
-      interfaces: [{ ...item, table_missing: undefined }],
+      interfaces: [{
+        ...item,
+        name: 'query_custom', title: '自定义 SQL 查询', op: 'query',
+        tables: ['purchase_record', 'inventory'], missing_tables: ['inventory'],
+      }],
+    });
+    setup();
+    await screen.findByText('自定义 SQL 查询');
+    expect(screen.getByText('purchase_record')).toBeInTheDocument();
+    expect(screen.getByText('inventory（已删除）')).toBeInTheDocument();
+  });
+
+  it('missing_tables 缺省时不标「已删除」（未知 ≠ 已删除）', async () => {
+    vi.mocked(api.listInterfaces).mockResolvedValue({
+      connection: conn.name, database: conn.database,
+      interfaces: [{ ...item, missing_tables: undefined }],
     });
     setup();
     await screen.findByText('查询采购记录');
-    expect(screen.queryByText('表已删除')).toBeNull();
+    expect(screen.getByText('purchase_record')).toBeInTheDocument();
+    expect(screen.queryByText(/已删除/)).toBeNull();
   });
 
   it('空清单给空态文案而非报错', async () => {

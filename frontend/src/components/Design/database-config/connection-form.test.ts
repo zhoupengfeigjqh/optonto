@@ -14,8 +14,6 @@ import {
   disabledReason,
   errorText,
   formFromConnection,
-  isEndpointChanged,
-  needsRetest,
   normalizeName,
   parsePort,
   testStrategy,
@@ -143,33 +141,6 @@ describe('testStrategy（测试用哪套凭据）', () => {
     expect(testStrategy({ ...formFromConnection(saved), host: '10.0.0.99' }, saved)).toBe('need-password');
     expect(testStrategy({ ...formFromConnection(saved), port: '3307' }, saved)).toBe('need-password');
     expect(testStrategy({ ...formFromConnection(saved), username: 'root' }, saved)).toBe('need-password');
-  });
-});
-
-describe('isEndpointChanged / needsRetest', () => {
-  it('连接参数未变（含编辑态密码留空）→ 未变更', () => {
-    const form = formFromConnection(saved);
-    expect(isEndpointChanged(saved, form)).toBe(false);
-    expect(needsRetest(saved, form)).toBe(false);
-  });
-
-  it('仅改名 → 不需要重新测试（FR-018，目标库下线也允许改名）', () => {
-    const form = { ...formFromConnection(saved), name: '另一个名字' };
-    expect(isEndpointChanged(saved, form)).toBe(false);
-    expect(needsRetest(saved, form)).toBe(false);
-  });
-
-  it('改端口/密码/库 → 需要重新测试', () => {
-    for (const over of [{ port: '3307' }, { password: 'x' }, { database: 'mes' }, { host: 'h2' }]) {
-      const form = { ...formFromConnection(saved), ...over };
-      expect(isEndpointChanged(saved, form)).toBe(true);
-      expect(needsRetest(saved, form)).toBe(true);
-    }
-  });
-
-  it('编辑态清空库（改了参数后已失效）→ 需要重新选库', () => {
-    const form = { ...formFromConnection(saved), port: '3307', database: '' };
-    expect(needsRetest(saved, form)).toBe(true);
   });
 });
 

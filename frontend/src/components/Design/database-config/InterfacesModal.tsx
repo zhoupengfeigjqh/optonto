@@ -6,8 +6,8 @@
  * 口径（`specs/013-database-interfaces/contracts/rest-api.md`）：
  * - 打开即拉列表，**只读**——查看列表不会写入接口文件、不会重启 business-mcp；
  * - 空清单是正常状态：提示「该连接下还没有接口」，而不是报错（生成入口在卡片上，本弹窗只读）；
- * - 「表已删除」是结构性风险：后端只在表检查成功时给 `table_missing`，缺省=未知，
- *   不能把"未知"渲染成"已删除"；
+ * - 「表」列渲染 `tables`（表型单表、自定义 SQL 多表同一口径）：后端只在表检查成功时
+ *   给 `missing_tables`（哪些表不见了），缺省=未知，不能把"未知"渲染成"已删除"；
  * - 「同步表结构」（后端 `regenerate`）/ 删除都要打接口并重启服务：重启失败不回滚，直接透传原因（含日志指引）。
  *
  * 状态三态：加载（`loading`）/ 成功（列表或空态）/ 失败（可读原因 + 重试），不留静默等待。
@@ -112,8 +112,8 @@ export default function InterfacesModal({ conn, onClose, onChanged }: Props) {
 
   const handleDelete = (item: DatabaseInterface) => {
     if (!conn) return;
-    const restartHint = item.table_missing
-      ? '该表已不存在，删除后不会再影响运行中的服务。'
+    const restartHint = item.missing_tables?.length
+      ? '该接口引用的表已不存在，删除后不会再影响运行中的服务。'
       : '删除后该工具会从 business-mcp 移除并重启服务，Agent 将无法再调用。';
     Modal.confirm({
       title: <span style={{ color: '#fff' }}>{`删除接口「${item.name}」？`}</span>,
@@ -157,15 +157,20 @@ export default function InterfacesModal({ conn, onClose, onChanged }: Props) {
     },
     {
       title: '表',
-      dataIndex: 'table',
-      render: (table: string, item) => (
-        <span className="text-xs text-text-secondary">
-          {table || '—'}
-          {item.table_missing && (
-            <Tag color="red" className="ml-2">表已删除</Tag>
-          )}
-        </span>
-      ),
+      dataIndex: 'tables',
+      render: (tables: string[] | undefined, item) => {
+        if (!tables?.length) return <span className="text-text-muted text-xs">—</span>;
+        const missing = new Set(item.missing_tables || []);
+        return (
+          <span className="flex flex-wrap gap-1">
+            {tables.map(name => (
+              <Tag key={name} color={missing.has(name) ? 'red' : 'default'} className="text-xs">
+                {missing.has(name) ? `${name}（已删除）` : name}
+              </Tag>
+            ))}
+          </span>
+        );
+      },
     },
     {
       title: '入参/出参',

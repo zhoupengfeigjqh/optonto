@@ -18,7 +18,6 @@ export const KEY_LABELS: Record<string, string> = {
   functions: '函数',
   behaviors: '行为',
   rules: '规则',
-  processes: '流程',
   securities: '安全',
   data_engines: '数据引擎',
 };

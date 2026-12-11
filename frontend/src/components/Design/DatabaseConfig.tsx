@@ -115,9 +115,9 @@ export default function DatabaseConfig() {
       onOk: async () => {
         try {
           const result = await deleteDatabaseConnection(conn.name);
-          message.success('数据库连接已删除');
-          const restart = (result as { restart?: { running: boolean; message: string } }).restart;
-          if (restart && !restart.running) message.warning(restart.message);
+          const removed = result.interfaces_removed || 0;
+          message.success(removed > 0 ? `数据库连接已删除（同时移除 ${removed} 个接口）` : '数据库连接已删除');
+          if (result.restart && !result.restart.running) message.warning(result.restart.message);
           if (ifaceConn?.name === conn.name) setIfaceConn(null);
           await refresh();
         } catch (e) {

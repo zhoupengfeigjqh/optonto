@@ -26,6 +26,7 @@ import type {
 import {
   createInterfaces,
   getTableSchema,
+  listInterfaces,
   listTables,
   previewInterfaces,
 } from '@/api/database-connections';
@@ -82,6 +83,8 @@ export default function CreateInterfacesModal({ conn, open, onClose, onCreated }
   const [requireMode, setRequireMode] = useState<RequireMode>('none');
   const [customMode, setCustomMode] = useState(false);
   const [customDraft, setCustomDraft] = useState<CustomDraft | null>(null);
+  /** 该连接下已有的接口名：自定义 SQL 的默认名避重 + 重名提示 */
+  const [existingNames, setExistingNames] = useState<string[]>([]);
   const [preview, setPreview] = useState<InterfacePreview | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -97,6 +100,7 @@ export default function CreateInterfacesModal({ conn, open, onClose, onCreated }
     setRequireMode('none');
     setCustomMode(false);
     setCustomDraft(null);
+    setExistingNames([]);
     setPreview(null);
     setPreviewing(false);
     setSaving(false);
@@ -110,6 +114,10 @@ export default function CreateInterfacesModal({ conn, open, onClose, onCreated }
       .then(result => { if (!cancelled) setTables(result.tables); })
       .catch(e => { if (!cancelled) message.error(errorText(e)); })
       .finally(() => { if (!cancelled) setTablesLoading(false); });
+    // 已有接口名只为「自定义 SQL 默认名避重」服务：取不到就退回空列表（不阻断建接口）
+    listInterfaces(conn.name)
+      .then(result => { if (!cancelled) setExistingNames(result.interfaces.map(item => item.name)); })
+      .catch(() => { if (!cancelled) setExistingNames([]); });
     return () => { cancelled = true; };
   }, [open, conn]);
 
@@ -292,7 +300,14 @@ export default function CreateInterfacesModal({ conn, open, onClose, onCreated }
         )}
 
         {customMode ? (
-          conn && <SqlQueryEditor connection={conn} tables={tables} onChange={setCustomDraft} />
+          conn && (
+            <SqlQueryEditor
+              connection={conn}
+              tables={tables}
+              existingNames={existingNames}
+              onChange={setCustomDraft}
+            />
+          )
         ) : (
           <>
             <div>

@@ -23,7 +23,6 @@ from schemas import (  # noqa: E402
     DataEngineItem,
     FunctionItem,
     OntologyData,
-    ProcessItem,
     RelationItem,
     RuleItem,
     SecurityItem,
@@ -73,7 +72,6 @@ def sample_ontology(**over) -> OntologyData:
         relations=[
             RelationItem(name="hasPart", title="组成", source="Material", target="Material")
         ],
-        processes=[ProcessItem(name="materialFlow", title="物料流程")],
         rules=[RuleItem(name="materialRule", title="物料规则")],
         securities=[SecurityItem(action_name="createMaterial")],
         data_engines=[DataEngineItem(name="materialEngine", behavior_name="createMaterial")],
@@ -108,10 +106,10 @@ class ExtractTest(unittest.TestCase):
         self.assertEqual(set(items["functions"][0]), {"name", "title"})
         self.assertEqual(set(items["behaviors"][0]), {"name", "title"})
 
-    def test_never_leaks_relations_processes_rules_securities_or_engines(self):
-        """严格四类：关系/流程/规则/安全/数据引擎，以及函数与行为的参数返回，均不得出现。"""
+    def test_never_leaks_relations_rules_securities_or_engines(self):
+        """严格四类：关系/规则/安全/数据引擎，以及函数与行为的参数返回，均不得出现。"""
         text = repr(refs.extract_ontology_items(sample_ontology()))
-        for forbidden in ("hasPart", "materialFlow", "materialRule", "materialEngine",
+        for forbidden in ("hasPart", "materialRule", "materialEngine",
                           "from_status", "to_status", "related_concepts", "response"):
             self.assertNotIn(forbidden, text)
 

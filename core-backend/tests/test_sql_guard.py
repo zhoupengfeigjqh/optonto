@@ -145,6 +145,27 @@ class AcceptCase(unittest.TestCase):
             self.validate("SELECT * FROM purchase_record WHERE name = ':x'")
         self.assertIn("字符串常量", str(ctx.exception.detail))
 
+    def test_trailing_semicolon_normalized(self):
+        """末尾分号要裁掉：执行侧会包成 ``SELECT * FROM (<statement>) AS _q``，内层分号即 1064。"""
+        result = self.validate("SELECT a FROM purchase_record LIMIT 10;")
+        self.assertEqual(result["statement"], "SELECT a FROM purchase_record LIMIT 10")
+
+    def test_trailing_semicolons_and_whitespace_normalized(self):
+        result = self.validate("  SELECT a FROM purchase_record LIMIT 10 ;;  \n")
+        self.assertEqual(result["statement"], "SELECT a FROM purchase_record LIMIT 10")
+
+    def test_semicolon_inside_string_literal_kept(self):
+        """只裁末尾：字符串常量里的分号原样保留（末尾是引号，不会被误裁）。"""
+        statement = "SELECT * FROM purchase_record WHERE unit = 'kg;'"
+        self.assertEqual(sql_guard.normalize(statement), statement)
+        self.assertEqual(sql_guard.normalize(statement + ";"), statement)
+
+    def test_inner_semicolon_still_rejected(self):
+        """裁末尾不放松安全边界：中间的语句分隔符仍是多语句。"""
+        with self.assertRaises(InvalidInputError) as ctx:
+            self.validate("SELECT a FROM purchase_record; DROP TABLE purchase_record;")
+        self.assertIn("单条", str(ctx.exception.detail))
+
 
 class BindCase(unittest.TestCase):
     """``:name`` → 驱动占位符，同名重复按位置重复绑定。"""
@@ -168,6 +189,26 @@ class BindCase(unittest.TestCase):
         with self.assertRaises(InvalidInputError) as ctx:
             sql_guard.bind("SELECT * FROM t WHERE a = :a", {})
         self.assertIn("缺少参数值", str(ctx.exception.detail))
+
+    def test_bind_skips_line_comment(self):
+        """注释里的 ``:x`` 不是参数：校验阶段（_mask_params）就跳过，绑定阶段必须同口径。"""
+        sql, params = sql_guard.bind(
+            "SELECT a FROM t WHERE a = :a -- 备注：这里写 :x\n", {"a": 1})
+        self.assertEqual(sql, "SELECT a FROM t WHERE a = %s -- 备注：这里写 :x\n")
+        self.assertEqual(params, (1,))
+
+    def test_bind_skips_block_comment(self):
+        sql, params = sql_guard.bind("SELECT /* :x */ a FROM t WHERE a = :a", {"a": 2})
+        self.assertEqual(sql, "SELECT /* :x */ a FROM t WHERE a = %s")
+        self.assertEqual(params, (2,))
+
+    def test_validate_and_bind_agree_on_commented_placeholder(self):
+        """回归（2026-12-10）：曾出现「校验通过 → 探测 400 缺少参数值」的自相矛盾。"""
+        checked = sql_guard.validate("SELECT a FROM t WHERE a = :a -- 备注 :x", ["t"])
+        sql, params = sql_guard.bind(checked["statement"], {"a": 1})
+        self.assertEqual(checked["params"], ["a"])
+        self.assertEqual(sql.count("%s"), 1)
+        self.assertEqual(params, (1,))
 
 
 class DeclaredCase(unittest.TestCase):

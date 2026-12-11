@@ -6,7 +6,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   flattenFieldTypes, flattenFields, schemaToParams, inferFromSample, emptyEngine, emptyTarget,
-  hasTargetEndpoint, hasTargetTool, countMappedFields, isTypeMismatch, unmappedTargetFields,
+  hasTargetTool, countMappedFields, isTypeMismatch, unmappedTargetFields,
   buildConnectFormValues, coerceConnectParams, seedArgsFromParamSchema,
 } from './data-engine-helpers';
 
@@ -149,26 +149,18 @@ describe('emptyEngine — 空白引擎', () => {
   });
 
   it('目标结构不入配置：emptyTarget 不携带 params/response（方案 B：结构实时探询）', () => {
-    expect(Object.keys(emptyTarget).sort()).toEqual(['api_name', 'data_source_name']);
+    // 只保留有消费者的字段：空 target 不含任何"看起来像配置"的占位键
+    expect(Object.keys(emptyTarget)).toEqual([]);
   });
 });
 
-describe('表格判据 — hasTargetEndpoint / hasTargetTool / countMappedFields', () => {
-  it('属性传递：任一目标标识字段存在即视为已设置', () => {
-    for (const field of ['server_url', 'tool_name', 'api_name', 'data_source_name'] as const) {
-      expect(hasTargetEndpoint({ ...emptyTarget, [field]: 'x' })).toBe(true);
-    }
-    expect(hasTargetEndpoint({ ...emptyTarget })).toBe(false);
-  });
-
+describe('表格判据 — hasTargetTool / countMappedFields', () => {
   it('边界：target 为 null / undefined 时判定为未设置', () => {
-    expect(hasTargetEndpoint(null)).toBe(false);
-    expect(hasTargetEndpoint(undefined)).toBe(false);
     expect(hasTargetTool(null)).toBe(false);
     expect(hasTargetTool(undefined)).toBe(false);
   });
 
-  it('智能动作前提：只认工具名（服务地址缺省按平台固定服务兜底）', () => {
+  it('已设置判据：只认工具名（服务地址缺省按平台固定服务兜底，备注字段不算）', () => {
     expect(hasTargetTool({ ...emptyTarget, tool_name: 'query_inventories' })).toBe(true);
     expect(hasTargetTool({ ...emptyTarget, server_url: 'http://x/mcp' })).toBe(false);
     expect(hasTargetTool({ ...emptyTarget })).toBe(false);

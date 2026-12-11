@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from errors import InvalidInputError, NotFoundError  # noqa: E402
+from errors import NotFoundError  # noqa: E402
 from main import app  # noqa: E402
 from schemas.database import DatabaseConnection  # noqa: E402
 from services import database_connections  # noqa: E402
@@ -91,7 +91,8 @@ class ListApiCase(ApiCase):
         self.assertEqual(r.status_code, 200)
         item = r.json()["interfaces"][0]
         self.assertEqual(item["name"], "query_purchase_record")
-        self.assertFalse(item["table_missing"])
+        self.assertEqual(item["tables"], ["purchase_record"])
+        self.assertNotIn("missing_tables", item)
 
     def test_unknown_connection_404(self):
         with patch.object(database_connections, "find_connection",
@@ -329,6 +330,118 @@ class GenerateSqlApiCase(ApiCase):
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.json()["statement"], good)
         self.assertTrue(any("已自动重试一次" in item for item in r.json()["warnings"]))
+
+
+class CustomSqlInterfaceApiCase(ApiCase):
+    """自定义 SQL 接口的生成/保存：**不传 ``table`` 也必须通过**。
+
+    回归背景（2026-12-08 审计）：``preview_interfaces`` / ``create_interfaces`` 曾在进入
+    表/自定义分流前无条件要求 ``table`` 并读单表结构，前端自定义分支的载荷（只有 ``ops``）
+    因此恒定 400「请先选择数据表」——自定义 SQL 接口在设计器里完全不可用。
+    """
+
+    def op(self, **over):
+        base = {
+            "op": "query", "mode": "custom", "tables": ["purchase_record"],
+            "statement": "SELECT rawMaterialName, SUM(arrivalQuantity) AS qty FROM purchase_record "
+                         "WHERE createdAt >= :startDate GROUP BY rawMaterialName",
+            "sql_params": [{"name": "startDate", "type": "string", "required": True}],
+            "output_columns": [{"name": "rawMaterialName", "type": "string"},
+                               {"name": "qty", "type": "integer"}],
+            "tool_name": "query_summary",
+        }
+        base.update(over)
+        return base
+
+    def test_preview_custom_only_does_not_read_table_schema(self):
+        get_schema = AsyncMock(return_value=SCHEMA)
+        with patch.object(database_connections, "get_table_schema", new=get_schema):
+            r = self.client.post("/api/database-connections/onto_material/interfaces/preview",
+                                 json={"ops": [self.op()]})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["tools"][0]["name"], "query_summary")
+        self.assertEqual(r.json()["conflicts"], [])
+        get_schema.assert_not_awaited()
+
+    def test_create_custom_only_without_table(self):
+        r = self.client.post("/api/database-connections/onto_material/interfaces",
+                             json={"ops": [self.op()]})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["created"], ["query_summary"])
+        listed = self.client.get("/api/database-connections/onto_material/interfaces").json()["interfaces"]
+        self.assertEqual([item["name"] for item in listed], ["query_summary"])
+        # 自定义接口没有单表：涉及表统一从 sql.tables 取（与表型同一个投影口径）
+        self.assertEqual(listed[0]["tables"], ["purchase_record"])
+        self.assertNotIn("missing_tables", listed[0])
+        self.assertEqual(listed[0]["param_count"], 1)
+        self.assertEqual(listed[0]["output_count"], 2)
+
+    def test_probe_accepts_trailing_semicolon(self):
+        """用户习惯在末尾写分号：探测必须能过，且送给驱动的语句不能带分号。
+
+        回归背景（2026-12-10）：探测把语句包成 ``SELECT * FROM (<statement>) AS _probe LIMIT 0``，
+        内层多一个分号就是 MySQL 1064（``near ') AS _probe LIMIT 0'``），用户看到"无法探测"。
+        """
+        columns = [{"name": "raw_material_id", "type_code": 253},
+                   {"name": "total_purchase_quantity", "type_code": 246}]
+        probe = AsyncMock(return_value=columns)
+        statement = ("SELECT raw_material_id, SUM(arrival_quantity) AS total_purchase_quantity "
+                     "FROM purchase_record GROUP BY raw_material_id LIMIT 1000;")
+        with patch.object(database_connections, "probe_columns", new=probe):
+            r = self.client.post("/api/database-connections/onto_material/sql/probe",
+                                 json={"tables": ["purchase_record"], "statement": statement, "params": []})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual([item["name"] for item in r.json()["columns"]],
+                         ["raw_material_id", "total_purchase_quantity"])
+        executed = probe.await_args.args[1]
+        self.assertFalse(executed.rstrip().endswith(";"), executed)
+
+    def test_probe_optional_param_without_sample_value_binds_null(self):
+        """非必填参数不给示例值也能探测：按 NULL 绑定（与运行期 optional 口径一致）。"""
+        probe = AsyncMock(return_value=[{"name": "raw_material_id", "type_code": 253}])
+        statement = ("SELECT raw_material_id FROM purchase_record "
+                     "WHERE (:s IS NULL OR unit = :s) LIMIT 10")
+        with patch.object(database_connections, "probe_columns", new=probe):
+            r = self.client.post("/api/database-connections/onto_material/sql/probe",
+                                 json={"tables": ["purchase_record"], "statement": statement,
+                                       "params": [{"name": "s", "type": "string"}]})
+        self.assertEqual(r.status_code, 200, r.text)
+        executed, bound = probe.await_args.args[1], probe.await_args.args[2]
+        self.assertEqual(executed.count("%s"), 2)
+        self.assertEqual(list(bound), [None, None])
+
+    def test_probe_required_param_without_sample_value_400(self):
+        """必填参数没有示例值：探测无从绑定，必须明确报 400 并指出是哪个参数。"""
+        statement = "SELECT raw_material_id FROM purchase_record WHERE unit = :s LIMIT 10"
+        r = self.client.post("/api/database-connections/onto_material/sql/probe",
+                             json={"tables": ["purchase_record"], "statement": statement,
+                                   "params": [{"name": "s", "type": "string", "required": True}]})
+        self.assertEqual(r.status_code, 400, r.text)
+        self.assertIn("s", r.json()["message"])
+        self.assertIn("示例值", r.json()["message"])
+
+    def test_create_stores_statement_without_trailing_semicolon(self):
+        """落盘也要规范化：存量接口由 business-mcp 包裹执行，落个分号进去就是 1064。"""
+        r = self.client.post("/api/database-connections/onto_material/interfaces",
+                             json={"ops": [self.op(
+                                 statement="SELECT raw_material_id FROM purchase_record LIMIT 10;",
+                                 sql_params=[])]})
+        self.assertEqual(r.status_code, 200, r.text)
+        stored = service.read_all()[0]["sql"]["statement"]
+        self.assertEqual(stored, "SELECT raw_material_id FROM purchase_record LIMIT 10")
+
+    def test_table_mode_still_requires_table(self):
+        r = self.client.post("/api/database-connections/onto_material/interfaces/preview",
+                             json={"ops": [{"op": "query"}]})
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("请先选择数据表", r.json()["message"])
+
+    def test_mixed_ops_need_table(self):
+        """表模式 + 自定义混排时仍要选表（表分支依赖表结构）。"""
+        r = self.client.post("/api/database-connections/onto_material/interfaces/preview",
+                             json={"ops": [{"op": "query"}, self.op()]})
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("请先选择数据表", r.json()["message"])
 
 
 class ConnectionCascadeCase(unittest.TestCase):

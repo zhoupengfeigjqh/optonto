@@ -87,6 +87,22 @@ def strip_comments(text: str) -> str:
     return "".join(out)
 
 
+def normalize(statement) -> str:
+    """规范化语句文本：去首尾空白与**末尾**分号。
+
+    单条查询末尾写 ``;`` 是常见书写习惯，但执行侧会把语句包成
+    ``SELECT * FROM (<statement>) AS _q LIMIT n``——内层多一个分号就是 MySQL 1064
+    （``near ') AS _probe LIMIT 0'``）。这里统一裁掉。
+
+    只裁**末尾**：中间的分号仍由 ``_parse`` 判成多语句并拒绝（安全边界不变）。
+    字符串常量以分号结尾（``... LIKE '%;'``）不受影响——文本末尾是引号，不是分号。
+    """
+    text = str(statement or "").strip()
+    while text.endswith(";"):
+        text = text[:-1].rstrip()
+    return text
+
+
 def _check_text(text: str) -> None:
     """文本级硬拦截（在解析前给出可读原因）。"""
     if _EXECUTABLE_COMMENT in text:
@@ -212,13 +228,13 @@ def _placeholder_names(root) -> list[str]:
     return [str(placeholder.name or "").strip() for placeholder in root.find_all(exp.Placeholder)]
 
 
-def params_of(root, originals: dict[str, str] | None = None) -> list[str]:
-    """按出现顺序去重还原出用户书写的参数名。"""
+def params_of(root, originals: dict[str, str]) -> list[str]:
+    """按出现顺序去重还原出用户书写的参数名（``originals`` 是遮蔽前的原文映射）。"""
     names: list[str] = []
     for masked in _placeholder_names(root):
         if not masked:
             continue
-        name = (originals or {}).get(masked, masked)
+        name = originals.get(masked, masked)
         if not PARAM_NAME_RE.match(name):
             raise InvalidInputError(f"参数名不合法：{name}（只允许字母、数字与下划线，且不以数字开头）")
         if name not in names:
@@ -227,8 +243,12 @@ def params_of(root, originals: dict[str, str] | None = None) -> list[str]:
 
 
 def validate(statement, tables) -> dict:
-    """校验自定义 SQL；通过返回 ``{ok, tables, params, warnings}``，失败抛 400。"""
-    text = str(statement or "").strip()
+    """校验自定义 SQL；通过返回 ``{ok, statement, tables, params, warnings}``，失败抛 400。
+
+    ``statement`` 是**规范化后**（去末尾分号）的语句：落盘与包裹执行都应当用它，
+    否则 ``SELECT * FROM (<statement>) ...`` 会因内层分号触发 MySQL 1064。
+    """
+    text = normalize(statement)
     if not text:
         raise InvalidInputError("请填写 SQL 语句")
     if len(text) > MAX_SQL_LEN:
@@ -249,7 +269,13 @@ def validate(statement, tables) -> dict:
     warnings: list[str] = []
     if not root.find(exp.Limit):
         warnings.append(f"未指定 LIMIT，运行期将强制 {MAX_ROWS} 行上限")
-    return {"ok": True, "tables": used or whitelist, "params": params, "warnings": warnings}
+    return {
+        "ok": True,
+        "statement": text,
+        "tables": used or whitelist,
+        "params": params,
+        "warnings": warnings,
+    }
 
 
 def check_declared(params_in_sql: list[str], declarations: list[dict]) -> None:
@@ -271,7 +297,9 @@ def check_declared(params_in_sql: list[str], declarations: list[dict]) -> None:
 def bind(statement: str, values: dict) -> tuple[str, tuple]:
     """把 ``:name`` 换成驱动占位符 ``%s``（同名重复按位置重复绑定）；缺值报 400。
 
-    只替换**字符串常量与标识符之外**的出现，避免把用户文本里的 ``:x`` 当成参数。
+    只替换**字符串常量与注释之外**的出现，避免把用户文本里的 ``:x`` 当成参数。
+    注释必须跳过：``_mask_params``（校验阶段）就跳过注释，若这里不跳，``-- 备注 :x``
+    这类语句会出现「校验通过、探测/运行期 400」的自相矛盾。
     """
     values = values or {}
     out: list[str] = []
@@ -294,6 +322,18 @@ def bind(statement: str, values: dict) -> tuple[str, tuple]:
             quote = ch
             out.append(ch)
             i += 1
+            continue
+        if statement.startswith("--", i):
+            j = statement.find("\n", i)
+            j = n if j < 0 else j
+            out.append(statement[i:j])
+            i = j
+            continue
+        if statement.startswith("/*", i):
+            j = statement.find("*/", i + 2)
+            j = n if j < 0 else j + 2
+            out.append(statement[i:j])
+            i = j
             continue
         if ch == ":" and i + 1 < n and (statement[i + 1].isalpha() or statement[i + 1] == "_"):
             j = i + 1

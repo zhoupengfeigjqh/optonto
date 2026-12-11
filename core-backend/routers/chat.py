@@ -379,7 +379,7 @@ async def generate_ontology(thread_id: str, body: dict):
         ontology_dict = ontology_data.model_dump(exclude_none=True)
         # 空节整节省略，不再输出 `functions: []` 这类空列表
         for key in ("concepts", "concept_relations", "relations", "functions", "behaviors", "rules",
-                    "processes", "securities", "data_engines"):
+                    "securities", "data_engines"):
             if not ontology_dict.get(key):
                 ontology_dict.pop(key, None)
         # 兜底硬过滤：只保留 metadata + 用户勾选的节，其余一律丢弃。
@@ -411,7 +411,6 @@ async def generate_ontology(thread_id: str, body: dict):
                 "functions": len(ontology_data.functions),
                 "behaviors": len(ontology_data.behaviors),
                 "rules": len(ontology_data.rules),
-                "processes": len(ontology_data.processes),
                 "securities": len(ontology_data.securities),
                 "data_engines": len(ontology_data.data_engines),
             },

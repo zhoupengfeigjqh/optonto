@@ -19,7 +19,6 @@ def _env_int(name: str, default: int) -> int:
 # 统一数据目录（项目根目录 .data，与 backend 同级）
 DATA_DIR = BASE_DIR / ".data"
 ONTO_MARKET_DIR = DATA_DIR / "onto_market"
-CONFIG_DIR = BASE_DIR / "config"
 
 # 会话线程统一存放（.data/threads，与本体目录解耦）
 THREADS_DIR = DATA_DIR / "threads"
@@ -30,16 +29,14 @@ DATABASE_DIR = DATA_DIR / "database"
 
 # Ensure directories exist
 ONTO_MARKET_DIR.mkdir(parents=True, exist_ok=True)
-CONFIG_DIR.mkdir(parents=True, exist_ok=True)
 DEMAND_THREADS_DIR.mkdir(parents=True, exist_ok=True)
 DATABASE_DIR.mkdir(parents=True, exist_ok=True)
 
 # SQLite 已移除，元数据改用 meta.json 文件存储
 
 # ─── 上下文压缩（需求对话，2026-11-20 定稿） ──────────────────────────────────
-# 名义窗口只用于换算比例，不直接当作工作预算：300K 全量塞满会带来成本、延迟
-# 与长上下文信息衰减问题。全部可用环境变量覆盖（模型会换，禁止硬编码）。
-LLM_CONTEXT_WINDOW = _env_int("LLM_CONTEXT_WINDOW", 300_000)
+# 不按"模型名义窗口"做预算：全量塞满会带来成本、延迟与长上下文信息衰减问题，
+# 因此只用轮数 / tokens 双阈值触发。全部可用环境变量覆盖（模型会换，禁止硬编码）。
 # 触发阈值：未压缩轮数超过 70，或估算 tokens（system + 摘要 + 未压原文）达到 200K
 CONTEXT_TRIGGER_ROUNDS = _env_int("CONTEXT_TRIGGER_ROUNDS", 70)
 CONTEXT_TRIGGER_TOKENS = _env_int("CONTEXT_TRIGGER_TOKENS", 200_000)
@@ -83,8 +80,6 @@ from prompts import (  # noqa: E402,F401
     FUNCTION_CODE_PROMPT,
     RULE_DESIGN_GENERATE_SYSTEM_PROMPT,
     RULE_DESIGN_GENERATE_PROMPT,
-    SKILL_GENERATE_SYSTEM_PROMPT,
-    SKILL_GENERATE_PROMPT,
     GRILLING_PROMPT,
     CONTEXT_SUMMARY_SYSTEM_PROMPT,
     CONTEXT_SUMMARY_PROMPT_TEMPLATE,

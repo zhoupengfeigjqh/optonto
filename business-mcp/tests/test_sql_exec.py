@@ -3,7 +3,7 @@
 
 锁定三件事（spec FR-015/FR-016/FR-017）：
 1. 语句只由声明拼装：标识符反引号转义、值全部参数化（值绝不进 SQL 文本）；
-2. 上限：``limit`` 截到 1000、超限记录截断日志；
+2. 上限：``limit`` 截到 500、超限记录截断日志；
 3. 失败三分：不可达/超时 → ``RuntimeError``（isError）；唯一键冲突 → ``success=false``；
    成功 → ``data.result`` / ``data.affected_rows``，并递归剔除 null。
 
@@ -83,7 +83,7 @@ def test_query_builds_select_with_filters_and_default_limit(monkeypatch):
     payload = sql_exec.execute(QUERY, {"x": 1}, "/cfg")
     statement, params = log[0]
     assert statement == "SELECT `x`, `y` FROM `a` WHERE `x` = %s LIMIT %s"
-    assert params == [1, 1000]
+    assert params == [1, 100]
     assert payload["success"] is True
     assert payload["data"] == {"result": [{"x": 1, "y": 2}]}
 
@@ -99,7 +99,7 @@ def test_query_skips_none_filters(monkeypatch):
 def test_query_limit_capped_to_max_rows(monkeypatch):
     log, _ = stub(monkeypatch)
     sql_exec.execute(QUERY, {"limit": 99999}, "/cfg")
-    assert log[0][1][-1] == 1000
+    assert log[0][1][-1] == 500
 
 
 def test_query_offset_appended(monkeypatch):
@@ -166,7 +166,7 @@ def test_require_any_passes_with_one_filter(monkeypatch):
     assert payload["success"] is True
     statement, params = log[0]
     assert statement == "SELECT `x` FROM `a` WHERE `y` = %s LIMIT %s"
-    assert params == [3, 1000]
+    assert params == [3, 100]
 
 
 def test_require_groups_absent_keeps_filters_optional(monkeypatch):

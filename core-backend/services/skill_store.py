@@ -10,13 +10,10 @@ import re
 from pathlib import Path
 from typing import Optional
 
-from config import DATA_DIR
-from errors import InternalError, NotFoundError
+from errors import NotFoundError
 from repositories import fs_store
 from repositories.metadata import normalize_id
 from services import get_ontology_dir
-
-SKILL_TEMPLATE_PATH = DATA_DIR / "templates/skill_template.md"
 
 SKILL_MD_NAME = "SKILL.md"
 
@@ -160,13 +157,6 @@ def read_skill_md(scenario_name: str, ontology_name: str, skill_name: str) -> st
     return fs_store.read_text(md_path)
 
 
-def read_skill_template() -> str:
-    """读取技能模板（缺失 → 500）。"""
-    if not fs_store.exists(SKILL_TEMPLATE_PATH):
-        raise InternalError("技能模板文件不存在")
-    return fs_store.read_text(SKILL_TEMPLATE_PATH)
-
-
 # ─── 写 ─────────────────────────────────────────────────────────────────────────
 
 def write_skill_md(
@@ -210,27 +200,3 @@ def delete_skill(scenario_name: str, ontology_name: str, skill_name: str) -> Non
     if not fs_store.exists(sdir):
         raise NotFoundError("技能不存在")
     fs_store.delete_tree(sdir)
-
-
-def validate_generated_skill(content: str) -> str:
-    """LLM 生成结果硬校验。返回错误信息；空字符串 = 通过。
-
-    要求：① 头部必须是 YAML frontmatter（``---`` 包裹）；② 必须含 name（英文）与 description；
-    ③ 正文不得有额外 frontmatter 块或对话性残留（如「好的/以下是/我将…」开头）。
-    """
-    if not content.startswith("---\n"):
-        return "文件头部缺少 --- frontmatter"
-    fm_end = content.find("\n---", 4)
-    if fm_end < 0:
-        return "frontmatter 缺少结束标记 ---"
-    fm = content[4:fm_end]
-    if not re.search(r"^\s*name:\s*[a-zA-Z]", fm, re.M):
-        return "frontmatter 缺少 name 字段（必须为英文）"
-    if not re.search(r"^\s*description:\s*\S", fm, re.M):
-        return "frontmatter 缺少 description 字段"
-    body = content[fm_end + 4:].lstrip()
-    if body.startswith("---"):
-        return "正文包含多余的 frontmatter 块（应只有头部一个）"
-    if re.match(r"^(好的|好的，|好的,|以下是|作为一名|我将|我来|好的，我)", body):
-        return "正文包含对话性开头内容（应直接从 Markdown 内容开始）"
-    return ""

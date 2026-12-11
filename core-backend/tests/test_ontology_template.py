@@ -2,7 +2,7 @@
 
 模板是「AI 生成本体」的结构基线，必须同时满足：
 1. 可被 ``OntologyData`` 解析为完整字典；
-2. 通过保存期跨字段校验（概念/关系/行为/规则/流程）；
+2. 通过保存期跨字段校验（概念/关系/行为/规则）；
 3. 行为与函数的 ``response`` 只描述业务数据（统一信封由系统包装），
    查询类行为使用 ``result`` 字段而不是根数组。
 """
@@ -25,7 +25,7 @@ TEMPLATE_PATH = Path(__file__).resolve().parent.parent.parent / ".data" / "templ
 # 与 routers/deploy.py 的合并节保持一致（securities/data_engines 不进需求生成链路）
 EXPECTED_SECTIONS = [
     "metadata", "concepts", "concept_relations", "relations",
-    "functions", "behaviors", "rules", "processes",
+    "functions", "behaviors", "rules",
 ]
 
 
@@ -54,8 +54,6 @@ class TestOntologyTemplate(unittest.TestCase):
         for rule in self.data.rules:
             validators.validate_related_functions(rule, self.data)
             validators.validate_rule_design(rule, self.data)
-        for process in self.data.processes:
-            validators.validate_process(process, self.data)
 
     def test_行为返回只描述业务数据(self) -> None:
         queries = [b for b in self.data.behaviors if b.op_type == "query"]

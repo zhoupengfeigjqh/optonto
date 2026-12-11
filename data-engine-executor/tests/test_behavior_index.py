@@ -4,7 +4,7 @@
 运行：cd data-engine-executor && python -m pytest tests -q
 
 2026-10-19 方案 B 后本模块**不再发布工具**（工具面归自建发布），故测试只锁两件事：
-- 已就绪行为才有路由条目（未就绪只留痕，供调用期区分"没配映射"与"名字写错"）；
+- 已就绪行为才有路由条目（未就绪只记本体级 WARNING，不建索引）；
 - 条目必带归属本体 id/中文名（REST 入口归属一致性校验的数据源）。
 
 工具 schema 编译（x-category / scope / required）的唯一实现已归 core 自建发布面，
@@ -65,13 +65,12 @@ def test_已就绪行为按本体聚合(monkeypatch):
     assert list(entries) == ["CreateA", "QueryA", "QueryB"]
 
 
-def test_未就绪行为不入索引但留痕(monkeypatch, caplog):
+def test_未就绪行为不入索引但记告警(monkeypatch, caplog):
     _stub_data_store(monkeypatch, [(1, "A", ["CreateA", "QueryA"])], unmapped=("QueryA",))
     with caplog.at_level(logging.WARNING):
         entries = behavior_index.load_behavior_index(force=True)
     assert list(entries) == ["CreateA"]
     assert entries["CreateA"]["name"] == "CreateA"
-    assert behavior_index.unready_behavior("QueryA") is not None
     assert "未就绪" in caplog.text and "QueryA" in caplog.text
 
 
@@ -95,7 +94,7 @@ def test_引擎存在但target不全仍不就绪(monkeypatch):
                           "target": {"server_url": "http://downstream/mcp"}}],
     })
     assert behavior_index.load_behavior_index(force=True) == {}
-    assert behavior_index.unready_behavior("HalfMapped") is not None
+    assert behavior_index.behavior_entries() == {}
 
 
 # ─── 条目形态：归属校验的数据源 ────────────────────────────────────────────────

@@ -8,8 +8,6 @@ import { request } from './http';
  * 不落盘、不手改；工具未声明 outputSchema 时才用 `output_fields` 作输出字段兜底。
  */
 export interface TargetApiConfig {
-  data_source_name: string;
-  api_name: string;
   /** MCP 型引擎：下游 MCP 服务地址（Streamable HTTP 端点，选中即落盘） */
   server_url?: string;
   /** MCP 型引擎：下游工具名 */

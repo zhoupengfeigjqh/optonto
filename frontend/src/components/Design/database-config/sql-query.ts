@@ -7,7 +7,7 @@
  *
  * 契约：`specs/013-database-interfaces/contracts/rest-api.md` §8。
  */
-import type { JsonSchemaNode, OpInput, SqlColumn, SqlParamDeclaration } from '@/api/database-connections';
+import type { OpInput, SqlColumn, SqlParamDeclaration } from '@/api/database-connections';
 
 export const PARAM_TYPES: SqlParamDeclaration['type'][] = ['string', 'integer', 'number', 'boolean'];
 const PARAM_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -102,17 +102,9 @@ export function parseSampleValues(text: string): SamplesParseResult {
   }
 }
 
-/** 把探测返回的 outputSchema 还原成输出列（手工声明为空时用于回填展示） */
-export function columnsFromSchema(schema: JsonSchemaNode | undefined): SqlColumn[] {
-  const properties = schema?.properties?.result?.items?.properties ?? {};
-  return Object.entries(properties).map(([name, node]) => ({
-    name,
-    type: node.type ?? 'string',
-    description: node.description,
-  }));
-}
-
 export interface CustomDraft {
+  /** 接口名（工具名，MCP 工具标识）：自定义 SQL 推导不出表名，必须由用户决定，且同名会覆盖 */
+  toolName: string;
   tables: string[];
   statement: string;
   params: SqlParamDeclaration[];
@@ -122,14 +114,37 @@ export interface CustomDraft {
   outputColumns: SqlColumn[];
 }
 
-/** 组装保存用的自定义操作；缺表/缺语句/缺输出列都返回可读错误而不是让后端兜底 */
+/** 工具名规则，与后端 `interface_schema.TOOL_NAME_RE` 同源（不合法后端会 400） */
+export const TOOL_NAME_RE = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
+
+/**
+ * 自定义接口的默认名字（避重）：优先 `query_custom`，被占用就用 `query_custom_2`、`_3`…
+ *
+ * 自定义 SQL 没有"表"可推导名字，若不避重，第二个接口必然撞名——而撞名时的「覆盖并保存」
+ * 会把前一个接口冲掉（同名即覆盖是接口注册表的既有语义）。
+ */
+export function defaultToolName(existing: string[]): string {
+  const used = new Set(existing);
+  if (!used.has('query_custom')) return 'query_custom';
+  let index = 2;
+  while (used.has(`query_custom_${index}`)) index += 1;
+  return `query_custom_${index}`;
+}
+
+/** 组装保存用的自定义操作；缺名字/缺表/缺语句/缺输出列都返回可读错误而不是让后端兜底 */
 export function buildCustomOp(draft: CustomDraft): { op: OpInput | null; error: string | null } {
+  const toolName = draft.toolName.trim();
+  if (!toolName) return { op: null, error: '请填写接口名（工具名）' };
+  if (!TOOL_NAME_RE.test(toolName)) {
+    return { op: null, error: '接口名不合法（只允许字母、数字与下划线，且不以数字开头）' };
+  }
   if (draft.tables.length === 0) return { op: null, error: '请至少勾选一张表' };
   if (!draft.statement.trim()) return { op: null, error: '请填写 SQL 语句' };
   if (draft.outputColumns.length === 0) return { op: null, error: '请先探测输出列或手工声明' };
   const op: OpInput = {
     op: 'query',
     mode: 'custom',
+    tool_name: toolName,
     tables: draft.tables,
     statement: draft.statement.trim(),
     sql_params: draft.params,
