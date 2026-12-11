@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from errors import InternalError, InvalidInputError  # noqa: E402
+from errors import InternalError, InvalidInputError, NotConfiguredError  # noqa: E402
 from schemas import FunctionItem, OntologyData, RuleItem  # noqa: E402
 from services.rule_design_generate import (  # noqa: E402
     build_function_context,
@@ -265,12 +265,14 @@ class TestGenerate(unittest.IsolatedAsyncioTestCase):
             await self._run(fake_llm)
         self.assertIn("格式异常", str(ctx.exception))
 
-    async def test_未配置Key返回500(self) -> None:
+    async def test_未配置Key返回503(self) -> None:
+        """未配置是部署缺配置（调用方没传错参数），故 503 而非 500/400（errors.py 口径）。"""
         async def fake_llm(system, prompt, temperature=0.3):
             return None, None
 
-        with self.assertRaises(InternalError) as ctx:
+        with self.assertRaises(NotConfiguredError) as ctx:
             await self._run(fake_llm)
+        self.assertEqual(ctx.exception.status_code, 503)
         self.assertIn("LLM API Key", str(ctx.exception))
 
     async def test_超时(self) -> None:

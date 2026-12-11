@@ -14,6 +14,8 @@ export interface ThreadSummary {
 }
 
 export interface ThreadMessage {
+  /** 消息稳定标识：后端按 id 回填流式回复，历史消息可能缺失该字段 */
+  id?: string;
   role: string;
   content: string;
   timestamp: string;

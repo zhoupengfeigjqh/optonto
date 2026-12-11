@@ -12,6 +12,7 @@
 入参不合法 → ``InvalidInputError``（400）。
 """
 
+import threading
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -107,6 +108,68 @@ def save_thread(data: dict) -> None:
     if not sc or not onto:
         raise InvalidInputError("缺少场景或本体名称")
     fs_store.write_json(_thread_path(data["id"]), data)
+
+
+# ─── 消息级增量写入（并发安全） ─────────────────────────────────────────────────
+#
+# 为什么需要这一组：``save_thread`` 是「整份覆盖」。调用方若在长耗时操作
+# （LLM 流式回复、历史压缩、本体生成）开始时读一份快照、结束时整份写回，
+# 期间其他请求追加的消息会被那份旧快照覆盖掉（同一对话开两个窗口即复现，
+# 且流式回复只写回自己那一条，不涉及他人消息）。
+# 因此凡是「跨越 await 的写入」一律改为按条 / 按字段增量写：
+# 锁内重新读盘 → 只改目标字段 → 原子写回。
+#
+# 锁的边界（章程 VI：并发须有控制）：进程内 ``RLock``，对应 uvicorn 单 worker
+# 的部署形态（Dockerfile 的 CMD 未指定 ``--workers``）。若将来改为多 worker，
+# 需替换为跨进程文件锁——本模块是唯一改动点。
+
+_write_lock = threading.RLock()
+
+
+def append_messages(thread_id: str, messages: list[dict]) -> list[dict]:
+    """追加若干条消息并落盘；返回**新增**的条目（已补 ``id`` 与 ``timestamp``）。
+
+    与 ``save_thread`` 的区别：本函数在锁内重新读取磁盘最新内容后追加，
+    不覆盖同期其他请求写入的消息。``id`` 是消息的稳定标识——流式回复
+    结束时用它定位自己那条占位消息，不依赖「第几条」（并发下会错位）。
+    """
+    with _write_lock:
+        data, _, _ = load_thread(thread_id)
+        now = datetime.now(timezone.utc).isoformat()
+        bucket = data.setdefault("messages", [])
+        added: list[dict] = []
+        for raw in messages:
+            item = dict(raw)
+            item.setdefault("id", uuid.uuid4().hex)
+            item.setdefault("timestamp", now)
+            bucket.append(item)
+            added.append(item)
+        data["updated_at"] = now
+        save_thread(data)
+        return added
+
+
+def update_message(thread_id: str, message_id: str, **fields) -> dict:
+    """按 ``id`` 更新单条消息（锁内读-改-写）；消息不存在 → 404。"""
+    with _write_lock:
+        data, _, _ = load_thread(thread_id)
+        for msg in data.get("messages") or []:
+            if isinstance(msg, dict) and msg.get("id") == message_id:
+                msg.update(fields)
+                data["updated_at"] = datetime.now(timezone.utc).isoformat()
+                save_thread(data)
+                return msg
+        raise NotFoundError("消息不存在")
+
+
+def patch_thread(thread_id: str, **fields) -> dict:
+    """只更新线程顶层指定字段（锁内读-改-写），不触碰 ``messages`` 与其他字段。"""
+    with _write_lock:
+        data, _, _ = load_thread(thread_id)
+        data.update(fields)
+        data["updated_at"] = datetime.now(timezone.utc).isoformat()
+        save_thread(data)
+        return data
 
 
 def delete_thread_dir(thread_id: str) -> None:
@@ -208,14 +271,15 @@ def get_thread(thread_id: str, scenario: str = "", ontology: str = "") -> dict:
 
 def update_thread(thread_id: str, *, title=None, status=None) -> dict:
     """更新线程标题/状态（None = 不改）。"""
-    data, _, _ = load_thread(thread_id)
-    if title is not None:
-        data["title"] = title
-    if status is not None:
-        data["status"] = status
-    data["updated_at"] = datetime.now(timezone.utc).isoformat()
-    save_thread(data)
-    return data
+    with _write_lock:
+        data, _, _ = load_thread(thread_id)
+        if title is not None:
+            data["title"] = title
+        if status is not None:
+            data["status"] = status
+        data["updated_at"] = datetime.now(timezone.utc).isoformat()
+        save_thread(data)
+        return data
 
 
 def clear_messages(thread_id: str) -> None:
@@ -224,19 +288,26 @@ def clear_messages(thread_id: str) -> None:
     上下文摘要与要素清单必须同时清掉：否则「清空对话」后模型仍能从摘要里读到旧内容，
     属于数据一致性问题（摘要只是 messages 的派生物，不能比原文活得更久）。
     """
-    data, _, _ = load_thread(thread_id)
-    data["messages"] = []
-    data.pop("context", None)
-    data.pop("digest", None)
-    data["updated_at"] = datetime.now(timezone.utc).isoformat()
-    save_thread(data)
+    with _write_lock:
+        data, _, _ = load_thread(thread_id)
+        data["messages"] = []
+        data.pop("context", None)
+        data.pop("digest", None)
+        data["updated_at"] = datetime.now(timezone.utc).isoformat()
+        save_thread(data)
 
 
-def mark_documented(thread: dict) -> None:
-    """标记线程为「已出文档」并落盘（导出/生成本体后调用）。"""
-    thread["status"] = "documented"
-    thread["updated_at"] = datetime.now(timezone.utc).isoformat()
-    save_thread(thread)
+def mark_documented(thread_id: str) -> None:
+    """标记线程为「已出文档」并落盘（导出/生成本体后调用）。
+
+    收 ``thread_id`` 而非线程字典：调用方通常持有一份跨越 LLM 调用的旧快照，
+    整份写回会覆盖期间追加的消息，故在此锁内重读后只改 status。
+    """
+    with _write_lock:
+        data, _, _ = load_thread(thread_id)
+        data["status"] = "documented"
+        data["updated_at"] = datetime.now(timezone.utc).isoformat()
+        save_thread(data)
 
 
 # ─── 本体模板 ───────────────────────────────────────────────────────────────────

@@ -12,7 +12,7 @@ import json
 
 from fastapi import APIRouter
 
-from errors import ConflictError, DomainError, InternalError, InvalidInputError, NotFoundError
+from errors import ConflictError, DomainError, InternalError, InvalidInputError, NotConfiguredError, NotFoundError
 
 from dependencies import get_ontology_names
 from schemas import FunctionItem
@@ -169,7 +169,7 @@ async def generate_function_code(ontology_id: str, function_name: str):
     try:
         code, _ = await llm_text(FUNCTION_CODE_SYSTEM_PROMPT, prompt, 0.3)
         if code is None:
-            raise InvalidInputError("未配置 LLM API Key，无法智能生成代码")
+            raise NotConfiguredError("未配置 LLM API Key，无法智能生成代码")
 
         # 提示词已要求 run 形态，此处兜底硬校验
         err = validate_function_code(code)

@@ -3,7 +3,7 @@
  * 覆盖三类条件：属性传递（不同响应体形态）、事件触发（无）、边界（空体/非 JSON/数组）。
  */
 import { describe, it, expect } from 'vitest';
-import { extractErrorMessage } from './http-error';
+import { ApiError, extractErrorMessage, isNotFound } from './http-error';
 
 describe('extractErrorMessage — 统一错误契约解析', () => {
   it('优先读 message（core-backend 统一结构）', () => {
@@ -36,5 +36,27 @@ describe('extractErrorMessage — 统一错误契约解析', () => {
     expect(extractErrorMessage({ message: '', detail: '' }, 400)).toBe('请求失败（HTTP 400）');
     expect(extractErrorMessage({ detail: [{}] }, 422)).toBe('请求失败（HTTP 422）');
     expect(extractErrorMessage({ detail: [] }, 422)).toBe('请求失败（HTTP 422）');
+  });
+});
+
+describe('ApiError / isNotFound — 按状态码分支，不匹配文案', () => {
+  it('ApiError 保留状态码与响应体，同时兼容 Error 的 message', () => {
+    const err = new ApiError('本体不存在', 404, { code: 404, message: '本体不存在' });
+    expect(err).toBeInstanceOf(Error);
+    expect(err.message).toBe('本体不存在');
+    expect(err.status).toBe(404);
+    expect(err.name).toBe('ApiError');
+  });
+
+  it('只有 404 的 ApiError 才算「不存在」', () => {
+    expect(isNotFound(new ApiError('nope', 404))).toBe(true);
+    expect(isNotFound(new ApiError('boom', 500))).toBe(false);
+    expect(isNotFound(new ApiError('bad', 400))).toBe(false);
+  });
+
+  it('普通 Error 即使文案含「不存在」也不判定为 404', () => {
+    expect(isNotFound(new Error('文件不存在'))).toBe(false);
+    expect(isNotFound(null)).toBe(false);
+    expect(isNotFound({ status: 404 })).toBe(false);
   });
 });

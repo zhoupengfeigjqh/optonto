@@ -6,6 +6,7 @@
 """
 
 import json
+import logging
 from datetime import datetime, timedelta, timezone
 from typing import AsyncGenerator
 
@@ -25,7 +26,7 @@ from config import (
 from fastapi import APIRouter
 from fastapi.responses import StreamingResponse
 
-from errors import InternalError, InvalidInputError
+from errors import DomainError, InternalError, InvalidInputError, NotConfiguredError
 from llm_utils import load_env, build_llm, strip_code_fence
 from services import context_compactor, parse_yaml_text, thread_store
 
@@ -37,6 +38,8 @@ _SUMMARY_SECTION = (
     "{summary}\n"
     "=== 摘要结束 ===\n"
 )
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/threads", tags=["对话"])
 
@@ -140,95 +143,95 @@ async def chat(thread_id: str, body: dict):
         raise InvalidInputError("消息不能为空")
     grilling = bool(body.get("grilling", False))
 
-    now = datetime.now(timezone.utc).isoformat()
-
-    # Append user message
-    thread["messages"].append({
-        "role": "user",
-        "content": user_msg,
-        "timestamp": now,
-    })
-
-    # Append a placeholder for assistant
-    assistant_idx = len(thread["messages"])
-    thread["messages"].append({
-        "role": "assistant",
-        "content": "",
-        "timestamp": now,
-    })
-    thread["updated_at"] = now
-    thread_store.save_thread(thread)
+    # 消息按条追加到磁盘最新内容之上，不整份回写：本请求可能跨越数十秒的流式回复，
+    # 期间同一对话其他窗口写入必须保留（见 thread_store.append_messages）。
+    # 返回值带稳定 id——流结束时用它回填占位，不依赖「第几条」（并发下会错位）。
+    added = thread_store.append_messages(thread_id, [
+        {"role": "user", "content": user_msg},
+        {"role": "assistant", "content": ""},
+    ])
+    assistant_id = added[-1]["id"]
 
     llm = build_llm(max_tokens=LLM_MAX_TOKENS_CHAT, timeout=LLM_TIMEOUT_CHAT)
 
     async def generate():
-        nonlocal assistant_idx, thread
+        nonlocal thread
         collected = ""
         error_text = ""
 
-        if llm is None:
-            stream = _mock_stream(user_msg)
-        else:
-            # 触发即压缩（约每 30 轮一次）：压缩期间前端显示整理提示，失败自动降级为窗口截断
-            plan = context_compactor.plan_compaction(thread)
-            if plan:
-                yield _sse({"status": "正在整理更早的对话…", "done": False})
-                result = await context_compactor.compress_thread(thread_id, thread, plan)
-                if result.get("ok"):
-                    # 压缩只改 context/摘要，不改 messages；重读后占位仍是最后一条
-                    thread, _, _ = thread_store.load_thread(thread_id)
-                    assistant_idx = len(thread["messages"]) - 1
-                    yield _sse({
-                        "status": f"已归档前 {result.get('archived_rounds', 0)} 轮对话",
-                        "archived_rounds": result.get("archived_rounds", 0),
-                        "done": False,
-                    })
-                else:
-                    yield _sse({"status": "历史整理未完成，本轮按最近对话继续", "done": False})
+        # 流开始前重读：本次 user 与空占位已落盘，视图必须基于磁盘最新内容，
+        # 否则手里这份快照（append 之前读的）里没有本轮的提问。
+        thread, _, _ = thread_store.load_thread(thread_id)
 
-            view, summary_text = context_compactor.build_view(thread)
-            # 业务基线必须从全量 messages 取：压缩后视图里已没有首条 user
-            business_info = context_compactor.first_business_info(thread["messages"])
-            # 存量本体引用（spec 010）：从**线程顶层**取快照原文，不重新读源本体（FR-016）。
-            # 与 business_info 同理——不能从 messages 派生，否则历史引用会随压缩丢失。
-            refs = thread.get("ontology_refs") or {}
-            ontology_refs_text = str(refs.get("prompt_text") or "")
-            stream = _langchain_stream(
-                llm, view, grilling, business_info, summary_text, ontology_refs_text
-            )
+        try:
+            if llm is None:
+                stream = _mock_stream(user_msg)
+            else:
+                # 触发即压缩（约每 30 轮一次）：压缩期间前端显示整理提示，失败自动降级为窗口截断
+                plan = context_compactor.plan_compaction(thread)
+                if plan:
+                    yield _sse({"status": "正在整理更早的对话…", "done": False})
+                    result = await context_compactor.compress_thread(thread_id, thread, plan)
+                    if result.get("ok"):
+                        # 压缩只改 context/摘要，不改 messages；重读取到新摘要
+                        thread, _, _ = thread_store.load_thread(thread_id)
+                        yield _sse({
+                            "status": f"已归档前 {result.get('archived_rounds', 0)} 轮对话",
+                            "archived_rounds": result.get("archived_rounds", 0),
+                            "done": False,
+                        })
+                    else:
+                        yield _sse({"status": "历史整理未完成，本轮按最近对话继续", "done": False})
 
-        async for chunk in stream:
-            yield chunk
-            data = chunk.removeprefix("data: ")
+                view, summary_text = context_compactor.build_view(thread)
+                # 业务基线必须从全量 messages 取：压缩后视图里已没有首条 user
+                business_info = context_compactor.first_business_info(thread["messages"])
+                # 存量本体引用（spec 010）：从**线程顶层**取快照原文，不重新读源本体（FR-016）。
+                # 与 business_info 同理——不能从 messages 派生，否则历史引用会随压缩丢失。
+                refs = thread.get("ontology_refs") or {}
+                ontology_refs_text = str(refs.get("prompt_text") or "")
+                stream = _langchain_stream(
+                    llm, view, grilling, business_info, summary_text, ontology_refs_text
+                )
+
+            async for chunk in stream:
+                yield chunk
+                data = chunk.removeprefix("data: ")
+                try:
+                    payload = json.loads(data)
+                    collected += payload.get("token", "")
+                    if payload.get("error"):
+                        error_text = str(payload["error"])
+                except json.JSONDecodeError:
+                    pass
+
+            # 按消息 id 回填正文（错误文本不落 messages，改记 last_error）
+            thread_store.update_message(thread_id, assistant_id, content=collected)
+            if error_text:
+                thread_store.patch_thread(thread_id, last_error={
+                    "message": error_text,
+                    "at": datetime.now(timezone.utc).isoformat(),
+                })
+
+            # Auto-set title: summarize first user question via LLM
+            if thread.get("title") in ("新对话", "") and llm is not None and user_msg:
+                try:
+                    from langchain_core.messages import HumanMessage, SystemMessage
+                    summary = await llm.ainvoke([
+                        SystemMessage(content=TITLE_SUMMARIZE_PROMPT),
+                        HumanMessage(content=user_msg),
+                    ])
+                    new_title = summary.content.strip()[:20] or user_msg[:10]
+                except Exception:
+                    new_title = user_msg[:10]
+                thread_store.patch_thread(thread_id, title=new_title)
+        finally:
+            # 客户端中途断开 / 流式异常：已收到的部分也要落盘，避免留下永远为空的占位。
+            # 幂等——正常情况下上面的 update_message 已写入同样内容。
             try:
-                payload = json.loads(data)
-                collected += payload.get("token", "")
-                if payload.get("error"):
-                    error_text = str(payload["error"])
-            except json.JSONDecodeError:
-                pass
-
-        # Save the collected response（错误文本不落 messages，改记 last_error）
-        thread["messages"][assistant_idx]["content"] = collected
-        if error_text:
-            thread["last_error"] = {"message": error_text, "at": datetime.now(timezone.utc).isoformat()}
-
-        # Auto-set title: summarize first user question via LLM
-        if thread.get("title") in ("新对话", "") and llm is not None:
-            for msg in thread["messages"]:
-                if msg["role"] == "user" and msg["content"].strip():
-                    try:
-                        from langchain_core.messages import HumanMessage, SystemMessage
-                        summary = await llm.ainvoke([
-                            SystemMessage(content=TITLE_SUMMARIZE_PROMPT),
-                            HumanMessage(content=msg["content"].strip()),
-                        ])
-                        thread["title"] = summary.content.strip()[:20] or msg["content"].strip()[:10]
-                    except Exception:
-                        thread["title"] = msg["content"].strip()[:10]
-                    break
-
-        thread_store.save_thread(thread)
+                thread_store.update_message(thread_id, assistant_id, content=collected)
+            except Exception:
+                logger.exception("回填助手消息失败 thread=%s", thread_id)
 
     return StreamingResponse(
         generate(),
@@ -288,7 +291,7 @@ async def export_thread(thread_id: str, body: dict):
     file_path = thread_store.write_requirement_md(thread_id, filename, markdown_content)
 
     # Update thread status to documented
-    thread_store.mark_documented(thread)
+    thread_store.mark_documented(thread_id)
 
     return {
         "message": "文档已生成",
@@ -326,7 +329,7 @@ async def generate_ontology(thread_id: str, body: dict):
     # 输出上限必须显式给足：整份 ontology.yaml 被截断会直接导致 YAML 解析失败
     llm = build_llm(max_tokens=LLM_MAX_TOKENS_ONTOLOGY, timeout=LLM_TIMEOUT_CHAT)
     if llm is None:
-        raise InvalidInputError("未配置 LLM API Key，无法自动生成本体")
+        raise NotConfiguredError("未配置 LLM API Key，无法自动生成本体")
 
     from langchain_core.messages import HumanMessage, SystemMessage
 
@@ -397,7 +400,7 @@ async def generate_ontology(thread_id: str, body: dict):
         thread_store.write_generated_yaml(thread_id, yaml_filename, ontology_dict)
 
         # Update thread status
-        thread_store.mark_documented(thread)
+        thread_store.mark_documented(thread_id)
 
         return {
             "message": f"已生成 {yaml_filename}",
@@ -415,6 +418,10 @@ async def generate_ontology(thread_id: str, body: dict):
                 "data_engines": len(ontology_data.data_engines),
             },
         }
+    except DomainError:
+        # 业务异常原样上抛：领域码本身可区分（入参 400 / 未配置 503 / 下游 5xx），
+        # 被兜底包成 500 会让前端把「改输入」和「找运维」混为一谈（章程 VI）
+        raise
     except Exception as e:
         raise InternalError(f"生成本体失败: {str(e)}")
 
@@ -450,7 +457,7 @@ async def validate_analysis(thread_id: str, body: dict):
 
     llm = build_llm(max_tokens=LLM_MAX_TOKENS_ONTOLOGY, timeout=LLM_TIMEOUT_CHAT)
     if llm is None:
-        raise InvalidInputError("未配置 LLM API Key，无法进行验证")
+        raise NotConfiguredError("未配置 LLM API Key，无法进行验证")
 
     from langchain_core.messages import HumanMessage, SystemMessage
 
@@ -470,5 +477,7 @@ async def validate_analysis(thread_id: str, body: dict):
         thread["updated_at"] = datetime.now(timezone.utc).isoformat()
         thread_store.save_thread(thread)
         return {"result": result_text}
+    except DomainError:
+        raise
     except Exception as e:
         raise InternalError(f"验证失败: {str(e)}")

@@ -9,6 +9,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { Modal } from 'antd';
 
 vi.mock('@/api/client', () => ({
   listRequirements: vi.fn(),
@@ -153,6 +154,15 @@ describe('按版本过滤', () => {
 });
 
 describe('删除与回落', () => {
+  beforeEach(() => {
+    // 弹窗渲染不是本组断言对象：直接执行 onOk，避免为 antd 的打开/关闭动画等待数秒
+    //（真实动画在覆盖率插桩下会放大到数十秒，进而拖垮 vitest worker 的 RPC 心跳）
+    vi.spyOn(Modal, 'confirm').mockImplementation((cfg: any) => {
+      void cfg?.onOk?.();
+      return { destroy: vi.fn(), update: vi.fn() } as any;
+    });
+  });
+
   it('删除某版本最后一条后自动回到「全部」并提示，且不再残留该版本选项', async () => {
     renderSummary();
     await screen.findByText('内容A');
@@ -163,9 +173,6 @@ describe('删除与回落', () => {
     // 让下一次 load 返回剔除「内容C」的列表
     vi.mocked(api.listRequirements).mockResolvedValue(docs.filter(d => d.filename !== 'c.md') as any);
     fireEvent.click(document.querySelector('.anticon-delete')!.closest('button')!);
-
-    const confirmButton = await screen.findByRole('button', { name: '确认删除' });
-    fireEvent.click(confirmButton);
 
     expect(await screen.findByText('当前版本已无需求文档，已显示全部')).toBeInTheDocument();
     await waitFor(() => expect(visibleRows()).toEqual(['内容A', '内容B', '内容D', '内容E']));
@@ -180,7 +187,6 @@ describe('删除与回落', () => {
     await screen.findByText('内容A');
 
     fireEvent.click(document.querySelector('.anticon-delete')!.closest('button')!);
-    fireEvent.click(await screen.findByRole('button', { name: '确认删除' }));
 
     expect(await screen.findByText('删除失败')).toBeInTheDocument();
     await waitFor(() => expect(visibleRows()).toHaveLength(5));

@@ -3,7 +3,7 @@
 覆盖 ``/api/ontologies/{id}/data-engines`` 的 **正常、异常、边界**：
 
 - list / create / update / delete（含重名 400、不存在 404）；
-- ``POST /{engine}/analyze-mapping``（成功、无 LLM Key 400、LLM 返回不可解析的 200 软失败、
+- ``POST /{engine}/analyze-mapping``（成功、无 LLM Key 503、LLM 返回不可解析的 200 软失败、
   字段清单外的映射被清洗并入 issues、引擎/行为不存在 404）；
 - ``POST /{engine}/call``（转发目标与参数原样透传）。
 
@@ -161,10 +161,12 @@ class EngineApiCase(unittest.TestCase):
         self.assertEqual(len(body["issues"]), 1)
         self.assertEqual(self.data.data_engines[0].input_mapping, {"orderNo": "order_no"})
 
-    def test_analyze_mapping_without_llm_key_400(self):
+    def test_analyze_mapping_without_llm_key_503(self):
+        """未配置模型是部署缺配置，按 errors.NotConfiguredError 语义返回 503（非 400）。"""
         with self.llm_patch(None, None):
             r = self.client.post(f"{BASE}/order_engine/analyze-mapping", json={})
-        self.assertEqual(r.status_code, 400, r.text)
+        self.assertEqual(r.status_code, 503, r.text)
+        self.assertIn("未配置 LLM API Key", r.json()["message"])
         self.save.assert_not_called()
 
     def test_analyze_mapping_unparsable_reply_is_soft_failure(self):

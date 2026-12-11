@@ -4,7 +4,7 @@
  * 自原 `client.ts` 拆出，行为不变；各领域模块（scenarios/ontologies/...）复用同一 `request`，
  * 避免每个模块各写一份 fetch 与错误处理。
  */
-import { extractErrorMessage } from './http-error';
+import { ApiError, extractErrorMessage } from './http-error';
 
 const API_BASE = ''; // 使用相对路径，由 Nginx 代理到后端
 
@@ -18,7 +18,7 @@ export async function request<T>(path: string, options?: RequestInit): Promise<T
   });
   if (!res.ok) {
     const body = await res.json().catch(() => null);
-    throw new Error(extractErrorMessage(body, res.status));
+    throw new ApiError(extractErrorMessage(body, res.status), res.status, body);
   }
   return res.json();
 }

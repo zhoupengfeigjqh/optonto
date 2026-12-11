@@ -4,7 +4,7 @@
 1. 可被 ``OntologyData`` 解析为完整字典；
 2. 通过保存期跨字段校验（概念/关系/行为/规则）；
 3. 行为与函数的 ``response`` 只描述业务数据（统一信封由系统包装），
-   查询类行为使用 ``result`` 字段而不是根数组。
+   返回数组的行为使用 ``result`` 字段而不是根数组。
 """
 
 import sys
@@ -56,14 +56,16 @@ class TestOntologyTemplate(unittest.TestCase):
             validators.validate_rule_design(rule, self.data)
 
     def test_行为返回只描述业务数据(self) -> None:
-        queries = [b for b in self.data.behaviors if b.op_type == "query"]
-        self.assertTrue(queries, "模板应保留一个 query 行为示例")
+        # 模板以「创建类 command」承载 result 数组示例（见模板 behaviors 段注释：
+        # 形态由数据库操作语义决定，不按 query/command 二分），故不按 op_type 筛选。
+        array_results = [b for b in self.data.behaviors if "result" in b.response]
+        self.assertTrue(array_results, "模板应保留一个返回 result 数组的行为示例")
         for behavior in self.data.behaviors:
             self.assertNotIn("code", behavior.response)
             self.assertNotIn("data", behavior.response)
-        for query in queries:
-            self.assertEqual(query.response["result"]["type"], "array")
-            self.assertIn("items", query.response["result"])
+        for behavior in array_results:
+            self.assertEqual(behavior.response["result"]["type"], "array")
+            self.assertIn("items", behavior.response["result"])
 
     def test_函数返回只描述业务数据(self) -> None:
         for function in self.data.functions:

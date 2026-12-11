@@ -17,6 +17,30 @@ export interface ApiErrorBody {
   error?: string;
 }
 
+/**
+ * 后端返回的非 2xx 响应。
+ *
+ * 继承 `Error` 以兼容既有的 `catch (e) => message.error(e.message)` 调用点，
+ * 同时保留 `status` —— 前端据此按语义分支（例如 404 = 确实没有），
+ * 而不是去匹配错误文案（文案一改判断就失效）。
+ */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly body: unknown;
+
+  constructor(message: string, status: number, body: unknown = null) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.body = body;
+  }
+}
+
+/** 资源确实不存在（404）：用于区分「还没生成」与「请求失败」。 */
+export function isNotFound(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 404;
+}
+
 /** 从错误响应体提取可读信息；无法识别时回退到状态码文案。 */
 export function extractErrorMessage(body: unknown, status: number): string {
   const b = (body ?? {}) as ApiErrorBody;

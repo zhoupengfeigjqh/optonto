@@ -4,6 +4,7 @@ import { useEffect, useState, useMemo } from 'react';
 import { Button, Modal, Select, message, Spin } from 'antd';
 import { ArrowLeftOutlined, SaveOutlined, RobotOutlined, EyeOutlined } from '@ant-design/icons';
 import { getRequirementFile, saveRequirementFile, generateOntology, getOntologyTemplateSections } from '@/api/client';
+import { isNotFound } from '@/api/http-error';
 import { renderMarkdown } from '@/lib/markdown';
 import MarkdownEditor from '@/components/MarkdownEditor';
 import CodeMirror from '@uiw/react-codemirror';
@@ -35,10 +36,13 @@ export default function RequirementViewer({ threadId, filename, onBack, scenario
   const [ontologyLoading, setOntologyLoading] = useState(false);
   const [sections, setSections] = useState<string[]>([]);
   const [selectedSections, setSelectedSections] = useState<string[]>([]);
+  const [sectionsError, setSectionsError] = useState('');
+  const [sectionsRetry, setSectionsRetry] = useState(0);
 
   // 模板一级目录（后端动态解析）；默认全选，并用 localStorage 记忆上次勾选
   useEffect(() => {
     let cancelled = false;
+    setSectionsError('');
     getOntologyTemplateSections()
       .then(res => {
         if (cancelled) return;
@@ -51,9 +55,13 @@ export default function RequirementViewer({ threadId, filename, onBack, scenario
         } catch { /* ignore */ }
         setSelectedSections(saved.length ? saved : all);
       })
-      .catch(() => { /* 模板不可用时静默降级为「不限」 */ });
+      .catch((e: any) => {
+        if (cancelled) return;
+        // 不能静默降级：目录列表拿不到时「确认生成」会一直是灰的，必须说明原因并可重试
+        setSectionsError(e?.message || '未知错误');
+      });
     return () => { cancelled = true; };
-  }, []);
+  }, [sectionsRetry]);
 
   const load = async () => {
     setLoading(true);
@@ -97,8 +105,12 @@ export default function RequirementViewer({ threadId, filename, onBack, scenario
       const parts = Object.entries(result.stats)
         .filter(([, v]) => v > 0)
         .map(([k, v]) => `${KEY_LABELS[k] ?? k}:${v}`);
-      const detail = parts.length ? `（${parts.join(' ')}）` : '（各一级目录均无内容）';
-      message.success(`已生成 ${result.filename}${detail}`);
+      if (parts.length) {
+        message.success(`已生成 ${result.filename}（${parts.join(' ')}）`);
+      } else {
+        // 生成成功但内容为空不能报 success：用户会以为本体已就绪，实际部署不到任何东西
+        message.warning(`已生成 ${result.filename}，但各一级目录均无内容，请检查需求文档`);
+      }
     } catch (e: any) {
       message.error('生成本体失败: ' + e.message);
     } finally {
@@ -116,7 +128,8 @@ export default function RequirementViewer({ threadId, filename, onBack, scenario
       const file = await getRequirementFile(threadId, yamlFilename, scenarioName, ontologyName);
       setOntologyDoc(splitDoc(file.content));
     } catch (e: any) {
-      if (e.message.includes('不存在')) {
+      // 404 = 还没生成；其他（网络/500）必须报错，否则会把「加载失败」误报成「尚未生成」
+      if (isNotFound(e)) {
         setOntologyDoc(null);
       } else {
         message.error('加载本体失败: ' + e.message);
@@ -197,19 +210,33 @@ export default function RequirementViewer({ threadId, filename, onBack, scenario
             <p className="text-text-secondary text-sm mb-1">
               生成范围（模板一级目录）<span className="text-text-muted text-xs"> · 只加载勾选的目录，避免生成与本文件无关的内容</span>
             </p>
-            <Select
-              mode="multiple"
-              style={{ width: '100%' }}
-              placeholder="选择要生成的一级目录"
-              value={selectedSections}
-              onChange={setSelectedSections}
-              loading={sections.length === 0}
-              maxTagCount="responsive"
-              options={sections.map(s => ({ value: s, label: KEY_LABELS[s] ? `${KEY_LABELS[s]}（${s}）` : s }))}
-            />
-            <p className="text-text-muted text-xs mt-1">
-              metadata（元数据）恒生成，无需勾选；至少选择一项（默认全选，等价加载完整模板）。
-            </p>
+            {sectionsError ? (
+              <div className="rounded border border-red-500/30 bg-red-500/10 p-3">
+                <p className="text-red-400 text-sm">无法加载可选目录：{sectionsError}</p>
+                <p className="text-text-muted text-xs mt-1">
+                  没有目录列表就无法选择生成范围，「确认生成」将保持不可用。
+                </p>
+                <Button size="small" className="mt-2" onClick={() => setSectionsRetry(n => n + 1)}>
+                  重试
+                </Button>
+              </div>
+            ) : (
+              <>
+                <Select
+                  mode="multiple"
+                  style={{ width: '100%' }}
+                  placeholder="选择要生成的一级目录"
+                  value={selectedSections}
+                  onChange={setSelectedSections}
+                  loading={sections.length === 0}
+                  maxTagCount="responsive"
+                  options={sections.map(s => ({ value: s, label: KEY_LABELS[s] ? `${KEY_LABELS[s]}（${s}）` : s }))}
+                />
+                <p className="text-text-muted text-xs mt-1">
+                  metadata（元数据）恒生成，无需勾选；至少选择一项（默认全选，等价加载完整模板）。
+                </p>
+              </>
+            )}
           </div>
           <div className="bg-amber-500/10 border border-amber-500/30 rounded-lg p-3">
             <p className="text-amber-400 text-sm font-semibold">⚠ 警告</p>

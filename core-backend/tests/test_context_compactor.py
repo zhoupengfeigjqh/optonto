@@ -226,6 +226,9 @@ class CompressThreadTest(unittest.TestCase):
         self._patch = patch.object(thread_store, "DEMAND_THREADS_DIR", Path(self._tmp.name))
         self._patch.start()
         self.thread = make_thread(71)
+        # 压缩改为按字段增量写盘（thread_store.patch_thread），要求线程已存在于磁盘；
+        # 本组用例断言的就是落盘结果，故先落盘一次。
+        thread_store.save_thread(self.thread)
         self.plan = cc.plan_compaction(self.thread)
         self.assertTrue(self.plan)
         self.before_len = len(self.thread["messages"])

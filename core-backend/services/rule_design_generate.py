@@ -17,7 +17,7 @@ import os
 import time
 from typing import Any
 
-from errors import InvalidInputError, InternalError
+from errors import InternalError, InvalidInputError, NotConfiguredError
 from llm_utils import llm_json, load_env
 from prompts import RULE_DESIGN_GENERATE_PROMPT, RULE_DESIGN_GENERATE_SYSTEM_PROMPT
 from schemas import (
@@ -309,7 +309,7 @@ async def generate_rule_design(rule: RuleItem, data: OntologyData) -> dict:
 
     if result is None:
         if stripped is None:
-            raise InternalError("未配置 LLM API Key，无法智能生成")
+            raise NotConfiguredError("未配置 LLM API Key，无法智能生成")
         raise InvalidInputError("生成结果格式异常，请重试")
 
     design, repair_warnings, dropped = repair_generated_design(result, rule, data)

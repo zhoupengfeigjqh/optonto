@@ -9,7 +9,7 @@ import json
 from fastapi import APIRouter
 from pydantic import BaseModel
 
-from errors import DomainError, InternalError, InvalidInputError, NotFoundError
+from errors import DomainError, InternalError, NotConfiguredError, NotFoundError
 
 from dependencies import get_ontology_names
 from schemas import DataEngineItem
@@ -100,7 +100,7 @@ async def analyze_mapping(ontology_id: str, engine_name: str, body: AnalyzeMappi
         result, stripped = await llm_json(MAPPING_ANALYSIS_SYSTEM_PROMPT, prompt, 0.3)
         if result is None:
             if stripped is None:
-                raise InvalidInputError("未配置 LLM API Key，无法进行智能映射")
+                raise NotConfiguredError("未配置 LLM API Key，无法进行智能映射")
             # LLM 返回不可解析：属"分析结果"软失败，保持 200 + status=error 的既有前端契约
             return {"status": "error", "message": f"LLM 返回格式异常: {stripped[:200]}", "issues": []}
 

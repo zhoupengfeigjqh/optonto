@@ -411,7 +411,7 @@ async def compress_thread(thread_id: str, thread: dict, plan: dict) -> dict:
         ctx = dict(thread.get("context") or {})
         history = list(ctx.get("history") or [])
         history.append({"covered_until": covered_to, "archived_rounds": archived_rounds, "at": now})
-        thread["context"] = {
+        context = {
             "summary": summary,
             "covered_until": covered_to,
             "summary_tokens": estimate_tokens(summary),
@@ -419,9 +419,14 @@ async def compress_thread(thread_id: str, thread: dict, plan: dict) -> dict:
             "updated_at": now,
             "history": history[-10:],
         }
-        thread["digest"] = merge_digest(thread.get("digest"), digest_diff)
+        digest = merge_digest(thread.get("digest"), digest_diff)
+        # 只写 context / digest 两段：本函数跨越两次 LLM 调用，整份回写会覆盖
+        # 期间追加的对话消息（见 thread_store 增量写入说明）。内存对象同步更新，
+        # 供调用方在本函数返回后继续读到新摘要。
+        thread_store.patch_thread(thread_id, context=context, digest=digest)
+        thread["context"] = context
+        thread["digest"] = digest
         thread["updated_at"] = now
-        thread_store.save_thread(thread)
 
         logger.info(
             "需求对话归档完成 thread=%s 归档轮数=%s 摘要tokens=%s",
