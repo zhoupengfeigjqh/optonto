@@ -3,8 +3,23 @@ import { request } from './http';
 
 export interface DeployDoc { md: string; yaml: string; thread_id: string; thread_title: string }
 
+/** 存档健康状况：stale 表示三个文件由不同批次写出，内容不可信 */
+export interface VersionHealth {
+  exists: boolean;
+  stale: boolean;
+  reason: string;
+  spread_seconds: number;
+}
+
+export interface DeployVersion {
+  version: string;
+  docs: DeployDoc[];
+  count: number;
+  health?: VersionHealth;
+}
+
 export const getDeployVersions = (ontologyId: string) =>
-  request<{ versions: { version: string; docs: DeployDoc[]; count: number }[] }>(`/api/ontologies/${ontologyId}/deploy/versions`);
+  request<{ versions: DeployVersion[] }>(`/api/ontologies/${ontologyId}/deploy/versions`);
 
 export const getDeployPreview = (ontologyId: string, version: string) =>
   request<{ version: string; docs: DeployDoc[]; merged: Record<string, any>; stats: Record<string, number> }>(

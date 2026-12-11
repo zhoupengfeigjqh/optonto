@@ -85,6 +85,8 @@ export default defineConfig({
         'src/components/Design/behavior-response.ts',
         // 2026-12-07 接口入参必填方式（and/or）的 schema 预览投影
         'src/components/Design/database-config/interface-schema-view.ts',
+        // 2026-12-11 部署合并体检文案（同名丢弃 / 跨字段校验问题），纯函数配齐单测
+        'src/components/Design/deploy-merge.ts',
       ],
       exclude: ['src/**/*.{test,spec}.{ts,tsx}', 'src/test/**'],
       thresholds: {

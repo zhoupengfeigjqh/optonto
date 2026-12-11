@@ -139,6 +139,28 @@ def copy_file(src: Path, dst: Path) -> bool:
     return True
 
 
+def replace_file(src: Path, dst: Path) -> bool:
+    """用 ``src`` 原子替换 ``dst``（同文件系统）；源不存在返回 False。
+
+    供「先在临时目录组装多次写入的产物、再一次性落地」的场景使用：
+    调用方先把半成品写在同目录的临时目录里，最后逐个替换目标文件，
+    中途失败时目标目录保持原样（不会出现只换了一半的目录）。
+    """
+    if not src.exists():
+        return False
+    ensure_dir(dst.parent)
+    os.replace(src, dst)
+    return True
+
+
+def mtime(path: Path) -> float:
+    """文件修改时间（Unix 秒）；不存在或不可读返回 0.0（不抛异常）。"""
+    try:
+        return path.stat().st_mtime
+    except OSError:
+        return 0.0
+
+
 def parse_yaml(text: str, default: Any = None) -> Any:
     """解析 YAML 文本；内容为空或解析失败时返回 ``default``（与 ``read_yaml`` 同口径）。
 

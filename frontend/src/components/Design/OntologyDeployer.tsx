@@ -8,10 +8,11 @@ import { yaml as yamlLang } from '@codemirror/lang-yaml';
 import { dump as dumpYaml } from 'js-yaml';
 import {
   getDeployVersions, getDeployPreview, deployOntology,
-  getDeployedOntology, checkVersionExists, getVersionPreview,
-  saveVersionToDisk, getDeployedVersion, DeployDoc,
+  getDeployedOntology, getVersionPreview,
+  saveVersionToDisk, getDeployedVersion, DeployVersion,
 } from '@/api/client';
 import { splitDoc, ALL, KEY_LABELS } from '@/utils/yaml-segments';
+import { formatMergeSkipped, MergeSkipped } from './deploy-merge';
 
 interface Props {
   ontologyId: string;
@@ -26,19 +27,29 @@ const STAT_LABELS: Record<string, string> = {
 };
 
 export default function OntologyDeployer({ ontologyId, activeTab }: Props) {
-  const [versions, setVersions] = useState<{ version: string; docs: DeployDoc[]; count: number }[]>([]);
+  const [versions, setVersions] = useState<DeployVersion[]>([]);
   const [version, setVersion] = useState<string>('');
   const [deployedVersion, setDeployedVersion] = useState<string>('');
-  const [versionExists, setVersionExists] = useState(false); // 是否已存档到 ontology_versions
-  const [versionExistsLoading, setVersionExistsLoading] = useState(false);
 
-  const [preview, setPreview] = useState<{ content: string; stats: Record<string, number> } | null>(null);
+  const [preview, setPreview] = useState<{
+    content: string;
+    stats: Record<string, number>;
+    skipped?: MergeSkipped;
+  } | null>(null);
   const [previewSource, setPreviewSource] = useState<PreviewSource>('thread');
   const [deploying, setDeploying] = useState(false);
   const [merging, setMerging] = useState(false);
   const [loadingVersions, setLoadingVersions] = useState(true);
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [activeKey, setActiveKey] = useState<string>(ALL);
+
+  // 存档状态与健康度都来自 /deploy/versions 的 health —— 不再单独发一次 version-exists 请求：
+  // 那次请求失败时旧代码把它当成「未存档」，会点亮「本体合并」并覆盖已有存档。
+  const currentHealth = useMemo(
+    () => versions.find(v => v.version === version)?.health,
+    [versions, version],
+  );
+  const archived = !!currentHealth?.exists;
 
   // ── 加载版本列表 ──
   const loadVersions = useCallback(async () => {
@@ -60,52 +71,34 @@ export default function OntologyDeployer({ ontologyId, activeTab }: Props) {
     }
   }, [ontologyId, version]);
 
-  // ── 检查版本是否已存档 ──
-  const checkVersion = useCallback(async (v: string) => {
-    if (!v) return;
-    setVersionExistsLoading(true);
-    try {
-      const res = await checkVersionExists(ontologyId, v);
-      setVersionExists(res.exists);
-    } catch {
-      setVersionExists(false);
-    } finally {
-      setVersionExistsLoading(false);
-    }
-  }, [ontologyId]);
-
   // ── 加载预览（根据情况选择来源） ──
-  const loadPreview = useCallback(async (v: string) => {
+  const loadPreview = useCallback(async (v: string, isArchived: boolean) => {
     if (!v) return;
     setLoadingPreview(true);
     setPreview(null);
     setActiveKey(ALL);
     try {
-      // 情况 1：选中版本 = 当前部署版本 → 展示部署目录下的 yaml
+      // 情况 1：选中版本 = 当前部署版本 → 直接展示部署目录下的原始 yaml
       if (v === deployedVersion) {
         const res = await getDeployedOntology(ontologyId);
-        const raw = dumpYaml({ content: res.content }, { noRefs: true, lineWidth: -1 });
-        // 直接用部署目录的原始 yaml 内容
         setPreview({ content: res.content, stats: {} });
         setPreviewSource('deployed');
         return;
       }
 
-      // 情况 2：版本已存档 → 从 version 目录读取
-      const { exists } = await checkVersionExists(ontologyId, v);
-      setVersionExists(exists);
-      if (exists) {
+      // 情况 2：版本已存档 → 从版本目录读取已合并好的产物
+      if (isArchived) {
         const res = await getVersionPreview(ontologyId, v);
         const content = dumpYaml(res.merged, { noRefs: true, lineWidth: -1 });
-        setPreview({ content, stats: res.stats });
+        setPreview({ content, stats: res.stats, skipped: res.merged?.metadata?.merge_skipped });
         setPreviewSource('version-dir');
         return;
       }
 
-      // 情况 3：版本未存档 → 从 thread 合并
+      // 情况 3：版本未存档 → 从 thread 分片现场合并
       const res = await getDeployPreview(ontologyId, v);
       const content = dumpYaml(res.merged, { noRefs: true, lineWidth: -1 });
-      setPreview({ content, stats: res.stats });
+      setPreview({ content, stats: res.stats, skipped: res.merged?.metadata?.merge_skipped });
       setPreviewSource('thread');
     } catch (e: any) {
       message.error('加载预览失败: ' + e.message);
@@ -115,13 +108,10 @@ export default function OntologyDeployer({ ontologyId, activeTab }: Props) {
     }
   }, [ontologyId, deployedVersion]);
 
-  // 版本变化时重新加载
+  // 版本（或其存档状态）变化时重新加载
   useEffect(() => {
-    if (version) {
-      checkVersion(version);
-      loadPreview(version);
-    }
-  }, [version, ontologyId, deployedVersion]);
+    if (version) loadPreview(version, archived);
+  }, [version, ontologyId, deployedVersion, archived, loadPreview]);
 
   // 首次加载
   useEffect(() => {
@@ -139,10 +129,15 @@ export default function OntologyDeployer({ ontologyId, activeTab }: Props) {
     ? Object.entries(preview.stats).filter(([, n]) => n > 0).map(([k, n]) => `${STAT_LABELS[k] ?? k}:${n}`).join(' ')
     : '';
 
+  /** 合并时被丢弃的同名条目——此前只落在 metadata 里，界面完全看不到 */
+  const mergeNotice = formatMergeSkipped(preview?.skipped);
+
   // ── 按钮状态 ──
   const isCurrentDeployed = version === deployedVersion && !!deployedVersion;
-  const canMerge = !isCurrentDeployed && !versionExists && !!preview && !versionExistsLoading;
-  const canDeploy = !isCurrentDeployed && versionExists && !!preview && !versionExistsLoading;
+  const canMerge = !isCurrentDeployed && !archived && !!preview;
+  // 存档由不同批次拼接而成（stale）时禁止部署：先把不可信内容推到线上没有任何好处，
+  // 重新执行一次「本体合并」即可覆盖它。
+  const canDeploy = !isCurrentDeployed && archived && !!preview && !currentHealth?.stale;
 
   // ── 本体合并 ──
   const handleMerge = async () => {
@@ -164,7 +159,8 @@ export default function OntologyDeployer({ ontologyId, activeTab }: Props) {
         try {
           const res = await saveVersionToDisk(ontologyId, version);
           message.success(res.message);
-          setVersionExists(true);
+          // 刷新版本列表：存档状态（archived）与健康标志都来自这里
+          await loadVersions();
           // 重新从 version 目录加载预览
           setLoadingPreview(true);
           try {
@@ -207,8 +203,6 @@ export default function OntologyDeployer({ ontologyId, activeTab }: Props) {
           const res = await deployOntology(ontologyId, version);
           message.success(res.message);
           setDeployedVersion(version);
-          // 重新检查版本状态
-          await checkVersion(version);
           // 以 deployed 来源重新加载预览
           setLoadingPreview(true);
           try {
@@ -232,10 +226,13 @@ export default function OntologyDeployer({ ontologyId, activeTab }: Props) {
   // ── 渲染提示文本 ──
   const renderHint = () => {
     if (!version) return '';
+    if (currentHealth?.stale) {
+      return `⚠ 版本「${version}」的存档不可信：${currentHealth.reason}。请重新执行「本体合并」覆盖它。`;
+    }
     if (isCurrentDeployed) {
       return `当前部署版本「${deployedVersion}」，展示已部署的本体内容。如需部署其他版本，请选择其他版本。`;
     }
-    if (versionExists) {
+    if (archived) {
       return `版本「${version}」已存档，展示已保存的本体内容。点击「部署」将其部署为当前版本。`;
     }
     return `版本「${version}」尚未存档，展示 thread 合并后的预览。点击「本体合并」将结果保存到版本目录。`;
@@ -254,7 +251,7 @@ export default function OntologyDeployer({ ontologyId, activeTab }: Props) {
             loading={loadingVersions}
             options={versions.map(v => ({
               value: v.version,
-              label: `${v.version || '（无版本）'}${v.version === deployedVersion ? ' ✅ 当前部署' : ''} · ${v.count} 个分片`,
+              label: `${v.version || '（无版本）'}${v.health?.stale ? ' ⚠ 存档不一致' : ''}${v.version === deployedVersion ? ' ✅ 当前部署' : ''} · ${v.count} 个分片`,
             }))}
           />
           <Button
@@ -280,7 +277,7 @@ export default function OntologyDeployer({ ontologyId, activeTab }: Props) {
 
       <p className="text-text-muted text-xs mb-3">{renderHint()}</p>
 
-      {loadingVersions || loadingPreview || versionExistsLoading ? (
+      {loadingVersions || loadingPreview ? (
         <div className="flex items-center justify-center h-64"><Spin /></div>
       ) : !preview ? (
         <div className="py-10 text-center text-text-muted text-sm">
@@ -290,6 +287,11 @@ export default function OntologyDeployer({ ontologyId, activeTab }: Props) {
         </div>
       ) : (
         <>
+          {mergeNotice && (
+            <div className="mb-2 rounded border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-300">
+              ⚠ {mergeNotice}
+            </div>
+          )}
           <div className="mb-3 flex flex-wrap items-center gap-2">
             {previewSource === 'thread' && currentDocs.map(d => (
               <span key={d.md} className="px-2 py-0.5 text-xs rounded bg-dark-card border border-dark-border text-text-secondary">

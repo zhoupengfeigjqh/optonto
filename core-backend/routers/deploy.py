@@ -28,13 +28,11 @@ from services import (
     deployed_version_of,
     files_fingerprint,
     load_ontology_version,
-    ontology_registry,
     ontology_yaml_text,
-    read_ontology_yaml_dict,
     save_ontology_version,
     thread_store,
     version_exists,
-    write_ontology_yaml_dict,
+    version_health,
 )
 
 router = APIRouter(prefix="/api/ontologies/{ontology_id}/deploy", tags=["本体部署"])
@@ -158,11 +156,20 @@ def _resolve_version_docs(ontology_name: str, version: str) -> tuple[list[dict],
 
 @router.get("/versions")
 async def list_deploy_versions(ontology_id: str):
-    """列出该本体所有「至少有一个已生成 yaml」的版本及其文档明细。"""
-    _, ontology_name = await get_ontology_names(ontology_id)
+    """列出该本体所有「至少有一个已生成 yaml」的版本、文档明细与存档健康状况。
+
+    ``health.stale=True`` 表示该版本的存档由不同批次拼接而成（内容与 metadata
+    可能互相矛盾），前端据此提示重新执行「本体合并」。
+    """
+    sc_name, ontology_name = await get_ontology_names(ontology_id)
     by_version = _collect_version_docs(ontology_name)
     versions = [
-        {"version": v, "docs": docs, "count": len(docs)}
+        {
+            "version": v,
+            "docs": docs,
+            "count": len(docs),
+            "health": version_health(sc_name, ontology_name, v),
+        }
         for v, docs in sorted(by_version.items(), reverse=True)
     ]
     return {"versions": versions}
@@ -259,9 +266,9 @@ async def get_deployed_version_info(ontology_id: str):
 async def deploy_ontology(ontology_id: str, body: dict):
     """部署指定版本到 onto_market/{scenario}/{ontology}/。
 
-    1. 先备份当前部署的三个文件到 ontology_versions/{当前部署版本}/
-    2. 再将 ontology_versions/{目标版本}/ 的三个文件复制到部署目录
-    3. 更新 metadata 中的 deployed_version
+    1. 备份当前部署到 ``_backups/{当前版本}-{时间戳}/``（与版本存档分目录，不改写历史）；
+    2. 把 ``ontology_versions/{目标版本}/`` 的三个文件原子换到部署目录——
+       身份四元组与 ``deployed_version`` 在同一批替换里落地。
     """
     sc_name, ontology_name = await get_ontology_names(ontology_id)
     version = (body.get("version") or "").strip()
@@ -275,23 +282,14 @@ async def deploy_ontology(ontology_id: str, body: dict):
     # 获取当前部署版本
     current_deployed_version = _get_deployed_version(sc_name, ontology_name)
 
-    # 1. 备份当前部署到版本目录
+    # 1. 备份当前部署：写到 _backups/{version}-{时间戳}/，不碰 ontology_versions/
+    #    （旧实现备份进版本存档目录，会把「已发布的 1.2」改写成部署瞬间的现状）
     if current_deployed_version:
         backup_deploy_to_version(sc_name, ontology_name, current_deployed_version)
 
-    # 2. 从版本目录复制到部署目录
+    # 2. 版本目录三个文件原子换到部署目录：身份回刷与 deployed_version 在同一批替换里落地，
+    #    中途失败部署目录保持原样（不再出现「文件是新版、版本号是旧版」的现场）
     copy_ontology_to_deploy(sc_name, ontology_name, version)
-
-    # 2.5 身份回刷：部署文件来自版本存档，其 metadata 可能是"存档之后改过名"的旧值
-    #（身份唯一读取来源 = ontology.yaml.metadata，落后会让清单/路由跳过本本体）
-    ontology_registry.refresh_identity_metadata(sc_name, ontology_name)
-
-    # 3. 更新 ontology.yaml 中的 deployed_version
-    raw = read_ontology_yaml_dict(sc_name, ontology_name)
-    if not isinstance(raw.get("metadata"), dict):
-        raw["metadata"] = {}
-    raw["metadata"]["deployed_version"] = version
-    write_ontology_yaml_dict(sc_name, ontology_name, raw)
 
     # 统计数据
     merged = load_ontology_version(sc_name, ontology_name, version)

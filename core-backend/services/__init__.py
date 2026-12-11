@@ -311,33 +311,36 @@ def write_yaml_raw(scenario_name: str, ontology_name: str, content: str) -> None
     _invalidate_ontology_cache(scenario_name, ontology_name)
 
 
-# ─── Ontology Versions（版本存档目录管理） ──────────────────────────────────────
-
-
-def _get_ontology_versions_dir(scenario_name: str, ontology_name: str) -> Path:
-    """获取本体版本存档目录路径（与 ontology.yaml 同级的 ontology_versions/）。"""
-    return get_ontology_dir(scenario_name, ontology_name) / "ontology_versions"
-
-
-def _get_version_dir(scenario_name: str, ontology_name: str, version: str) -> Path:
-    """获取指定版本的存档目录路径。"""
-    return _get_ontology_versions_dir(scenario_name, ontology_name) / version
-
-
-def version_exists(scenario_name: str, ontology_name: str, version: str) -> bool:
-    """检查指定版本是否已存档（三个文件均存在才算）。"""
-    vdir = _get_version_dir(scenario_name, ontology_name, version)
-    return all(fs_store.exists(vdir / f) for f in ("ontology.yaml", "securities.yaml", "data_engines.yaml"))
+# ─── Ontology Versions（版本存档 / 部署落地 / 部署前备份） ────────────────────────
+# 三种写盘语义各自独立，实现见 services.ontology_versions（部署绝不改写版本存档）。
+# 本模块只保留需要「本体数据组装」的两步（写入存档、读取存档），对外符号在此转发。
+from services.ontology_versions import (  # noqa: E402  （包内转发，避开初始化顺序）
+    DEPLOY_FILES as _DEPLOY_FILES,
+    backup_deploy_to_version,
+    copy_ontology_to_deploy,
+    version_dir as _get_version_dir,
+    version_exists,
+    version_health,
+)
 
 
 def save_ontology_version(scenario_name: str, ontology_name: str, version: str, data: OntologyData) -> None:
     """将合并后的本体数据保存到 ontology_versions/{version}/ 三个 yaml 文件。
 
     逻辑与 save_ontology_data 一致：数据引擎/安全管控拆写独立文件（共用 _prepare_split_output）。
+
+    先在版本目录下的临时目录组装、再逐个原子替换：中途失败不会留下「三个文件只写了一部分」
+    的版本目录（``version_exists`` 要求三文件齐全，半成品会被判成不存在，进而被反复覆盖）。
     """
     vdir = fs_store.ensure_dir(_get_version_dir(scenario_name, ontology_name, version))
-    ontology_dict, engines, securities = _prepare_split_output(data, scenario_name, ontology_name)
-    _write_split_files(vdir, ontology_dict, engines, securities)
+    staging = fs_store.ensure_dir(vdir / ".staging")
+    try:
+        ontology_dict, engines, securities = _prepare_split_output(data, scenario_name, ontology_name)
+        _write_split_files(staging, ontology_dict, engines, securities)
+        for fname in _DEPLOY_FILES:
+            fs_store.replace_file(staging / fname, vdir / fname)
+    finally:
+        fs_store.delete_tree(staging)
 
 
 def load_ontology_version(scenario_name: str, ontology_name: str, version: str) -> OntologyData:
@@ -351,30 +354,7 @@ def load_ontology_version(scenario_name: str, ontology_name: str, version: str) 
     return _load_from_dir(vdir)
 
 
-def copy_ontology_to_deploy(scenario_name: str, ontology_name: str, version: str) -> None:
-    """将 ontology_versions/{version}/ 的三个文件复制到部署目录，覆盖现有文件。"""
-    vdir = _get_version_dir(scenario_name, ontology_name, version)
-    if not fs_store.exists(vdir):
-        raise FileNotFoundError(f"版本目录不存在: {vdir}")
 
-    deploy_dir = fs_store.ensure_dir(get_ontology_dir(scenario_name, ontology_name))
-
-    for fname in ("ontology.yaml", "securities.yaml", "data_engines.yaml"):
-        fs_store.copy_file(vdir / fname, deploy_dir / fname)
-
-
-def backup_deploy_to_version(scenario_name: str, ontology_name: str, version: str) -> None:
-    """将当前部署目录的三个文件备份到 ontology_versions/{version}/。
-
-    用于部署前备份当前版本。如目标版本目录已存在则覆盖。
-    """
-    if not version:
-        return
-    vdir = fs_store.ensure_dir(_get_version_dir(scenario_name, ontology_name, version))
-
-    deploy_dir = get_ontology_dir(scenario_name, ontology_name)
-    for fname in ("ontology.yaml", "securities.yaml", "data_engines.yaml"):
-        fs_store.copy_file(deploy_dir / fname, vdir / fname)
 
 
 def list_ontology_yaml_files(scenario_name: str, ontology_name: str) -> list[dict]:
