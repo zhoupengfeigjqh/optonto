@@ -40,6 +40,7 @@ from timeouts import (  # noqa: E402
     MCP_CALL_TIMEOUT_S,
     MCP_CONNECT_TIMEOUT_S,
 )
+from tool_spec import ToolSpec  # noqa: E402
 from tool_contract import (  # noqa: E402
     CATEGORY_BEHAVIOR,
     CATEGORY_FUNCTION,
@@ -70,4 +71,5 @@ __all__ = [
     "related_concepts",
     "upstream_of",
     "with_ontology_scope",
+    "ToolSpec",
 ]

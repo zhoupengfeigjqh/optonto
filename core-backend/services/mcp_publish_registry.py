@@ -13,6 +13,7 @@
 """
 
 import json
+import logging
 import os
 import re
 import secrets
@@ -27,6 +28,8 @@ from services.mcp_contract_bridge import (
     PUBLISH_KIND_BEHAVIOR as KIND_BEHAVIOR,
     PUBLISH_KIND_ONTOLOGY_FUNCTION as KIND_ONTOLOGY_FUNCTION,
 )
+
+logger = logging.getLogger(__name__)
 
 KINDS = (KIND_ONTOLOGY_FUNCTION, KIND_BEHAVIOR)
 
@@ -157,7 +160,7 @@ def validate_ontology_id(value) -> str:
     return oid
 
 
-# ─── 工具清单编译（发布快照；约束编译唯一实现在 mcp-shared/tool_contract）────────
+# ─── 工具清单编译（发布快照；工具事实唯一实现在 mcp-shared/tool_spec）────────────
 
 # 统一信封说明（追加到 description 尾部；response 声明描述的是 data 内容）
 _ENVELOPE_NOTE = "。返回为统一信封 {\"success\": bool, \"data\": 业务数据, \"error\": 业务失败信息}"
@@ -165,12 +168,6 @@ _BEHAVIOR_ENVELOPE_NOTE = (
     "。返回为统一信封 {\"success\": bool, \"data\": 业务数据, \"error\": 业务失败信息}；"
     "业务系统明确拒绝时 success=false（重试无效），不可达/超时/5xx 以错误形式抛出"
 )
-
-
-def _description(item: dict, ontology_name: str, note: str) -> str:
-    parts = [p for p in (item.get("title"), item.get("description")) if p]
-    desc = "：".join(parts) if parts else str(item.get("name"))
-    return f"{desc}（本体「{ontology_name}」）" + note
 
 
 def compile_tools(ontology_id: str, kind: str, items: list[str]) -> tuple[str, list[dict]]:
@@ -190,8 +187,8 @@ def compile_tools(ontology_id: str, kind: str, items: list[str]) -> tuple[str, l
     from repositories.metadata import get_ontology_name_by_id
     from services import load_ontology_data
     from services.mcp_contract_bridge import (
-        CATEGORY_BEHAVIOR, CATEGORY_FUNCTION, behavior_concept_names,
-        params_to_input_schema, ready_behavior_names, related_concepts,
+        CATEGORY_BEHAVIOR, CATEGORY_FUNCTION, ToolSpec,
+        behavior_concept_names, related_concepts,
     )
 
     located = get_ontology_name_by_id(ontology_id)
@@ -204,7 +201,7 @@ def compile_tools(ontology_id: str, kind: str, items: list[str]) -> tuple[str, l
         # ── 本体行为分支：取本体 behaviors 段，编译入参 schema（ontology_id 必填 + 本体上下文元数据）
         # 契约 ⑥：未完成数据引擎映射的行为不可发布——工具清单是对 LLM 的可调用承诺，
         # "清单里有、调用必失败"就是违约。这里直接拒，不给"建了才发现用不了"。
-        ready = ready_behavior_names(data)
+        ready = ToolSpec.ready_names(data, CATEGORY_BEHAVIOR) or set()
         catalog = {b.get("name"): b for b in data.get("behaviors") or [] if isinstance(b, dict)}
         missing = [n for n in items if n not in catalog]
         if missing:
@@ -230,27 +227,24 @@ def compile_tools(ontology_id: str, kind: str, items: list[str]) -> tuple[str, l
     # 本体身份（发布时固化）：scope 是工具元数据，不是参数；工具名即行为/函数裸名，故不含 name
     scope = {"ontology_id": ontology_id, "scenario_id": meta.get("scenario_id"),
              "scenario_name": sc_name, "ontology_name": on_name}
-    tools: list[dict] = []
+    specs: list[ToolSpec] = []
     for name in items:
         item = catalog[name]
-        schema, _conflicts = params_to_input_schema(
-            item.get("params"), related_concepts(data, concepts_of(item)),
-            require_ontology_id=True,
-        )
-        # 注：2026-10-05 移除了旧的 `x-publish-service` 标记——它写进 inputSchema 但**无任何运行期消费者**
-        # （消费端按 x-category 判定归属），属"写而不读"的死数据，留在工具契约里只会让契约多一个无意义键。
-        # 2026-10-30：工具级元数据一律存**工具级字段**，不混进参数 schema——
-        # `title`（中文名，源自本体 title）、`category`（归类）、`ontologyScope`（本体身份四元组）；
-        # 三个 `x-` 扩展键由发布容器启动时投影（`mcp_app.tool_kwargs()`），快照不存。
-        tools.append({
-            "name": name,
-            "title": str(item.get("title") or ""),
-            "category": category,
-            "ontologyScope": {k: v for k, v in scope.items() if v is not None},
-            "description": _description(item, on_name, note),
-            "inputSchema": schema,
-        })
-    return on_name, tools
+        specs.append(ToolSpec.from_item(
+            item, ontology_name=on_name, category=category, note=note,
+            scope=scope, concepts=related_concepts(data, concepts_of(item)),
+        ))
+    # 约束冲突不再静默丢弃；发布仍继续（同名属性在不同概念里合法地有不同枚举，不能硬失败）。
+    for spec in specs:
+        if spec.conflicts:
+            logger.warning("发布工具 %s 的参数约束存在冲突，已取先扫到的定义：%s",
+                           spec.name, "；".join(spec.conflicts))
+    # 注：2026-10-05 移除了旧的 `x-publish-service` 标记——它写进 inputSchema 但**无任何运行期消费者**
+    # （消费端按 x-category 判定归属），属"写而不读"的死数据，留在工具契约里只会让契约多一个无意义键。
+    # 2026-10-30：工具级元数据一律存**工具级字段**，不混进参数 schema——
+    # `title`（中文名，源自本体 title）、`category`（归类）、`ontologyScope`（本体身份四元组）；
+    # 三个 `x-` 扩展键由发布容器启动时投影（`mcp_app.tool_kwargs()`），快照不存。
+    return on_name, [spec.to_snapshot() for spec in specs]
 
 
 # ─── 容器规格（收口：镜像/网络/端口/降权全来自常量，调用方无法越界）──────────────
