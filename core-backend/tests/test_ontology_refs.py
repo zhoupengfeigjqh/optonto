@@ -23,7 +23,7 @@ from schemas import (  # noqa: E402
     DataEngineItem,
     FunctionItem,
     OntologyData,
-    RelationItem,
+    ObjectRelationItem,
     RuleItem,
     SecurityItem,
 )
@@ -63,14 +63,14 @@ def sample_ontology(**over) -> OntologyData:
                 title="创建物料",
                 params={"name": "string"},
                 response={"id": "string"},
-                concept="Material",
+                related_concept="Material",
                 from_status="draft",
                 to_status="active",
             )
         ],
         # 以下章节**不得**进入引用内容（FR-006）
-        relations=[
-            RelationItem(name="hasPart", title="组成", source="Material", target="Material")
+        object_relations=[
+            ObjectRelationItem(name="hasPart", title="组成", source="Material", target="Material")
         ],
         rules=[RuleItem(name="materialRule", title="物料规则")],
         securities=[SecurityItem(action_name="createMaterial")],

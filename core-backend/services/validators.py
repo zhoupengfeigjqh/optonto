@@ -8,7 +8,7 @@
 处理器返回 422，会造成 400/422 契约分裂。
 """
 
-from errors import InvalidInputError
+from errors import ConflictError, InvalidInputError
 from schemas import (
     CONCEPT_RELATION_TYPES,
     RULE_OPERATOR_ARITY,
@@ -20,7 +20,7 @@ from schemas import (
     ConceptRelationItem,
     FunctionItem,
     OntologyData,
-    RelationItem,
+    ObjectRelationItem,
     RuleItem,
 )
 from services.concept_relations import DISJOINT_WITH, EQUIVALENT_CLASS, is_ancestor
@@ -150,27 +150,45 @@ def validate_behavior_status(behavior: BehaviorItem, data: OntologyData) -> None
 
     ``from_status`` / ``to_status`` 均为空 → 跳过（存量行为兼容，spec FR-008）。
     """
-    if behavior.concept and not any(c.name == behavior.concept for c in data.concepts):
-        raise InvalidInputError(f"关联概念不存在: {behavior.concept}")
+    if behavior.related_concept and not any(c.name == behavior.related_concept for c in data.concepts):
+        raise InvalidInputError(f"关联概念不存在: {behavior.related_concept}")
 
     from_status = (behavior.from_status or "").strip()
     to_status = (behavior.to_status or "").strip()
     if not from_status and not to_status:
         return
-    if not behavior.concept:
+    if not behavior.related_concept:
         raise InvalidInputError("声明状态跃迁前必须先选择关联概念")
-    enum = status_enum_of(data, behavior.concept)
+    enum = status_enum_of(data, behavior.related_concept)
     if not enum:
         raise InvalidInputError(
-            f"关联概念 {behavior.concept} 没有生命周期状态属性"
+            f"关联概念 {behavior.related_concept} 没有生命周期状态属性"
             "（需有 name=status、type=string 且填写了枚举值的属性），无法声明状态跃迁"
         )
     for label, value in (("源状态", from_status), ("目标状态", to_status)):
         if value and value not in enum:
             raise InvalidInputError(
-                f"{label}「{value}」不在概念 {behavior.concept} 的状态枚举内："
+                f"{label}「{value}」不在概念 {behavior.related_concept} 的状态枚举内："
                 + "、".join(str(e) for e in enum)
             )
+
+
+def validate_op_type(behavior: BehaviorItem) -> None:
+    """操作类型必填校验：``op_type`` 缺失却声明了写操作特征 → 400。
+
+    值域归一在 Pydantic 层（非法值静默变空串，运行期按 query 处理）。若模型把 ``command``
+    写成 ``Command`` / ``update``，会静默退化为只读——写操作变只读是语义反转，必须在保存期拦。
+    只看交叉特征（状态跃迁 / 影响行数返回），不按行为名猜测，避免误伤 Receive / Start 这类命名。
+    """
+    if behavior.op_type in ("command", "query"):
+        return
+    has_transition = bool((behavior.from_status or "").strip() or (behavior.to_status or "").strip())
+    returns_rows = "affected_rows" in (behavior.response or {})
+    if has_transition or returns_rows:
+        raise InvalidInputError(
+            f"行为 {behavior.name} 未声明合法的操作类型（op_type 只能是 command / query），"
+            "但声明了状态跃迁或影响行数返回，无法判定读写语义，请补全 op_type"
+        )
 
 
 def validate_related_functions(rule: RuleItem, data: OntologyData, extra_available: set[str] | None = None) -> None:
@@ -287,17 +305,17 @@ def validate_function_code(code: str) -> str | None:
     return "未找到 def run(params) 定义——函数代码须以 run 为统一入口（与公共函数同约定）"
 
 
-def validate_relation(relation: RelationItem, data: OntologyData) -> None:
-    """关系级校验：源/目标概念必须存在；声明了端点属性时该属性必须属于对应概念。
+def validate_object_relation(relation: ObjectRelationItem, data: OntologyData) -> None:
+    """对象关系级校验：源/目标概念必须存在；声明了端点属性时该属性必须属于对应概念。
 
-    与行为/规则同一强度（跨字段强耦合 → 400）：关系是本体里唯一的「跨概念连线」，
+    与行为/规则同一强度（跨字段强耦合 → 400）：对象关系是本体里唯一的「跨概念连线」，
     端点或端点属性悬空时，实例图/查询面会静默拿不到数据，必须在保存期拦截。
     """
     concept_names = {c.name for c in data.concepts if c.name}
     if relation.source and relation.source not in concept_names:
-        raise InvalidInputError(f"关系的源概念不存在: {relation.source}")
+        raise InvalidInputError(f"对象关系的源概念不存在: {relation.source}")
     if relation.target and relation.target not in concept_names:
-        raise InvalidInputError(f"关系的目标概念不存在: {relation.target}")
+        raise InvalidInputError(f"对象关系的目标概念不存在: {relation.target}")
 
     # 端点属性取**有效属性**：继承来的属性同样可以作为关系端点（spec 005）
     effective = effective_map(data.concepts)
@@ -309,7 +327,44 @@ def validate_relation(relation: RelationItem, data: OntologyData) -> None:
             continue
         attrs = {ra.attribute.name for ra in effective.get(concept_name, [])}
         if attr_name not in attrs:
-            raise InvalidInputError(f"关系{label}关联属性不存在: {concept_name}.{attr_name}")
+            raise InvalidInputError(f"对象关系{label}关联属性不存在: {concept_name}.{attr_name}")
+
+
+def validate_object_property_consistency(
+    relation: ObjectRelationItem,
+    data: OntologyData,
+    exclude_key: tuple[str, str, str] | None = None,
+) -> None:
+    """对象关系名即对象属性名：同名关系的属性特征必须完全一致。
+
+    语义：``source``/``target`` 是这个对象属性（OWL ObjectProperty）在某个概念对上的**使用点**，
+    ``name`` 才是属性本身。同一属性可以在多个概念对上复用（不同源概念可以同名），但
+    ``title`` / ``cardinality`` / ``relation_type`` 属于属性而非边，不同端点不得各写一套——
+    否则导出 OWL 时无法合并成一条 property（一个属性只有一组 characteristics）。
+
+    命中同名但特征不一致 → ``ConflictError``（HTTP 400，与既有「三元组重复」同码，避免前端契约分叉）。
+    """
+    if not relation.name:
+        return
+    for other in data.object_relations:
+        if other.name != relation.name:
+            continue
+        if exclude_key is not None and (other.source, other.name, other.target) == exclude_key:
+            continue
+        diffs: list[str] = []
+        if (other.title or "") != (relation.title or ""):
+            diffs.append(f"中文名「{other.title or '-'}」/「{relation.title or '-'}」")
+        if (other.cardinality or "") != (relation.cardinality or ""):
+            diffs.append(f"基数「{other.cardinality or '-'}」/「{relation.cardinality or '-'}」")
+        if sorted(other.relation_type or []) != sorted(relation.relation_type or []):
+            diffs.append(f"关系类型 {other.relation_type or []} / {relation.relation_type or []}")
+        if diffs:
+            raise ConflictError(
+                f"对象关系名即对象属性名：「{relation.name}」已存在"
+                f"（{other.source} → {other.target}），"
+                f"同名关系的属性特征必须一致（{'；'.join(diffs)}）。"
+                "若业务语义不同，请改用不同的关系名"
+            )
 
 
 def _effective_attr_type(data: OntologyData, concept_name: str, attr_name: str) -> str | None:
@@ -331,7 +386,7 @@ def validate_link_attributes(
     """关联概念属性（两端 join 字段）校验：同填同空、必须存在、两端类型一致。
 
     概念关系的关联概念属性**选填**（互斥/等价多数没有连接键）；对象关系仍由
-    ``validate_relation`` 按既有口径校验，本函数只服务概念关系。
+    ``validate_object_relation`` 按既有口径校验，本函数只服务概念关系。
     """
     has_source = bool((source_attr or "").strip())
     has_target = bool((target_attr or "").strip())

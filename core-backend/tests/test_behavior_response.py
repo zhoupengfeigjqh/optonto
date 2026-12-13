@@ -143,7 +143,7 @@ class TestEndpoint(unittest.TestCase):
                              "constraint": {"enum": ["待入库", "已取消"], "required": True}}],
             )],
             behaviors=[BehaviorItem(name="CancelPurchaseRecord", op_type="command",
-                                    concept="PurchaseRecord", response={"affected_rows": AFFECTED_SPEC})],
+                                    related_concept="PurchaseRecord", response={"affected_rows": AFFECTED_SPEC})],
         )
         self.client = TestClient(app)
         for target, value in (
@@ -157,7 +157,7 @@ class TestEndpoint(unittest.TestCase):
 
     def test_新建行为_合法返回结构_201(self) -> None:
         body = {"name": "CreatePurchaseRecord", "op_type": "command",
-                "concept": "PurchaseRecord", "response": {"result": RESULT_SPEC}}
+                "related_concept": "PurchaseRecord", "response": {"result": RESULT_SPEC}}
         resp = self.client.post("/api/ontologies/1/behaviors", json=body)
         self.assertEqual(resp.status_code, 201, resp.text)
 
@@ -171,14 +171,14 @@ class TestEndpoint(unittest.TestCase):
 
     def test_更新行为_语义不符_400(self) -> None:
         body = {"name": "CancelPurchaseRecord", "op_type": "command",
-                "concept": "PurchaseRecord", "response": {"result": RESULT_SPEC}}
+                "related_concept": "PurchaseRecord", "response": {"result": RESULT_SPEC}}
         resp = self.client.put("/api/ontologies/1/behaviors/CancelPurchaseRecord", json=body)
         self.assertEqual(resp.status_code, 400, resp.text)
         self.assertIn("应返回 affected_rows", resp.json()["message"])
 
     def test_更新行为_合法返回结构_200(self) -> None:
         body = {"name": "CancelPurchaseRecord", "op_type": "command",
-                "concept": "PurchaseRecord", "response": {"affected_rows": AFFECTED_SPEC}}
+                "related_concept": "PurchaseRecord", "response": {"affected_rows": AFFECTED_SPEC}}
         resp = self.client.put("/api/ontologies/1/behaviors/CancelPurchaseRecord", json=body)
         self.assertEqual(resp.status_code, 200, resp.text)
 

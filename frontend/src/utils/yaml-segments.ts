@@ -14,6 +14,8 @@ export const KEY_LABELS: Record<string, string> = {
   metadata: '元数据',
   concepts: '概念',
   concept_relations: '概念关系',
+  object_relations: '对象关系',
+  /** 旧键（2026-12-12 前）：仅用于存量文件的分段展示，保存后由后端改写为 object_relations */
   relations: '对象关系',
   functions: '函数',
   behaviors: '行为',

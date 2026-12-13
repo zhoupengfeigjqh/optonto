@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from tool_contract import (  # noqa: E402
     CATEGORY_BEHAVIOR, CATEGORY_COMMON, CATEGORY_QUERY, CATEGORY_KEY, TITLE_KEY,
     SCOPE_KEY, SYSTEM_PARAMS, build_query_schema, is_engine_ready, owner_label,
+    behavior_concept_names,
     params_to_input_schema, ready_behavior_names, require_ontology_id, require_ontology_match,
     require_scope_match, strip_ontology_scope, strip_system_params, with_category,
     with_ontology_scope,
@@ -275,3 +276,24 @@ def test_就绪行为名_只含有可用引擎的行为():
     assert ready_behavior_names(data) == {"B1"}      # B2 未映射、B3 引擎不可用 → 均未就绪
     assert ready_behavior_names({}) == set()
     assert ready_behavior_names({"data_engines": [None, "x", {}]}) == set()   # 脏数据不炸
+
+
+# ─── 行为关联概念：三态兼容（2026-12-12 改名 related_concept） ─────────────────
+
+def test_行为关联概念_新键优先():
+    assert behavior_concept_names({"related_concept": "C1", "concept": "C0"}) == ["C1"]
+    assert behavior_concept_names({"related_concept": "C1", "related_concepts": ["Old"]}) == ["C1"]
+
+
+def test_行为关联概念_旧标量兼容():
+    assert behavior_concept_names({"concept": "C0"}) == ["C0"]
+
+
+def test_行为关联概念_更旧数组兼容():
+    assert behavior_concept_names({"related_concepts": ["A", "B"]}) == ["A", "B"]
+    assert behavior_concept_names({"related_concepts": "A"}) == []          # 非数组按脏数据忽略
+
+
+def test_行为关联概念_全空():
+    assert behavior_concept_names({}) == []
+    assert behavior_concept_names({"related_concept": ""}) == []

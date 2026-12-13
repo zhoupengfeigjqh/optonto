@@ -17,7 +17,7 @@ export default function HomePage() {
   // id 全链路为数字字符串（"1"），State 与索引键都按字符串声明
   const [selectedScenarioId, setSelectedScenarioId] = useState<string | null>(null);
   const [ontologies, setOntologies] = useState<Ontology[]>([]);
-  const [ontoCounts, setOntoCounts] = useState<Record<string, {concepts:number; relations:number; behaviors:number; rules:number}>>({});
+  const [ontoCounts, setOntoCounts] = useState<Record<string, {concepts:number; object_relations:number; behaviors:number; rules:number}>>({});
 
   // Dialogs
   const [showNewScenario, setShowNewScenario] = useState(false);
@@ -57,19 +57,19 @@ export default function HomePage() {
       const list = await getOntologies(selectedScenarioId);
       setOntologies(list);
       const dataList = await Promise.allSettled(list.map(o => getOntologyData(o.id)));
-      const counts: Record<string, {concepts:number; relations:number; behaviors:number; rules:number}> = {};
+      const counts: Record<string, {concepts:number; object_relations:number; behaviors:number; rules:number}> = {};
       list.forEach((o, i) => {
         const r = dataList[i];
         if (r.status === 'fulfilled') {
           const d = r.value;
           counts[o.id] = {
             concepts: d.concepts?.length || 0,
-            relations: d.relations?.length || 0,
+            object_relations: d.object_relations?.length || 0,
             behaviors: d.behaviors?.length || 0,
             rules: d.rules?.length || 0,
           };
         } else {
-          counts[o.id] = { concepts: 0, relations: 0, behaviors: 0, rules: 0 };
+          counts[o.id] = { concepts: 0, object_relations: 0, behaviors: 0, rules: 0 };
         }
       });
       setOntoCounts(counts);
@@ -306,7 +306,7 @@ export default function HomePage() {
                           Concept:{ontoCounts[onto.id]?.concepts ?? 0}
                         </span>
                         <span className="px-1.5 py-0.5 rounded bg-accent-purple/10 text-accent-purple whitespace-nowrap">
-                          Relation:{ontoCounts[onto.id]?.relations ?? 0}
+                          ObjectRelation:{ontoCounts[onto.id]?.object_relations ?? 0}
                         </span>
                         <span className="px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-400 whitespace-nowrap">
                           Rule:{ontoCounts[onto.id]?.rules ?? 0}

@@ -24,7 +24,7 @@ TEMPLATE_PATH = Path(__file__).resolve().parent.parent.parent / ".data" / "templ
 
 # 与 routers/deploy.py 的合并节保持一致（securities/data_engines 不进需求生成链路）
 EXPECTED_SECTIONS = [
-    "metadata", "concepts", "concept_relations", "relations",
+    "metadata", "concepts", "concept_relations", "object_relations",
     "functions", "behaviors", "rules",
 ]
 
@@ -45,8 +45,8 @@ class TestOntologyTemplate(unittest.TestCase):
         for behavior in self.data.behaviors:
             validators.validate_behavior_status(behavior, self.data)
             validate_behavior_response(behavior)
-        for relation in self.data.relations:
-            validators.validate_relation(relation, self.data)
+        for relation in self.data.object_relations:
+            validators.validate_object_relation(relation, self.data)
         for relation in self.data.concept_relations:
             validators.validate_concept_relation(relation, self.data, exclude_name=relation.name)
         for function in self.data.functions:
@@ -79,11 +79,26 @@ class TestOntologyTemplate(unittest.TestCase):
             self.assertEqual(function.response["pass"]["type"], "boolean")
             self.assertEqual(function.response["reason"]["type"], "string")
 
+    def test_模板含查询行为样例(self) -> None:
+        """query 有专属硬规则（至少一个 required 参数、返回 result、无状态跃迁），模板须给出样例。"""
+        queries = [b for b in self.data.behaviors if b.op_type == "query"]
+        self.assertTrue(queries, "模板应保留一个 query 行为样例")
+        for behavior in queries:
+            self.assertIn("result", behavior.response)
+            self.assertEqual(behavior.from_status, "")
+            self.assertEqual(behavior.to_status, "")
+            required = [
+                name
+                for name, spec in (behavior.params or {}).items()
+                if isinstance(spec, dict) and spec.get("required")
+            ]
+            self.assertTrue(required, f"{behavior.name} 应至少有一个 required 参数")
+
     def test_命令行为状态跃迁落在枚举内(self) -> None:
         for behavior in self.data.behaviors:
             if behavior.op_type != "command":
                 continue
-            status_enum = validators.status_enum_of(self.data, behavior.concept)
+            status_enum = validators.status_enum_of(self.data, behavior.related_concept)
             self.assertTrue(status_enum, f"{behavior.name} 的关联概念应有 status 枚举")
             for value in (behavior.from_status, behavior.to_status):
                 if value:

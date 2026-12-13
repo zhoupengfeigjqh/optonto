@@ -4,10 +4,10 @@
  * 视图组件只负责状态与交互，图数据口径在此收口，便于单独补测。
  *
  * 连线口径（2026-12-08 起）：
- * - 行为 → 关联概念（标量 `behavior.concept`）
+ * - 行为 → 关联概念（标量 `behavior.related_concept`）
  * - 规则 → 绑定行为（标量 `rule.behavior`）
  * - 函数 → 关联概念（`functions[].related_concepts`，仅图内存在的概念）
- * - 概念 → 概念（`relations`，带关系名标签）
+ * - 概念 → 概念（`object_relations`，带关系名标签）
  * - 规则**不再**与函数连线（原 `rule.related_functions` 连线已移除）
  */
 import { effectiveAttributes } from '@/api/client';
@@ -101,8 +101,8 @@ export function buildOntologyGraph(data: OntologyData | null, concepts: Concept[
     nodeIds.add(`behavior:${b.name}`);
 
     // 行为关联概念唯一（标量）
-    if (b.concept) {
-      const targetId = `concept:${b.concept}`;
+    if (b.related_concept) {
+      const targetId = `concept:${b.related_concept}`;
       if (nodeIds.has(targetId)) {
         edges.push({
           source: `behavior:${b.name}`,
@@ -163,8 +163,8 @@ export function buildOntologyGraph(data: OntologyData | null, concepts: Concept[
     });
   });
 
-  // Relation edges (between concepts) — with title
-  data.relations.forEach(r => {
+  // Object relation edges (between concepts) — with title
+  data.object_relations.forEach(r => {
     const sourceId = `concept:${r.source}`;
     const targetId = `concept:${r.target}`;
     if (nodeIds.has(sourceId) && nodeIds.has(targetId)) {

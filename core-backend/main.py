@@ -16,7 +16,7 @@ from routers import (
     ontologies_router,
     concepts_router,
     concept_relations_router,
-    relations_router,
+    object_relations_router,
     behaviors_router,
     rules_router,
     securities_router,
@@ -57,7 +57,7 @@ app.include_router(scenarios_router)
 app.include_router(ontologies_router)
 app.include_router(concepts_router)
 app.include_router(concept_relations_router)
-app.include_router(relations_router)
+app.include_router(object_relations_router)
 app.include_router(behaviors_router)
 app.include_router(rules_router)
 app.include_router(securities_router)

@@ -29,6 +29,19 @@ BASE = "/api/threads"
 REQ_NAME = "requirement.md"
 
 
+class _FakeLLM:
+    """只回一段固定文本的假模型（避免联网，也不消耗真实额度）。"""
+
+    def __init__(self, content: str) -> None:
+        self.content = content
+
+    async def ainvoke(self, messages):  # noqa: D401 - 与 langchain 接口同名
+        class _Response:
+            content = self.content
+
+        return _Response()
+
+
 class ChatGenerateCase(unittest.TestCase):
     """统一夹具：线程落在临时目录，模板与身份解析打桩。"""
 
@@ -91,6 +104,43 @@ class ChatGenerateCase(unittest.TestCase):
         r = self.client.post(f"{BASE}/{self.tid}/validate", json={"selected_indices": []})
         self.assertEqual(r.status_code, 400, r.text)
         self.assertEqual(r.json()["message"], "请先选择要验证的助手回复内容")
+
+    # ─── 生成结果语义校验闸（提示词违规不得落盘） ────────────────────────────
+
+    def test_generate_ontology_语义违规被拦截且不落盘(self):
+        """模型输出被 Pydantic 接受（结构合法）但语义违规（关联概念不存在）→ 400。"""
+        bad_yaml = (
+            "metadata: {}\n"
+            "concepts:\n"
+            "- name: Order\n"
+            "  title: 订单\n"
+            "  attributes:\n"
+            "  - name: orderId\n"
+            "    type: string\n"
+            "    title: 订单编号\n"
+            "behaviors:\n"
+            "- name: CreateOrder\n"
+            "  title: 创建订单\n"
+            "  op_type: command\n"
+            "  concept: MissingConcept\n"
+            "  params: {}\n"
+            "  response:\n"
+            "    result:\n"
+            "      type: array\n"
+            "      title: 新建的订单\n"
+            "      items:\n"
+            "        type: object\n"
+            "        properties:\n"
+            "          orderId:\n"
+            "            type: string\n"
+            "            title: 订单编号\n"
+        )
+        with mock.patch("routers.chat.build_llm", return_value=_FakeLLM(bad_yaml)):
+            r = self.client.post(f"{BASE}/{self.tid}/generate-ontology", json={"filename": REQ_NAME})
+        self.assertEqual(r.status_code, 400, r.text)
+        self.assertIn("语义校验", r.json()["message"])
+        self.assertIn("关联概念不存在", r.json()["message"])
+        self.assertFalse(self.thread_file("requirement.yaml").exists())
 
 
 if __name__ == "__main__":

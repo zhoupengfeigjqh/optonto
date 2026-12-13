@@ -74,7 +74,7 @@ class TestSubClassDerivation(unittest.TestCase):
         self.assertEqual([(r.source, r.target) for r in rows], [("PurchaseOrder", "Document"), ("SalesOrder", "Document")])
         first = rows[0]
         self.assertEqual(first.name, "PurchaseOrderSubClassOfDocument")
-        self.assertEqual(first.title, "采购单 是一种 单据")
+        self.assertEqual(first.title, "是一种")
         self.assertEqual(first.relation_type, "SubClassOf")
         self.assertEqual(first.source_attr, "")
         self.assertIn("自动同步", first.description)

@@ -100,7 +100,7 @@ def main():
     ])
 
     print("\n== 2. 关系类型（多选 + 非法值丢弃 + 蛇形归一为大驼峰） ==")
-    s, rel = req("POST", f"{CORE}/ontologies/{oid}/relations",
+    s, rel = req("POST", f"{CORE}/ontologies/{oid}/object-relations",
                  {"name": "RecordsRawMaterial", "source": "PurchaseRecord", "target": "PurchaseRecord",
                   "cardinality": "N:1", "relation_type": ["functional", "transitive", "bogus", 42],
                   "source_attr": "purchaseRecordId", "target_attr": "purchaseRecordId",
@@ -129,28 +129,28 @@ def main():
     print("\n== 4. 行为状态跃迁（强耦合校验） ==")
     s, b1 = req("POST", f"{CORE}/ontologies/{oid}/behaviors",
                 {"name": "ReceiveRawMaterial", "title": "入库", "description": "入库",
-                 "op_type": "command", "concept": "PurchaseRecord",
+                 "op_type": "command", "related_concept": "PurchaseRecord",
                  "from_status": "待入库", "to_status": "已入库",
                  "params": {}, "response": {}})
-    check("创建 command 行为（合法跃迁）", s in (200, 201) and b1.get("concept") == "PurchaseRecord", (s, b1))
+    check("创建 command 行为（合法跃迁）", s in (200, 201) and b1.get("related_concept") == "PurchaseRecord", (s, b1))
 
     s, d = req("POST", f"{CORE}/ontologies/{oid}/behaviors",
-               {"name": "CancelPurchaseRecord", "op_type": "command", "concept": "PurchaseRecord",
+               {"name": "CancelPurchaseRecord", "op_type": "command", "related_concept": "PurchaseRecord",
                 "from_status": "待入库", "to_status": "不存在的状态", "params": {}, "response": {}})
     check("目标状态越界 → 400", s == 400, (s, d))
 
     s, d = req("POST", f"{CORE}/ontologies/{oid}/behaviors",
-               {"name": "Bad1", "op_type": "command", "concept": "NotExists", "params": {}, "response": {}})
+               {"name": "Bad1", "op_type": "command", "related_concept": "NotExists", "params": {}, "response": {}})
     check("关联概念不存在 → 400", s == 400, (s, d))
 
     s, d = req("POST", f"{CORE}/ontologies/{oid}/behaviors",
-               {"name": "Bad2", "op_type": "command", "concept": "", "from_status": "待入库",
+               {"name": "Bad2", "op_type": "command", "related_concept": "", "from_status": "待入库",
                 "params": {}, "response": {}})
     check("声明状态但无关联概念 → 400", s == 400, (s, d))
 
     s, b2 = req("POST", f"{CORE}/ontologies/{oid}/behaviors",
                 {"name": "QueryPurchaseRecords", "title": "查采购单", "op_type": "query",
-                 "concept": "PurchaseRecord", "params": {"id": {"type": "string", "required": True}},
+                 "related_concept": "PurchaseRecord", "params": {"id": {"type": "string", "required": True}},
                  "response": {}})
     check("创建 query 行为（不填状态）", s in (200, 201) and b2.get("from_status") == "", (s, b2))
 
@@ -179,7 +179,8 @@ def main():
     check("关系段含 relation_type", "relation_type:" in yml)
     check("函数段含 type", "\n  type: VALIDATION" in yml)
     beh_section = yml.split("behaviors:")[1].split("rules:")[0]
-    check("行为段用标量 concept", "concept: PurchaseRecord" in beh_section and "related_concepts:" not in beh_section,
+    check("行为段用标量 related_concept",
+          "related_concept: PurchaseRecord" in beh_section and "related_concepts:" not in beh_section,
           beh_section[:200])
     check("函数段仍保留 related_concepts 数组（本轮不变）",
           "related_concepts:" in yml.split("functions:")[1].split("behaviors:")[0])
@@ -194,8 +195,8 @@ def main():
     s, live_behaviors = req("GET", f"{CORE}/ontologies/1/behaviors")
     check("存量本体行为可读", s == 200 and len(live_behaviors) > 0, s)
     live_b = next((b for b in live_behaviors if b["name"] == "CancelPurchaseRecord"), None)
-    check("旧 related_concepts 数组迁移为标量 concept",
-          live_b is not None and live_b.get("concept") == "PurchaseRecord", live_b)
+    check("旧 related_concepts 数组迁移为标量 related_concept",
+          live_b is not None and live_b.get("related_concept") == "PurchaseRecord", live_b)
     check("存量行为无 from/to 仍可读（空串）", live_b is not None and live_b.get("from_status") == "", live_b)
 
     s, live_rules = req("GET", f"{CORE}/ontologies/1/rules")

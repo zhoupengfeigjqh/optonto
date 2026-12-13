@@ -29,6 +29,7 @@ from fastapi.responses import StreamingResponse
 from errors import DomainError, InternalError, InvalidInputError, NotConfiguredError
 from llm_utils import load_env, build_llm, strip_code_fence
 from services import context_compactor, parse_yaml_text, thread_store
+from services.function_catalog import common_functions_catalog_text
 
 # 历史摘要段：拼进 system 末尾（不覆盖系统提示词主体），置于 messages 之前以最大化前缀缓存命中
 _SUMMARY_SECTION = (
@@ -94,6 +95,10 @@ def _build_system_message(business_info: str, grilling: bool = False, summary_te
         prompt += GRILLING_PROMPT
     if business_info and "{business_info}" in prompt:
         prompt = prompt.replace("{business_info}", business_info)
+    # 公共函数清单（名称/中文名/描述）注入阶段4A：让模型知道平台已有哪些通用算力，
+    # 既不重复设计、也不臆造名字。位置固定在业务基线之前，保持「稳定前缀」不破坏前缀缓存。
+    if "{common_functions_catalog}" in prompt:
+        prompt = prompt.replace("{common_functions_catalog}", common_functions_catalog_text())
     if ontology_refs_text:
         prompt += ontology_refs_text
     if summary_text.strip():
@@ -337,16 +342,10 @@ async def generate_ontology(thread_id: str, body: dict):
     created_at = datetime.now(BEIJING_TZ).strftime("%Y-%m-%d %H:%M:%S")
     scenario_id, ontology_id = thread_store.resolve_ids(sc, onto)
 
+    # metadata 已由本端点落盘时统一写入，提示词不再要求模型抄写来源信息（避免双重来源）
     prompt = ONTOLOGY_GENERATE_PROMPT_TEMPLATE.format(
         template_content=template_content,
         markdown_content=markdown_content,
-        source_file=filename,
-        source_thread=thread.get("title", ""),
-        created_at=created_at,
-        scenario_name=sc,
-        scenario_id=scenario_id if scenario_id is not None else "",
-        ontology_name=onto,
-        ontology_id=ontology_id if ontology_id is not None else "",
         allowed_sections="、".join(selected) if selected else "不限",
     )
 
@@ -381,7 +380,7 @@ async def generate_ontology(thread_id: str, body: dict):
 
         ontology_dict = ontology_data.model_dump(exclude_none=True)
         # 空节整节省略，不再输出 `functions: []` 这类空列表
-        for key in ("concepts", "concept_relations", "relations", "functions", "behaviors", "rules",
+        for key in ("concepts", "concept_relations", "object_relations", "functions", "behaviors", "rules",
                     "securities", "data_engines"):
             if not ontology_dict.get(key):
                 ontology_dict.pop(key, None)
@@ -393,6 +392,12 @@ async def generate_ontology(thread_id: str, body: dict):
             for key in list(ontology_dict):
                 if key not in keep:
                     ontology_dict.pop(key)
+
+        # 语义校验闸：提示词是唯一质量防线，但模型未必遵守；这里按保存期同一口径拦截，
+        # 避免把「关联概念不存在 / 状态越界 / 返回结构违规」的分片写进磁盘后才发现（400 带原因）
+        from services.ontology_generate_guard import validate_generated_ontology
+
+        validate_generated_ontology(OntologyData(**ontology_dict))
 
         # Output to the SAME directory as the md: {本体名}_{内容}.yaml, 同名覆盖
         req_name = filename[:-3] if filename.endswith(".md") else filename
@@ -410,7 +415,7 @@ async def generate_ontology(thread_id: str, body: dict):
             "stats": {
                 "concepts": len(ontology_data.concepts),
                 "concept_relations": len(ontology_data.concept_relations),
-                "relations": len(ontology_data.relations),
+                "object_relations": len(ontology_data.object_relations),
                 "functions": len(ontology_data.functions),
                 "behaviors": len(ontology_data.behaviors),
                 "rules": len(ontology_data.rules),

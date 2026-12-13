@@ -32,6 +32,21 @@ def available_function_names(data) -> set[str]:
     return {f.name for f in data.functions if f.name} | common_function_names()
 
 
+def common_functions_catalog_text() -> str:
+    """公共函数清单摘要（名称 / 中文名 / 描述），注入需求分析提示词供规则设计参考。
+
+    只注入定位信息，不注入参数与返回结构（完整契约走 ``/api/common-functions``）：
+    系统提示词是每轮复用的缓存前缀，注入越少越省 token。缺失/损坏按空清单降级，
+    与 ``read_common_functions`` 同一读取口径。
+    """
+    lines = [
+        f"- {e['name']}（{e.get('title') or e['name']}）：{e.get('description') or '无描述'}"
+        for e in read_common_functions()
+        if isinstance(e, dict) and e.get("name")
+    ]
+    return "\n".join(lines) if lines else "（当前平台未配置公共函数）"
+
+
 def read_common_function_code(func_name: str) -> str:
     """读取公共函数源码（不存在 → 404）。"""
     from errors import NotFoundError

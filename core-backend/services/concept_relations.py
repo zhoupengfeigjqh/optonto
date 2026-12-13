@@ -15,6 +15,9 @@ SUB_CLASS_OF = "SubClassOf"
 EQUIVALENT_CLASS = "EquivalentClass"
 DISJOINT_WITH = "DisjointWith"
 
+#: SubClassOf 行的中文名（只给关系词，不含两端概念名；口径 2026-12-12）
+SUB_CLASS_TITLE = "是一种"
+
 #: 用户可手工新增的概念关系类型（SubClassOf 只能由概念设计产生）
 USER_ADDABLE_TYPES = (EQUIVALENT_CLASS, DISJOINT_WITH)
 
@@ -24,9 +27,9 @@ def sub_class_name(child: str, parent: str) -> str:
     return f"{child}{SUB_CLASS_OF}{parent}"
 
 
-def sub_class_display(child_display: str, parent_display: str) -> str:
-    """SubClassOf 行的确定性中文名（只读，用户不可改）。"""
-    return f"{child_display} 是一种 {parent_display}"
+def sub_class_display() -> str:
+    """SubClassOf 行的确定性中文名（只读，用户不可改）：只给关系词，两端概念名见 source/target。"""
+    return SUB_CLASS_TITLE
 
 
 def _concept_of(data: OntologyData, name: str) -> ConceptItem | None:
@@ -69,7 +72,7 @@ def derived_sub_class_rows(data: OntologyData) -> list[ConceptRelationItem]:
         rows.append(
             ConceptRelationItem(
                 name=sub_class_name(c.name, parent_name),
-                title=sub_class_display(child_display, parent_display),
+                title=sub_class_display(),
                 relation_type=SUB_CLASS_OF,
                 source=c.name,
                 target=parent_name,

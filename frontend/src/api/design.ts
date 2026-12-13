@@ -93,9 +93,9 @@ export const updateAttributes = (
     body: JSON.stringify(attributeRestrictions === undefined ? attributes : { attributes, attribute_restrictions: attributeRestrictions }),
   });
 
-// ─── Relation ──────────────────────────────────────────────────────────────
+// ─── ObjectRelation（对象关系：实例级有向边，有基数） ───────────────────────
 
-export interface Relation {
+export interface ObjectRelation {
   name: string;
   source: string;
   target: string;
@@ -108,17 +108,44 @@ export interface Relation {
   title?: string;
 }
 
-export const getRelations = (ontologyId: string) =>
-  request<Relation[]>(`/api/ontologies/${ontologyId}/relations`);
+/**
+ * 关系行的结构标识：源概念 + 关系名 + 目标概念。
+ *
+ * 2026-12-12 口径：关系名允许重复（对象关系名只含动词+目标概念），判重、定位、
+ * 前端行 key 一律以三元组为准；概念/函数/行为/规则仍以 name 为准。
+ */
+export interface RelationKey {
+  name: string;
+  source: string;
+  target: string;
+}
 
-export const createRelation = (ontologyId: string, data: Relation) =>
-  request<Relation>(`/api/ontologies/${ontologyId}/relations`, { method: 'POST', body: JSON.stringify(data) });
+export const relationKey = (r: RelationKey) => `${r.source}|${r.name}|${r.target}`;
 
-export const deleteRelation = (ontologyId: string, name: string) =>
-  request<{ message: string }>(`/api/ontologies/${ontologyId}/relations/${encodeURIComponent(name)}`, { method: 'DELETE' });
+/** PUT/DELETE 的定位参数：仅靠 name 无法唯一确定一行。 */
+const tripleQuery = (r: RelationKey) =>
+  `?source=${encodeURIComponent(r.source)}&target=${encodeURIComponent(r.target)}`;
 
-export const updateRelation = (ontologyId: string, name: string, data: Relation) =>
-  request<Relation>(`/api/ontologies/${ontologyId}/relations/${encodeURIComponent(name)}`, { method: 'PUT', body: JSON.stringify(data) });
+export const getObjectRelations = (ontologyId: string) =>
+  request<ObjectRelation[]>(`/api/ontologies/${ontologyId}/object-relations`);
+
+export const createObjectRelation = (ontologyId: string, data: ObjectRelation) =>
+  request<ObjectRelation>(
+    `/api/ontologies/${ontologyId}/object-relations`,
+    { method: 'POST', body: JSON.stringify(data) },
+  );
+
+export const deleteObjectRelation = (ontologyId: string, key: RelationKey) =>
+  request<{ message: string }>(
+    `/api/ontologies/${ontologyId}/object-relations/${encodeURIComponent(key.name)}${tripleQuery(key)}`,
+    { method: 'DELETE' },
+  );
+
+export const updateObjectRelation = (ontologyId: string, key: RelationKey, data: ObjectRelation) =>
+  request<ObjectRelation>(
+    `/api/ontologies/${ontologyId}/object-relations/${encodeURIComponent(key.name)}${tripleQuery(key)}`,
+    { method: 'PUT', body: JSON.stringify(data) },
+  );
 
 // ─── ConceptRelation（概念关系：类级公理，无基数） ─────────────────────────────
 
@@ -147,11 +174,17 @@ export const getConceptRelations = (ontologyId: string) =>
 export const createConceptRelation = (ontologyId: string, data: ConceptRelation) =>
   request<ConceptRelation>(`/api/ontologies/${ontologyId}/concept-relations`, { method: 'POST', body: JSON.stringify(data) });
 
-export const updateConceptRelation = (ontologyId: string, name: string, data: ConceptRelation) =>
-  request<ConceptRelation>(`/api/ontologies/${ontologyId}/concept-relations/${encodeURIComponent(name)}`, { method: 'PUT', body: JSON.stringify(data) });
+export const updateConceptRelation = (ontologyId: string, key: RelationKey, data: ConceptRelation) =>
+  request<ConceptRelation>(
+    `/api/ontologies/${ontologyId}/concept-relations/${encodeURIComponent(key.name)}${tripleQuery(key)}`,
+    { method: 'PUT', body: JSON.stringify(data) },
+  );
 
-export const deleteConceptRelation = (ontologyId: string, name: string) =>
-  request<{ message: string }>(`/api/ontologies/${ontologyId}/concept-relations/${encodeURIComponent(name)}`, { method: 'DELETE' });
+export const deleteConceptRelation = (ontologyId: string, key: RelationKey) =>
+  request<{ message: string }>(
+    `/api/ontologies/${ontologyId}/concept-relations/${encodeURIComponent(key.name)}${tripleQuery(key)}`,
+    { method: 'DELETE' },
+  );
 
 // ─── Function ───────────────────────────────────────────────────────────────
 
@@ -204,7 +237,7 @@ export interface Behavior {
   params: Record<string, unknown>;
   response?: Record<string, unknown>;
   /** 关联概念（唯一）：行为只关联一个概念，其 status 属性枚举即状态机取值来源 */
-  concept: string;
+  related_concept: string;
   title?: string;
   /** 源状态：command 行为的状态机跃迁起点（取自关联概念 status 属性的枚举） */
   from_status?: string;

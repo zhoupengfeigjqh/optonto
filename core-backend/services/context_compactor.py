@@ -39,6 +39,7 @@ from config import (
 )
 from llm_utils import llm_json, llm_text
 from services import thread_store
+from services.function_catalog import common_functions_catalog_text
 
 logger = logging.getLogger(__name__)
 
@@ -97,8 +98,14 @@ def truncate_to_tokens(text: str, max_tokens: int) -> str:
 
 @lru_cache(maxsize=1)
 def _system_prompt_tokens() -> int:
-    """system 固定开销（按拷问模式开启的较坏情况估，宁可提前触发）。"""
-    return estimate_tokens(ANALYSIS_SYSTEM_PROMPT) + estimate_tokens(GRILLING_PROMPT)
+    """system 固定开销（按拷问模式开启的较坏情况估，宁可提前触发）。
+
+    运行期还会把公共函数清单注入阶段4A（``{common_functions_catalog}``），
+    这里按同一口径计入，避免固定开销被低估、压缩时机晚于实际。
+    """
+    return (estimate_tokens(ANALYSIS_SYSTEM_PROMPT)
+            + estimate_tokens(GRILLING_PROMPT)
+            + estimate_tokens(common_functions_catalog_text()))
 
 
 # ─── 消息与轮次 ──────────────────────────────────────────────────────────────

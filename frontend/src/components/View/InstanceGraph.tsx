@@ -18,7 +18,7 @@ import { message, Spin, Empty, Select, Button, Table, Input, InputNumber, Tag } 
 import { SearchOutlined, PlusOutlined, ClearOutlined } from '@ant-design/icons';
 import {
   getOntologyData, getConcepts, effectiveAttributes, callBehavior,
-  OntologyData, Concept, Behavior, Relation,
+  OntologyData, Concept, Behavior, ObjectRelation,
 } from '@/api/client';
 import { instanceKey } from './instance-hash';
 import {
@@ -93,7 +93,7 @@ export default memo(function InstanceGraph({ ontologyId }: Props) {
   /** 概念 → 查询行为（op_type=query）。permittedOnly 区分"无行为"与"无权限"。 */
   const queryBehaviorsOf = useCallback((cName: string, permittedOnly: boolean): Behavior[] => {
     return (data?.behaviors ?? []).filter(b => {
-      if (b.op_type !== 'query' || b.concept !== cName) return false;
+      if (b.op_type !== 'query' || b.related_concept !== cName) return false;
       return permittedOnly ? isPermitted(b.name) : true;
     });
   }, [data, isPermitted]);
@@ -148,7 +148,7 @@ export default memo(function InstanceGraph({ ontologyId }: Props) {
     const reasons: string[] = [];
     const nodes = nodesRef.current;
     const edges = edgesRef.current;
-    const relations = data?.relations ?? [];
+    const objectRelations = data?.object_relations ?? [];
 
     let frontier = seeds;
     try {
@@ -161,18 +161,18 @@ export default memo(function InstanceGraph({ ontologyId }: Props) {
         // 收集本层查询任务
         interface Task {
           behavior: Behavior; params: Record<string, any>;
-          from: Instance; relation: Relation; neighborConcept: string;
+          from: Instance; relation: ObjectRelation; neighborConcept: string;
           joinAttr: string; joinValue: any; fromIsSource: boolean;
         }
         /** 去重命中的任务：查询别人已发过，但本实例的边仍需补（结果合并后本地匹配） */
         interface DeferredEdge {
-          from: Instance; relation: Relation; neighborConcept: string;
+          from: Instance; relation: ObjectRelation; neighborConcept: string;
           joinAttr: string; joinValue: any; fromIsSource: boolean;
         }
         const tasks: Task[] = [];
         const deferred: DeferredEdge[] = [];
         for (const inst of frontier) {
-          for (const rel of relations) {
+          for (const rel of objectRelations) {
             // 定方向：实例概念在 source 端 → 查 target；在 target 端 → 查 source
             let value: any, neighborConcept: string, joinAttr: string, fromIsSource: boolean;
             if (rel.source === inst.concept) {
@@ -219,7 +219,7 @@ export default memo(function InstanceGraph({ ontologyId }: Props) {
         }
 
         /** 建边：一律按关系声明的 source→target 定向，与遍历方向无关 */
-        const addEdge = (fromKey: string, fetchedKey: string, rel: Relation, fromIsSource: boolean) => {
+        const addEdge = (fromKey: string, fetchedKey: string, rel: ObjectRelation, fromIsSource: boolean) => {
           const [s, t] = fromIsSource ? [fromKey, fetchedKey] : [fetchedKey, fromKey];
           const edgeKey = `${s}|${rel.name}|${t}`;
           if (!edges.has(edgeKey)) {

@@ -28,6 +28,6 @@ export function deriveDataSupplements(opts: {
   }
   if (usedConcepts.size === 0) return [];
   return behaviors
-    .filter(b => resolveOpType(b).type === 'query' && b.name !== behavior && !!b.concept && usedConcepts.has(b.concept))
+    .filter(b => resolveOpType(b).type === 'query' && b.name !== behavior && !!b.related_concept && usedConcepts.has(b.related_concept))
     .map(b => b.name);
 }

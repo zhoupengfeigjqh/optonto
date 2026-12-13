@@ -48,7 +48,7 @@ export default function BehaviorTable({ ontologyId, activeTab }: Props) {
   };
 
   const handleAdd = () => {
-    setEditData({ name: '', title: '', description: '', op_type: '', params: '{}', response: '{}', concept: '', from_status: '', to_status: '' });
+    setEditData({ name: '', title: '', description: '', op_type: '', params: '{}', response: '{}', related_concept: '', from_status: '', to_status: '' });
     setEditingKey('__new__');
     goToRow(behaviors.length);
   };
@@ -72,7 +72,7 @@ export default function BehaviorTable({ ontologyId, activeTab }: Props) {
       }
       normParams[k] = { type: String(v), title: '', required: true, example: '' };
     }
-    setEditData({ name: b.name, title: b.title || '', description: b.description, op_type: b.op_type || '', params: JSON.stringify(normParams, null, 2) || '{}', response: JSON.stringify(b.response || {}, null, 2) || '{}', concept: b.concept || '', from_status: b.from_status || '', to_status: b.to_status || '' });
+    setEditData({ name: b.name, title: b.title || '', description: b.description, op_type: b.op_type || '', params: JSON.stringify(normParams, null, 2) || '{}', response: JSON.stringify(b.response || {}, null, 2) || '{}', related_concept: b.related_concept || '', from_status: b.from_status || '', to_status: b.to_status || '' });
     setEditingKey(b.name);
   };
 
@@ -98,7 +98,7 @@ export default function BehaviorTable({ ontologyId, activeTab }: Props) {
       const data: Behavior = {
         name: editData.name.trim(), title: editData.title?.trim() || '', description: editData.description?.trim() || '',
         op_type: editData.op_type || '', params: parsedParams, response: parsedResponse,
-        concept: editData.concept || '', from_status: editData.from_status || '', to_status: editData.to_status || '',
+        related_concept: editData.related_concept || '', from_status: editData.from_status || '', to_status: editData.to_status || '',
       };
       const isNew = editingKey === '__new__';
       if (isNew) {
@@ -133,16 +133,16 @@ export default function BehaviorTable({ ontologyId, activeTab }: Props) {
     if (dataIndex === 'description') return <Input size="small" value={editData.description || ''} onChange={setF('description')} className="bg-dark-bg border-dark-border text-text-primary" />;
     if (dataIndex === 'params') return <Button size="small" icon={<CodeOutlined />} onClick={openParamsEditor}>编辑</Button>;
     if (dataIndex === 'response') return <Button size="small" icon={<CodeOutlined />} onClick={openResponseEditor}>编辑</Button>;
-    if (dataIndex === 'concept') {
+    if (dataIndex === 'related_concept') {
       // 行为关联概念唯一（标量）：切换概念时清空状态跃迁（旧状态枚举已失效）
-      return <Select size="small" allowClear placeholder="选" value={editData.concept || undefined}
-        onChange={v => setEditData((p: any) => ({ ...p, concept: v || '', from_status: '', to_status: '' }))}
+      return <Select size="small" allowClear placeholder="选" value={editData.related_concept || undefined}
+        onChange={v => setEditData((p: any) => ({ ...p, related_concept: v || '', from_status: '', to_status: '' }))}
         options={conceptOptions} style={{width:'100%'}} popupClassName="!bg-dark-card" />;
     }
     if (dataIndex === 'status_transition') {
-      const opts = statusOptionsOf(editData.concept);
+      const opts = statusOptionsOf(editData.related_concept);
       // 仅 command 行为有状态语义；概念无 status 属性时无可选值
-      const disabled = editData.op_type !== 'command' || !editData.concept || opts.length === 0;
+      const disabled = editData.op_type !== 'command' || !editData.related_concept || opts.length === 0;
       return (
         <Space.Compact block>
           <Select size="small" allowClear placeholder="源状态" value={editData.from_status || undefined}
@@ -158,7 +158,7 @@ export default function BehaviorTable({ ontologyId, activeTab }: Props) {
   };
 
   const dataSource = behaviors.map(b => ({ ...b, _key: b.name }));
-  if (editingKey === '__new__') dataSource.push({ name: '__new__', title: '', description: '', params: {}, response: {}, concept: '', from_status: '', to_status: '' } as any);
+  if (editingKey === '__new__') dataSource.push({ name: '__new__', title: '', description: '', params: {}, response: {}, related_concept: '', from_status: '', to_status: '' } as any);
 
   const columns = [
     { title: '英文名称', dataIndex: 'name', key: 'name', width: 80, render: (v: any, r: Behavior) => renderCell(v, r, 'name') },
@@ -168,7 +168,7 @@ export default function BehaviorTable({ ontologyId, activeTab }: Props) {
       return v ? <Tag color={v === 'command' ? 'orange' : 'cyan'}>{v}</Tag> : '-';
     }},
     { title: '描述', dataIndex: 'description', key: 'description', width: 200, ellipsis: true, render: (v: any, r: Behavior) => renderCell(v, r, 'description') },
-    { title: '关联概念', dataIndex: 'concept', key: 'concept', width: 140, ellipsis: true, render: (v: any, r: Behavior) => renderCell(v, r, 'concept', (v2: string) => concepts.find(c => c.name === v2)?.title || v2 || '-') },
+    { title: '关联概念', dataIndex: 'related_concept', key: 'related_concept', width: 140, ellipsis: true, render: (v: any, r: Behavior) => renderCell(v, r, 'related_concept', (v2: string) => concepts.find(c => c.name === v2)?.title || v2 || '-') },
     { title: '状态跃迁', key: 'status_transition', width: 190, ellipsis: true, render: (_: any, r: Behavior) => renderCell(null, r, 'status_transition', () => {
       if (r.op_type !== 'command') return <span className="text-text-muted">-</span>;
       if (!r.from_status && !r.to_status) return <span className="text-text-muted">未声明</span>;

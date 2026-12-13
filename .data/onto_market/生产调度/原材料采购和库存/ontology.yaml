@@ -316,8 +316,8 @@ concepts:
   terms: []
   attribute_restrictions: {}
 concept_relations: []
-relations:
-- name: HasRawInventory
+object_relations:
+- name: HasInventory
   source: RawMaterial
   target: RawMaterialInventory
   cardinality: '1:1'
@@ -672,7 +672,7 @@ behaviors:
             type: string
             title: 状态
             example: 待入库
-  concept: PurchaseRecord
+  related_concept: PurchaseRecord
   title: 创建原材料采购单
   from_status: ''
   to_status: ''
@@ -690,7 +690,7 @@ behaviors:
       type: integer
       title: 成功数量
       example: 1
-  concept: PurchaseRecord
+  related_concept: PurchaseRecord
   title: 取消原材料采购单
   from_status: ''
   to_status: ''
@@ -708,7 +708,7 @@ behaviors:
       type: integer
       title: 成功数量
       example: 1
-  concept: PurchaseRecord
+  related_concept: PurchaseRecord
   title: 入库原材料
   from_status: ''
   to_status: ''
@@ -764,7 +764,7 @@ behaviors:
             type: string
             title: 单位
             example: 吨
-  concept: RawMaterialInventory
+  related_concept: RawMaterialInventory
   title: 查询原材料库存信息
   from_status: ''
   to_status: ''
@@ -837,7 +837,7 @@ behaviors:
             type: number
             title: 等待周期
             example: 14
-  concept: PurchaseRecord
+  related_concept: PurchaseRecord
   title: 查询原材料采购单信息
   from_status: ''
   to_status: ''
@@ -877,7 +877,7 @@ behaviors:
             type: number
             title: 安全库存
             example: 100
-  concept: RawMaterial
+  related_concept: RawMaterial
   title: 查询原材料基本信息
   from_status: ''
   to_status: ''
@@ -921,7 +921,7 @@ behaviors:
             type: string
             title: 联系电话
             example: '13800131001'
-  concept: Supplier
+  related_concept: Supplier
   title: 查询供应商信息
   from_status: ''
   to_status: ''
@@ -974,7 +974,7 @@ behaviors:
             type: integer
             title: 交货周期（天）
             example: 7
-  concept: DeliveryCapability
+  related_concept: DeliveryCapability
   title: 查询供应商供货能力
   from_status: ''
   to_status: ''

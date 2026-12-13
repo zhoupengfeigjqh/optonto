@@ -20,7 +20,7 @@ from schemas import (
     ConceptItem,
     FunctionItem,
     OntologyData,
-    RelationItem,
+    ObjectRelationItem,
     RuleDesignItem,
     RuleItem,
 )
@@ -35,20 +35,20 @@ def _data() -> OntologyData:
             ConceptItem(name="PurchaseRecord", title="采购记录"),
             ConceptItem(name="CustomerOrder", title="客户订单"),
         ],
-        relations=[
-            RelationItem(name="RecordsRawMaterial", title="记录原材料", source="PurchaseRecord",
+        object_relations=[
+            ObjectRelationItem(name="RecordsRawMaterial", title="记录原材料", source="PurchaseRecord",
                          target="RawMaterial", cardinality="N:1"),
-            RelationItem(name="ContainsPurchaseRecord", title="包含采购记录", source="CustomerOrder",
+            ObjectRelationItem(name="ContainsPurchaseRecord", title="包含采购记录", source="CustomerOrder",
                          target="PurchaseRecord", cardinality="1:N"),
         ],
         behaviors=[
-            BehaviorItem(name="CreatePurchaseRecord", title="创建采购单", concept="PurchaseRecord",
+            BehaviorItem(name="CreatePurchaseRecord", title="创建采购单", related_concept="PurchaseRecord",
                          op_type="command", description="创建一笔采购记录",
                          params={"rawMaterialId": {"type": "string", "required": True}},
                          response={"result": {"type": "array"}}),
-            BehaviorItem(name="QueryPurchaseRecords", title="查询采购记录", concept="PurchaseRecord",
+            BehaviorItem(name="QueryPurchaseRecords", title="查询采购记录", related_concept="PurchaseRecord",
                          op_type="", description="按条件查询采购记录"),
-            BehaviorItem(name="QueryRawMaterials", title="查询原材料", concept="RawMaterial",
+            BehaviorItem(name="QueryRawMaterials", title="查询原材料", related_concept="RawMaterial",
                          op_type="query", description="查询原材料主数据"),
         ],
         functions=[
@@ -93,7 +93,7 @@ def _cells(row: str) -> list[str]:
 def _relation_rows(content: str) -> list[str]:
     """取五元组表的数据行（去掉表头与分隔行）。"""
     lines = content.splitlines()
-    start = lines.index(skill_render.RELATION_TABLE_HEADER[0])
+    start = lines.index(skill_render.OBJECT_RELATION_TABLE_HEADER[0])
     rows: list[str] = []
     for line in lines[start + 2:]:
         if not line.startswith("|"):
@@ -113,7 +113,7 @@ class SectionCase(unittest.TestCase):
             content,
             "---\n"
             "name: demo-skill\n"
-            'description: "《生产调度》/《原材料采购》本体技能：0 条概念关系、0 个行为、0 个函数、0 条规则"\n'
+            'description: "《生产调度》/《原材料采购》本体技能：0 条对象关系、0 个行为、0 个函数、0 条规则"\n'
             "---\n"
             "\n"
             "# 原材料采购本体技能\n"
@@ -122,7 +122,7 @@ class SectionCase(unittest.TestCase):
             "\n"
             "-\n"
             "\n"
-            "共 0 个概念、0 条关系、0 个行为。\n"
+            "共 0 个概念、0 条对象关系、0 个行为。\n"
             "\n"
             "## 2 本体行为定义（关联概念）\n"
             "\n"
@@ -172,7 +172,7 @@ class RelationCase(unittest.TestCase):
 
     def test_pipe_and_newline_escaped(self):
         data = _data()
-        data.relations[0].title = "记录|原材料\n（含竖线）"
+        data.object_relations[0].title = "记录|原材料\n（含竖线）"
         row = _relation_rows(_content(data))[0]
         self.assertEqual(len(_cells(row)), 7)
         self.assertIn("记录\\|原材料", row)
@@ -246,7 +246,7 @@ class RuleCase(unittest.TestCase):
 class DescriptionCase(unittest.TestCase):
     def test_default_description_uses_counts(self):
         content = _content(description=None)
-        self.assertIn("《生产调度》/《原材料采购》本体技能：2 条概念关系、3 个行为、1 个函数、2 条规则", content)
+        self.assertIn("《生产调度》/《原材料采购》本体技能：2 条对象关系、3 个行为、1 个函数、2 条规则", content)
 
     def test_given_description_is_quoted_for_yaml(self):
         content = _content(description='用户写的：含冒号"与引号"')

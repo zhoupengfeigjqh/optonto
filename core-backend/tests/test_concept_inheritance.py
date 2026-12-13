@@ -25,7 +25,7 @@ from schemas import (  # noqa: E402
     ConceptItem,
     ConceptView,
     OntologyData,
-    RelationItem,
+    ObjectRelationItem,
 )
 from services.inheritance import (  # noqa: E402
     clear_parent_references,
@@ -38,7 +38,7 @@ from services.inheritance import (  # noqa: E402
 )
 from services.validators import (  # noqa: E402
     status_enum_of,
-    validate_relation,
+    validate_object_relation,
     validate_restrictions,
     validate_sub_class_of,
 )
@@ -315,8 +315,8 @@ class TestEffectiveConsumers(unittest.TestCase):
 
     def test_继承属性可作关系端点(self) -> None:
         data = OntologyData(concepts=base_concepts())
-        validate_relation(
-            RelationItem(name="r", source="采购单", target="单据",
+        validate_object_relation(
+            ObjectRelationItem(name="r", source="采购单", target="单据",
                          source_attr="amount", target_attr="amount"),
             data,
         )
@@ -324,8 +324,8 @@ class TestEffectiveConsumers(unittest.TestCase):
     def test_不存在属性仍拒绝(self) -> None:
         data = OntologyData(concepts=base_concepts())
         with self.assertRaises(InvalidInputError):
-            validate_relation(
-                RelationItem(name="r", source="采购单", target="单据",
+            validate_object_relation(
+                ObjectRelationItem(name="r", source="采购单", target="单据",
                              source_attr="ghost", target_attr="amount"),
                 data,
             )

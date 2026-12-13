@@ -13,7 +13,7 @@ import { buildOntologyGraph, CATEGORIES, attrLabel, type GraphEdge } from './ont
 const makeData = (over: Partial<OntologyData> = {}): OntologyData =>
   ({
     concepts: [],
-    relations: [],
+    object_relations: [],
     behaviors: [],
     rules: [],
     securities: [],
@@ -142,7 +142,7 @@ describe('buildOntologyGraph — 既有连线', () => {
   it('属性传递：行为→关联概念（标量 concept）', () => {
     const data = makeData({
       concepts: [concept('C1')],
-      behaviors: [{ name: 'b1', description: '', concept: 'C1' } as any],
+      behaviors: [{ name: 'b1', description: '', related_concept: 'C1' } as any],
     });
     const { edges } = buildOntologyGraph(data, []);
     expect(findEdge(edges, 'behavior:b1', 'concept:C1')?.lineStyle).toMatchObject({ color: '#10b981' });
@@ -150,7 +150,7 @@ describe('buildOntologyGraph — 既有连线', () => {
 
   it('属性传递：规则→绑定行为（标量 behavior）', () => {
     const data = makeData({
-      behaviors: [{ name: 'b1', description: '', concept: '' } as any],
+      behaviors: [{ name: 'b1', description: '', related_concept: '' } as any],
       rules: [{ name: 'r1', description: '', behavior: 'b1', related_functions: [] }],
     });
     const { edges } = buildOntologyGraph(data, []);
@@ -160,7 +160,7 @@ describe('buildOntologyGraph — 既有连线', () => {
   it('属性传递：概念关系边带关系名标签，N:M 用实线', () => {
     const data = makeData({
       concepts: [concept('C1'), concept('C2')],
-      relations: [{ name: 'rel1', title: '包含', source: 'C1', target: 'C2', cardinality: 'N:M' } as any],
+      object_relations: [{ name: 'rel1', title: '包含', source: 'C1', target: 'C2', cardinality: 'N:M' } as any],
     });
     const { edges } = buildOntologyGraph(data, []);
     const edge = findEdge(edges, 'concept:C1', 'concept:C2');
@@ -171,7 +171,7 @@ describe('buildOntologyGraph — 既有连线', () => {
   it('边界：关系端点概念不存在时不建边', () => {
     const data = makeData({
       concepts: [concept('C1')],
-      relations: [{ name: 'rel1', source: 'C1', target: '缺失概念', cardinality: '1:N' } as any],
+      object_relations: [{ name: 'rel1', source: 'C1', target: '缺失概念', cardinality: '1:N' } as any],
     });
     const { edges } = buildOntologyGraph(data, []);
     expect(edges).toHaveLength(0);
@@ -179,7 +179,7 @@ describe('buildOntologyGraph — 既有连线', () => {
 
   it('边界：行为/规则指向不存在的目标时不建边', () => {
     const data = makeData({
-      behaviors: [{ name: 'b1', description: '', concept: '不存在' } as any],
+      behaviors: [{ name: 'b1', description: '', related_concept: '不存在' } as any],
       rules: [{ name: 'r1', description: '', behavior: '不存在', related_functions: [] }],
     });
     expect(buildOntologyGraph(data, []).edges).toHaveLength(0);

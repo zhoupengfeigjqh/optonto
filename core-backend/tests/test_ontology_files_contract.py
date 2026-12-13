@@ -123,11 +123,11 @@ class TestFieldMigration(ContractCase):
             concepts=[{"name": "C1", "attributes": [{"name": "a", "type": "string"}]}],
             behaviors=[{"name": "B1", "related_concepts": ["C1"]}],
         )
-        self.assertEqual(self.load().behaviors[0].concept, "C1")
+        self.assertEqual(self.load().behaviors[0].related_concept, "C1")
 
     def test_M2_新标量优先旧数组忽略(self) -> None:
         self.write_sections(behaviors=[{"name": "B1", "concept": "New", "related_concepts": ["Old"]}])
-        self.assertEqual(self.load().behaviors[0].concept, "New")
+        self.assertEqual(self.load().behaviors[0].related_concept, "New")
 
     def test_M3_规则旧数组迁移为标量(self) -> None:
         self.write_sections(
@@ -155,7 +155,7 @@ class TestFieldMigration(ContractCase):
         )
         data = self.load()
         self.assertEqual(data.concepts[0].terms, [])
-        self.assertEqual(data.relations, [])
+        self.assertEqual(data.object_relations, [])
         self.assertEqual(data.functions, [])
         self.assertEqual(data.behaviors[0].from_status, "")
         self.assertEqual(data.behaviors[0].to_status, "")
@@ -264,6 +264,26 @@ class TestSecurityRosterTitle(ContractCase):
         self.write_ontology([{"name": "B1"}])
         roster = services._sync_securities_roster(self.load())
         self.assertEqual(roster[0].title, "")
+
+
+class TestDeployMergeLegacyKeys(unittest.TestCase):
+    """部署合并的旧键兼容（2026-12-12 改名）：存量需求分片仍写 relations / concept。"""
+
+    def test_旧键分片合并进新字段(self) -> None:
+        from routers.deploy import _merge_yaml_files
+
+        with tempfile.TemporaryDirectory() as tmp:
+            shard = Path(tmp) / "旧分片.yaml"
+            shard.write_text(yaml.safe_dump({
+                "metadata": {"source_file": "需求.md"},
+                "relations": [{"name": "HasX", "source": "C1", "target": "C2"}],
+                "behaviors": [{"name": "B1", "concept": "C1"}],
+            }, allow_unicode=True), encoding="utf-8")
+
+            merged = _merge_yaml_files([shard], "v1")
+
+        self.assertEqual([r.name for r in merged.object_relations], ["HasX"])
+        self.assertEqual(merged.behaviors[0].related_concept, "C1")
 
 
 if __name__ == "__main__":

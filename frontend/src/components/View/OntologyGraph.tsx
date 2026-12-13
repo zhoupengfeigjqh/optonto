@@ -218,7 +218,7 @@ export default memo(function OntologyGraph({ ontologyId }: Props) {
               <span className="text-text-muted text-sm">一阶关系：</span>
               {data ? (
                 <div className="mt-2 space-y-1">
-                  {data.relations
+                  {data.object_relations
                     .filter(r => r.source === selectedConcept.name || r.target === selectedConcept.name)
                     .map((r, idx) => (
                       <div key={idx} className="flex items-center gap-2 text-sm">
@@ -228,7 +228,7 @@ export default memo(function OntologyGraph({ ontologyId }: Props) {
                         </span>
                       </div>
                     ))}
-                  {data.relations.filter(
+                  {data.object_relations.filter(
                     r => r.source === selectedConcept.name || r.target === selectedConcept.name
                   ).length === 0 && (
                     <p className="text-text-muted text-sm">暂无直接关系</p>

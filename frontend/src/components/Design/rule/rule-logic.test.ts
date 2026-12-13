@@ -10,10 +10,10 @@ const funcs = [
 ];
 
 const behaviors = [
-  { name: 'CreatePurchaseRecord', op_type: 'command', concept: 'PurchaseRecord' },
-  { name: 'QueryPurchaseRecords', op_type: 'query', concept: 'PurchaseRecord' },
-  { name: 'SearchPurchaseRecords', op_type: 'query', concept: 'PurchaseRecord' },
-  { name: 'QueryRawMaterials', op_type: 'query', concept: 'RawMaterial' },
+  { name: 'CreatePurchaseRecord', op_type: 'command', related_concept: 'PurchaseRecord' },
+  { name: 'QueryPurchaseRecords', op_type: 'query', related_concept: 'PurchaseRecord' },
+  { name: 'SearchPurchaseRecords', op_type: 'query', related_concept: 'PurchaseRecord' },
+  { name: 'QueryRawMaterials', op_type: 'query', related_concept: 'RawMaterial' },
 ];
 
 describe('deriveDataSupplements — 数据补充自动推导', () => {

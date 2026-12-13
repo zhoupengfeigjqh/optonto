@@ -198,7 +198,7 @@ class ConceptView(ConceptItem):
     )
 
 
-class RelationItem(BaseModel):
+class ObjectRelationItem(BaseModel):
     name: str = Field(..., description="关系名")
     source: str = Field(..., description="源概念")
     target: str = Field(..., description="目标概念")
@@ -268,9 +268,12 @@ class ConceptRelationItem(BaseModel):
 class BehaviorItem(BaseModel):
     """本体行为。
 
-    行为关联概念**唯一**（``concept`` 标量）；command 行为可声明状态机跃迁
+    行为关联概念**唯一**（``related_concept`` 标量）；command 行为可声明状态机跃迁
     ``from_status`` → ``to_status``，取值来自关联概念 ``status`` 属性的 ``constraint.enum``
     （强耦合校验见 ``services/validators.py``：越界 → 400）。
+
+    字段名 2026-12-12 由 ``concept`` 改为 ``related_concept``（与"函数关联概念"
+    ``FunctionItem.related_concepts`` 语义区分）；旧键读时迁移见 ``migrate_related_concept``。
     """
 
     name: str = Field(..., description="行为名称")
@@ -278,7 +281,7 @@ class BehaviorItem(BaseModel):
     op_type: str = Field("", description="操作类型（command/query）")
     params: dict = Field(default_factory=dict, description="输入参数")
     response: dict = Field(default_factory=dict, description="返回结构 (JSON)")
-    concept: str = Field("", description="关联概念（唯一）")
+    related_concept: str = Field("", description="关联概念（唯一）")
     title: str = Field("", description="中文名")
     from_status: str = Field("", description="源状态：command 状态机跃迁起点（取自关联概念 status 枚举）")
     to_status: str = Field("", description="目标状态：command 状态机跃迁终点（取自关联概念 status 枚举）")
@@ -290,26 +293,43 @@ class BehaviorItem(BaseModel):
 
         与 relation_type / type / cardinality 同为「值域类静默归一」；
         空串的语义由 ``services._resolve_op_type`` 统一推导为 query（前端 resolveOpType 同口径）。
+        大小写不敏感（``Command`` / ``QUERY`` 按合法值收敛），避免手误把写操作静默退化为只读；
+        空串且带写操作特征的组合由 ``services.validators.validate_op_type`` 在业务层拦截（400）。
         """
-        s = str(v).strip() if v is not None else ""
+        s = str(v).strip().lower() if v is not None else ""
         return s if s in ("command", "query") else ""
 
     @model_validator(mode='before')
     @classmethod
-    def migrate_related_concepts(cls, v: any) -> any:
-        """旧字段 related_concepts（数组）→ concept（标量）。
+    def migrate_related_concept(cls, v: any) -> any:
+        """行为关联概念的读时迁移（三态，优先级从高到低）。
 
-        spec 003：行为关联概念收缩为唯一。存量数据实测恒为单元素，迁移无损；
-        意外多元素时取首个并记 warning（不报错，保持读时兼容口径）。
+        1. ``related_concept``（新，2026-12-12 起）：原样保留；
+        2. ``concept``（2026-10 口径标量）：映射为新字段；
+        3. ``related_concepts``（更旧数组，spec 003 前）：取首个，多元素记 warning。
+
+        写盘只落 ``related_concept``（``model_dump`` 不含旧键），首存即完成升级。
+        **勿混淆**：此处的 ``related_concepts`` 是**行为**的历史字段；函数侧
+        ``FunctionItem.related_concepts``（关联概念数组）仍保留原名，不在本迁移内。
         """
-        if isinstance(v, dict) and 'related_concepts' in v and 'concept' not in v:
-            legacy = v.get('related_concepts') or []
-            if isinstance(legacy, str):
-                legacy = [legacy]
-            if isinstance(legacy, list) and len(legacy) > 1:
-                logger.warning("行为 %s 的 related_concepts 含 %d 个元素，迁移取首个", v.get('name'), len(legacy))
-            v = {**v, 'concept': str(legacy[0]) if isinstance(legacy, list) and legacy else ""}
-        return v
+        if not isinstance(v, dict):
+            return v
+        if 'related_concept' in v:
+            return v
+        if 'concept' in v:
+            rest = {k: val for k, val in v.items() if k != 'concept'}
+            rest['related_concept'] = str(v.get('concept') or "")
+            return rest
+        legacy = v.get('related_concepts')
+        if legacy is None:
+            return v
+        if isinstance(legacy, str):
+            legacy = [legacy]
+        if isinstance(legacy, list) and len(legacy) > 1:
+            logger.warning("行为 %s 的 related_concepts 含 %d 个元素，迁移取首个", v.get('name'), len(legacy))
+        rest = {k: val for k, val in v.items() if k != 'related_concepts'}
+        rest['related_concept'] = str(legacy[0]) if isinstance(legacy, list) and legacy else ""
+        return rest
 
 
 # ─── 规则设计（rule_design，spec 007）────────────────────────────────────────
@@ -597,12 +617,30 @@ class OntologyData(BaseModel):
     concept_relations: list[ConceptRelationItem] = Field(
         default_factory=list, description="概念关系（类级公理）：SubClassOf / EquivalentClass / DisjointWith"
     )
-    relations: list[RelationItem] = Field(default_factory=list)
+    object_relations: list[ObjectRelationItem] = Field(
+        default_factory=list, description="对象关系（实例级有向边）"
+    )
     functions: list[FunctionItem] = Field(default_factory=list, description="函数列表")
     behaviors: list[BehaviorItem] = Field(default_factory=list)
     rules: list[RuleItem] = Field(default_factory=list)
     securities: list[SecurityItem] = Field(default_factory=list)
     data_engines: list[DataEngineItem] = Field(default_factory=list)
+
+    @model_validator(mode='before')
+    @classmethod
+    def migrate_object_relations(cls, v: any) -> any:
+        """旧键 ``relations``（2026-12-12 前的一级节名）→ ``object_relations``。
+
+        改名是落盘契约变更：存量 ontology.yaml / 需求分片仍是 ``relations``，
+        读时统一映射；写盘只落新键（``model_dump`` 不含已废弃字段），首存即完成升级。
+        新旧键同时存在时以 ``object_relations`` 为准（新键优先）。
+        """
+        if isinstance(v, dict) and 'relations' in v and 'object_relations' not in v:
+            legacy = v.get('relations') or []
+            rest = {k: val for k, val in v.items() if k != 'relations'}
+            rest['object_relations'] = legacy
+            return rest
+        return v
 
 
 # ─── YAML file list ───────────────────────────────────────────────────────────

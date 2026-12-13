@@ -26,7 +26,7 @@ SECTION_TITLES = (
     "## 4 本体规则定义（关联函数）",
 )
 
-RELATION_TABLE_HEADER = (
+OBJECT_RELATION_TABLE_HEADER = (
     "| 行为（左端） | 概念（左端） | 关系 | 概念（右端） | 行为（右端） |",
     "|---|---|---|---|---|",
 )
@@ -53,7 +53,7 @@ class Counts(NamedTuple):
     """章末统计与自动简介用到的条目数（与本体数据一一对应）。"""
 
     concepts: int
-    relations: int
+    object_relations: int
     behaviors: int
     functions: int
     rules: int
@@ -123,7 +123,7 @@ def _behaviors_by_concept(behaviors) -> dict[str, list[str]]:
     """概念名 → 该概念上挂载的行为名（按本体列表顺序，保序）。"""
     grouped: dict[str, list[str]] = {}
     for behavior in behaviors:
-        concept = _text(behavior.concept)
+        concept = _text(behavior.related_concept)
         if concept:
             grouped.setdefault(concept, []).append(_text(behavior.name))
     return grouped
@@ -131,15 +131,15 @@ def _behaviors_by_concept(behaviors) -> dict[str, list[str]]:
 
 # ─── 四节 ──────────────────────────────────────────────────────────────────────
 
-def _render_relations(data: OntologyData) -> list[str]:
-    """第 1 节：一行一条关系，五元组 = 行为-概念-关系-概念-行为（方向恒 source → target）。"""
+def _render_object_relations(data: OntologyData) -> list[str]:
+    """第 1 节：一行一条对象关系，五元组 = 行为-概念-关系-概念-行为（方向恒 source → target）。"""
     titles = _concept_titles(data.concepts)
     grouped = _behaviors_by_concept(data.behaviors)
 
     lines = ["", SECTION_TITLES[0], ""]
-    if data.relations:
-        lines.extend(RELATION_TABLE_HEADER)
-        for relation in data.relations:
+    if data.object_relations:
+        lines.extend(OBJECT_RELATION_TABLE_HEADER)
+        for relation in data.object_relations:
             lines.append(
                 "| {left_behavior} | {left_concept} | {relation} | {right_concept} | {right_behavior} |".format(
                     left_behavior=_behaviors_cell(grouped.get(_text(relation.source), [])),
@@ -153,7 +153,7 @@ def _render_relations(data: OntologyData) -> list[str]:
         lines.append(EMPTY)
     lines.append("")
     lines.append(
-        f"共 {len(data.concepts)} 个概念、{len(data.relations)} 条关系、{len(data.behaviors)} 个行为。"
+        f"共 {len(data.concepts)} 个概念、{len(data.object_relations)} 条对象关系、{len(data.behaviors)} 个行为。"
     )
     return lines
 
@@ -171,7 +171,7 @@ def _render_behaviors(data: OntologyData) -> list[str]:
         lines.extend([
             _heading(behavior.name, behavior.title),
             "",
-            _bullet("所属概念", _concept_label(titles, behavior.concept)),
+            _bullet("所属概念", _concept_label(titles, behavior.related_concept)),
             _bullet("类型", OP_TYPE_LABELS.get(resolve_op_type(behavior), EMPTY)),
             _bullet("行为描述", _text(behavior.description)),
             _bullet("执行方式", f"{BEHAVIOR_CALL_HINT} `{_text(behavior.name)}`"),
@@ -233,7 +233,7 @@ def default_description(*, ontology_name: str, scenario_name: str, counts: Count
     """用户未填「技能简介」时的确定性文案（由条目数拼成，不是模型撰写）。"""
     return (
         f"《{scenario_name}》/《{ontology_name}》本体技能："
-        f"{counts.relations} 条概念关系、{counts.behaviors} 个行为、"
+        f"{counts.object_relations} 条对象关系、{counts.behaviors} 个行为、"
         f"{counts.functions} 个函数、{counts.rules} 条规则"
     )
 
@@ -249,7 +249,7 @@ def render_skill(
     """渲染完整 SKILL.md（frontmatter 只含 name/description；metadata 由落盘前另行注入）。"""
     counts = Counts(
         concepts=len(data.concepts),
-        relations=len(data.relations),
+        object_relations=len(data.object_relations),
         behaviors=len(data.behaviors),
         functions=len(data.functions),
         rules=len(data.rules),
@@ -267,7 +267,7 @@ def render_skill(
         "",
         f"# {ontology_name}本体技能",
     ]
-    lines.extend(_render_relations(data))
+    lines.extend(_render_object_relations(data))
     lines.extend(_render_behaviors(data))
     lines.extend(_render_functions(data))
     lines.extend(_render_rules(data))

@@ -40,8 +40,22 @@ router = APIRouter(prefix="/api/ontologies/{ontology_id}/deploy", tags=["本体�
 # 合并目标节：securities / data_engines 由 save_ontology_data 派生（全花名册
 # 同步 / 独立文件），不从需求 yaml 里带进来（单一权威来源）
 _MERGE_SECTIONS = (
-    "concepts", "concept_relations", "relations", "functions", "behaviors", "rules",
+    "concepts", "concept_relations", "object_relations", "functions", "behaviors", "rules",
 )
+
+# 关系节按「源概念 + 关系名 + 目标概念」去重（2026-12-12：关系名允许重复），其余节按 name
+_RELATION_SECTIONS = ("concept_relations", "object_relations")
+
+
+def merge_section_key(section: str, item):
+    """合并去重键：关系用三元组，其余用 name；无键返回 None（不参与去重）。"""
+    if section in _RELATION_SECTIONS:
+        return (
+            getattr(item, "source", None),
+            getattr(item, "name", None),
+            getattr(item, "target", None),
+        )
+    return getattr(item, "name", None)
 
 
 def _collect_version_docs(ontology_name: str) -> dict[str, list[dict]]:
@@ -108,12 +122,12 @@ def _merge_yaml_files(yaml_paths: list[Path], version: str) -> OntologyData:
             created_ats.append(ca)
         for section in _MERGE_SECTIONS:
             for item in getattr(doc, section, []):
-                name = getattr(item, "name", None)
-                if name is not None and name in seen[section]:
+                key = merge_section_key(section, item)
+                if key is not None and key in seen[section]:
                     skipped[section] += 1
                     continue
-                if name is not None:
-                    seen[section].add(name)
+                if key is not None:
+                    seen[section].add(key)
                 getattr(merged, section).append(item)
 
     # metadata：source_* 继承自分片；created_at 取最新分片时间；shard_hash 用于幂等性判断；

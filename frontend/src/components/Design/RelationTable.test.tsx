@@ -9,15 +9,17 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 
 vi.mock('@/api/client', () => ({
-  getRelations: vi.fn(),
-  createRelation: vi.fn(),
-  updateRelation: vi.fn(),
-  deleteRelation: vi.fn(),
+  getObjectRelations: vi.fn(),
+  createObjectRelation: vi.fn(),
+  updateObjectRelation: vi.fn(),
+  deleteObjectRelation: vi.fn(),
   getConcepts: vi.fn(),
   getConceptRelations: vi.fn(),
   createConceptRelation: vi.fn(),
   updateConceptRelation: vi.fn(),
   deleteConceptRelation: vi.fn(),
+  /** 关系行标识：与真实实现同口径（源|名|目标） */
+  relationKey: (r: any) => `${r.source}|${r.name}|${r.target}`,
   effectiveAttributes: (c: any) => [...(c?.attributes || []), ...(c?.inherited_attributes || [])],
 }));
 
@@ -32,12 +34,12 @@ const concepts = [
 
 const conceptRelations = [
   {
-    name: 'PurchaseOrderSubClassOfDocument', title: '采购单 是一种 单据',
+    name: 'PurchaseOrderSubClassOfDocument', title: '是一种',
     relation_type: 'SubClassOf', source: 'PurchaseOrder', target: 'Document',
     source_attr: 'poId', target_attr: 'docNo', description: '由概念设计自动同步',
   },
   {
-    name: 'DraftOrderDisjointWithPurchaseOrder', title: '草稿订单与采购单互斥',
+    name: 'DraftOrderDisjointWithPurchaseOrder', title: '互斥',
     relation_type: 'DisjointWith', source: 'DraftOrder', target: 'PurchaseOrder',
     source_attr: '', target_attr: '', description: '互斥',
   },
@@ -49,7 +51,7 @@ const switchTo = (label: '概念关系' | '对象关系') =>
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(api.getConcepts).mockResolvedValue(concepts as any);
-  vi.mocked(api.getRelations).mockResolvedValue([] as any);
+  vi.mocked(api.getObjectRelations).mockResolvedValue([] as any);
   vi.mocked(api.getConceptRelations).mockResolvedValue(conceptRelations as any);
 });
 
@@ -57,10 +59,10 @@ describe('RelationTable', () => {
   it('默认展示对象关系（沿用原表），右上角提供两类关系切换', async () => {
     render(<RelationTable ontologyId="1" activeTab="relations" />);
 
-    await waitFor(() => expect(api.getRelations).toHaveBeenCalledWith('1'));
+    await waitFor(() => expect(api.getObjectRelations).toHaveBeenCalledWith('1'));
     expect(screen.getByRole('radio', { name: /^概念关系/ })).toBeTruthy();
     expect(screen.getByRole('radio', { name: /^对象关系/ })).toBeTruthy();
-    expect(screen.getByText('新增关系')).toBeTruthy();
+    expect(screen.getByText('新增对象关系')).toBeTruthy();
     expect(api.getConceptRelations).not.toHaveBeenCalled();
   });
 
@@ -69,7 +71,7 @@ describe('RelationTable', () => {
     switchTo('概念关系');
 
     await waitFor(() => expect(api.getConceptRelations).toHaveBeenCalledWith('1'));
-    expect(await screen.findByText('采购单 是一种 单据')).toBeTruthy();
+    expect(await screen.findByText('是一种')).toBeTruthy();
     expect(screen.getByText('SubClassOf')).toBeTruthy();
     expect(screen.getByText('DisjointWith')).toBeTruthy();
 
@@ -95,8 +97,8 @@ describe('RelationTable', () => {
     switchTo('概念关系');
     await waitFor(() => expect(api.getConceptRelations).toHaveBeenCalled());
     switchTo('对象关系');
-    await waitFor(() => expect(api.getRelations).toHaveBeenCalledWith('1'));
-    expect(screen.getByText('新增关系')).toBeTruthy();
+    await waitFor(() => expect(api.getObjectRelations).toHaveBeenCalledWith('1'));
+    expect(screen.getByText('新增对象关系')).toBeTruthy();
   });
 
   it('对象关系每页只展示 5 行，超出出现分页；新增行自动跳到所在页', async () => {
@@ -104,18 +106,37 @@ describe('RelationTable', () => {
       name: `Rel${i + 1}`, title: `关系${i + 1}`, source: 'Document', target: 'DraftOrder',
       cardinality: '1:N', relation_type: [], source_attr: 'docNo', target_attr: 'docNo', description: '',
     }));
-    vi.mocked(api.getRelations).mockResolvedValue(many as any);
+    vi.mocked(api.getObjectRelations).mockResolvedValue(many as any);
 
     const { container } = render(<RelationTable ontologyId="1" activeTab="relations" />);
-    await waitFor(() => expect(api.getRelations).toHaveBeenCalled());
+    await waitFor(() => expect(api.getObjectRelations).toHaveBeenCalled());
     await screen.findByText('Rel1');
 
     expect(container.querySelectorAll('.ant-table-tbody tr.ant-table-row')).toHaveLength(5);
     expect(container.querySelector('.ant-pagination')).toBeTruthy();
 
     // 第 6 行起在后续页，新增行会落在最后一页：点击新增必须能立刻看到编辑行
-    fireEvent.click(screen.getByText('新增关系'));
+    fireEvent.click(screen.getByText('新增对象关系'));
     expect(await screen.findByPlaceholderText('如 HasDetail')).toBeTruthy();
+  });
+
+  it('对象关系名即对象属性：命中同名时带出属性特征并提示', async () => {
+    vi.mocked(api.getObjectRelations).mockResolvedValue([
+      {
+        name: 'HasDetail', title: '拥有明细', source: 'Document', target: 'PurchaseOrder',
+        cardinality: '1:N', relation_type: [], source_attr: 'docNo', target_attr: 'poId', description: '',
+      },
+    ] as any);
+
+    render(<RelationTable ontologyId="1" activeTab="relations" />);
+    await screen.findByText('HasDetail');
+
+    fireEvent.click(screen.getByText('新增对象关系'));
+    const input = await screen.findByPlaceholderText('如 HasDetail');
+    fireEvent.change(input, { target: { value: 'HasDetail' } });
+
+    // 同名 = 同一对象属性：带出既有中文名/基数，并给出提示
+    expect(await screen.findByText(/同名属性：拥有明细 · 1:N/)).toBeTruthy();
   });
 
   it('概念关系每页只展示 5 行，超出出现分页', async () => {

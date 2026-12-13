@@ -3,8 +3,6 @@ data_engines:
   title: 创建原材料采购单
   behavior_name: CreatePurchaseRecord
   target:
-    data_source_name: 业务系统 MCP
-    api_name: create_purchase_record
     server_url: http://optonto-business-mcp:8004/mcp
     tool_name: create_purchase_record
     output_fields: []
@@ -26,8 +24,6 @@ data_engines:
   title: 查询原材料库存信息
   behavior_name: QueryInventory
   target:
-    data_source_name: 业务系统 MCP
-    api_name: query_inventory
     server_url: http://optonto-business-mcp:8004/mcp
     tool_name: query_inventory
     output_fields: []
@@ -50,8 +46,6 @@ data_engines:
   title: 入库原材料
   behavior_name: ReceiveRawMaterial
   target:
-    data_source_name: ''
-    api_name: ''
     server_url: ''
     tool_name: ''
     output_fields: []
@@ -63,8 +57,6 @@ data_engines:
   title: 查询原材料采购单信息
   behavior_name: QueryPurchaseRecords
   target:
-    data_source_name: 业务系统 MCP
-    api_name: query_purchase_record
     server_url: http://optonto-business-mcp:8004/mcp
     tool_name: query_purchase_record
     output_fields: []
@@ -91,8 +83,6 @@ data_engines:
   title: 查询原材料基本信息
   behavior_name: QueryRawMaterials
   target:
-    data_source_name: 业务系统 MCP
-    api_name: query_raw_material
     server_url: http://optonto-business-mcp:8004/mcp
     tool_name: query_raw_material
     output_fields: []
@@ -111,8 +101,6 @@ data_engines:
   title: 取消原材料采购单
   behavior_name: CancelPurchaseRecord
   target:
-    data_source_name: 业务系统 MCP
-    api_name: update_purchase_record
     server_url: http://optonto-business-mcp:8004/mcp
     tool_name: update_purchase_record
     output_fields: []

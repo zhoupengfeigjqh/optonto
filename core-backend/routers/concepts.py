@@ -9,6 +9,7 @@ from errors import InvalidInputError, NotFoundError
 from dependencies import get_ontology_names
 from schemas import AttributeItem, ConceptItem, ConceptView, InheritedAttributeItem
 from services import load_ontology_data, save_ontology_data
+from services import concept_refs as refs
 from services import concept_relations as cr
 from services.entity_crud import ensure_unique, find_index
 from services.inheritance import (
@@ -105,10 +106,17 @@ async def update_concept(ontology_id: str, concept_name: str, item: ConceptItem)
     prune_restrictions(item, data.concepts)
 
     data.concepts[idx] = item
-    # 父概念改名 → 级联改写子概念引用，避免悬空（口径 4 的姊妹规则）
-    rename_parent_references(data.concepts, concept_name, item.name)
-    # 概念关系（概念关系页签）同口径级联：改写引用 + 刷新 SubClassOf 派生名，再清理失配锚点
-    cr.rename_concept_references(data, concept_name, item.name)
+    if item.name != concept_name:
+        # 改名级联 = 引用清单的三段：概念图 / 概念关系 / 对象关系·行为·函数（services.concept_refs）
+        # 1) 父概念改名 → 改写子概念引用，避免悬空（口径 4 的姊妹规则）
+        rename_parent_references(data.concepts, concept_name, item.name)
+        # 2) 概念关系（概念关系页签）：改写引用 + 刷新 SubClassOf 派生名
+        cr.rename_concept_references(data, concept_name, item.name)
+        # 3) 对象关系端点 / 行为关联概念 / 函数关联概念
+        refs.rename_concept_refs(data, concept_name, item.name)
+        # 关系唯一性口径是三元组，改名会改变身份键：写盘前拦下撞车（否则写出非法文件）
+        refs.assert_unique_relation_keys(data)
+    # 清理与概念设计失配的 SubClassOf 锚点（改父级 / 去掉父级后自愈）
     cr.prune_stale_sub_class_links(data)
     save_ontology_data(sc_name, on_name, data)
     return item
@@ -140,23 +148,12 @@ async def delete_concept(ontology_id: str, concept_name: str):
 
     data.concepts.pop(idx)
 
-    # Remove from relations that reference this concept
-    data.relations = [
-        r for r in data.relations
-        if r.source != concept_name and r.target != concept_name
-    ]
-    # 级联清理引用该概念的行为（行为关联概念唯一，故置空即可）。
-    # 顺带修掉既有缺陷：原实现对 RuleItem 访问不存在的 related_concepts 会抛 AttributeError → 500，
-    # 且规则已改为绑定行为（behavior），不再直接引用概念，故规则侧无需清理。
-    for b in data.behaviors:
-        if b.concept == concept_name:
-            b.concept = ""
-            # 关联概念消失 → 状态跃迁失去取值来源，一并清空
-            b.from_status = ""
-            b.to_status = ""
-    # 子概念保留，只清除父引用与依附于父属性的收窄（spec 005 口径 4）
+    # 概念删除级联 = 引用清单的三段：对象关系·行为·函数 / 概念图 / 概念关系
+    # 1) 对象关系连带删除；行为关联概念置空（含状态跃迁）；函数关联概念移除
+    refs.remove_concept_refs(data, concept_name)
+    # 2) 子概念保留，只清除父引用与依附于父属性的收窄（spec 005 口径 4）
     clear_parent_references(data.concepts, concept_name)
-    # 概念关系同口径级联：删除引用该概念的等价/互斥行与 SubClassOf 锚点
+    # 3) 概念关系同口径级联：删除引用该概念的等价/互斥行与 SubClassOf 锚点
     cr.remove_concept_references(data, concept_name)
     cr.prune_stale_sub_class_links(data)
 

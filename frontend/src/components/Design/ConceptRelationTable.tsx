@@ -13,7 +13,7 @@ import { Button, Input, Select, Modal, message, Space } from 'antd';
 import { PlusOutlined, DeleteOutlined, EditOutlined, CheckOutlined, CloseOutlined } from '@ant-design/icons';
 import {
   getConceptRelations, createConceptRelation, updateConceptRelation, deleteConceptRelation,
-  getConcepts, effectiveAttributes, Concept, ConceptRelation, ConceptRelationType,
+  getConcepts, effectiveAttributes, relationKey, Concept, ConceptRelation, ConceptRelationType,
 } from '@/api/client';
 import ResizableTable from '@/components/ResizableTable';
 import { useTablePagination } from '@/lib/table-pagination';
@@ -51,7 +51,8 @@ export default function ConceptRelationTable({ ontologyId, activeTab }: Props) {
 
   useEffect(() => { if (activeTab === 'relations') load(); }, [ontologyId, activeTab]);
 
-  const isEditing = (record: ConceptRelation) => record.name === editingKey;
+  // 行标识用三元组：关系名允许重复（不再要求名称唯一）
+  const isEditing = (record: ConceptRelation) => relationKey(record) === editingKey;
   const conceptOptions = concepts.map(c => ({ label: c.title || c.name, value: c.name }));
 
   const attrOptions = (conceptName?: string) =>
@@ -76,7 +77,7 @@ export default function ConceptRelationTable({ ontologyId, activeTab }: Props) {
       source_attr: r.source_attr || undefined, target_attr: r.target_attr || undefined,
       description: r.description || '',
     });
-    setEditingKey(r.name);
+    setEditingKey(relationKey(r));
   };
   const handleCancel = () => { setEditingKey(''); setEditData({}); };
 
@@ -132,23 +133,35 @@ export default function ConceptRelationTable({ ontologyId, activeTab }: Props) {
     };
     try {
       if (editingKey === '__new__') {
-        if (relations.some(r => r.name === payload.name)) { message.warning('概念关系名称已存在'); return; }
+        // 判重以三元组为准：关系名允许重复（对称概念对另有校验）
+        if (relations.some(r => relationKey(r) === relationKey(payload))) {
+          message.warning('该关系已存在（源概念 + 关系名 + 目标概念 完全相同）'); return;
+        }
         await createConceptRelation(ontologyId, payload);
         message.success('概念关系已添加');
       } else {
-        await updateConceptRelation(ontologyId, record.name, payload);
+        await updateConceptRelation(
+          ontologyId, { name: record.name, source: record.source, target: record.target }, payload,
+        );
         message.success(derived ? '关联概念属性已更新' : '概念关系已更新');
       }
       setEditingKey(''); setEditData({}); await load();
     } catch (e: any) { message.error(e.message); }
   };
 
-  const handleDelete = (name: string) => {
+  const handleDelete = (record: ConceptRelation) => {
     Modal.confirm({
       title: <span style={{color:'#fff'}}>确认删除</span>,
-      content: <span style={{color:'#ef4444'}}>删除概念关系「<strong>{name}</strong>」后不可恢复，确定要删除吗？</span>,
+      content: <span style={{color:'#ef4444'}}>删除概念关系「<strong>{record.name}</strong>」后不可恢复，确定要删除吗？</span>,
       okText: '确认删除', cancelText: '取消', okButtonProps: { danger: true },
-      onOk: async () => { try { await deleteConceptRelation(ontologyId, name); message.success('概念关系已删除'); await load(); } catch (e: any) { message.error(e.message); } },
+      onOk: async () => {
+        try {
+          await deleteConceptRelation(
+            ontologyId, { name: record.name, source: record.source, target: record.target },
+          );
+          message.success('概念关系已删除'); await load();
+        } catch (e: any) { message.error(e.message); }
+      },
     });
   };
 
@@ -190,7 +203,7 @@ export default function ConceptRelationTable({ ontologyId, activeTab }: Props) {
     return render ? render(val) : (val || '-');
   };
 
-  const dataSource = relations.map(r => ({ ...r, _key: r.name }));
+  const dataSource = relations.map(r => ({ ...r, _key: relationKey(r) }));
   if (editingKey === '__new__') {
     dataSource.push({
       _key: '__new__',
@@ -219,7 +232,7 @@ export default function ConceptRelationTable({ ontologyId, activeTab }: Props) {
               title={isSubClass(record) ? 'SubClassOf 由概念设计同步，仅关联概念属性可修改' : '编辑'}
               onClick={() => handleEdit(record)} />
             {!isSubClass(record) && (
-              <Button type="link" size="small" danger icon={<DeleteOutlined />} onClick={() => handleDelete(record.name)} />
+              <Button type="link" size="small" danger icon={<DeleteOutlined />} onClick={() => handleDelete(record)} />
             )}
           </Space>
         );

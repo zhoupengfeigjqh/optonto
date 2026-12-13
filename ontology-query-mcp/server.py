@@ -169,6 +169,15 @@ async def handle_call_tool(name: str, arguments: dict) -> list[TextContent]:
         # 附带每个行为关联的规则：规则经 绑定行为（behavior 标量；旧数据 related_behaviors 数组取首个）反向挂到行为上
         rules = data.get("rules") or []
         for b in behaviors:
+            # 关联概念字段 2026-12-12 改名 concept → related_concept：存量部署文件可能仍是
+            # concept / related_concepts 数组，读时归一化，**输出只给新键**（旧键一律不出现）。
+            concept = b.get("related_concept") or b.get("concept") or ""
+            if not concept and isinstance(b.get("related_concepts"), list) and b["related_concepts"]:
+                concept = b["related_concepts"][0]
+            b.pop("concept", None)
+            b.pop("related_concepts", None)
+            if concept:
+                b["related_concept"] = concept
             b["rules"] = [
                 {"name": r.get("name"), "title": r.get("title"),
                  "position": r.get("position"), "description": r.get("description")}
@@ -192,7 +201,8 @@ async def handle_call_tool(name: str, arguments: dict) -> list[TextContent]:
 
     elif name == "listOntoRelations":
         data = _ontology_of(name, arguments)
-        relations = data.get("relations") or []
+        # 对象关系节：2026-12-12 起键名为 object_relations；存量部署文件仍是 relations，读时兼容
+        relations = data.get("object_relations") or data.get("relations") or []
         cname = arguments.get("concept_name")
         if cname:
             # 「查不到」与「无关联」两种空都要给可读原因（LLM 才能区分是写错概念名还是该概念真没关系）

@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import services  # noqa: E402
 from errors import InvalidInputError  # noqa: E402
 from schemas import (  # noqa: E402
-    AttributeItem, BehaviorItem, ConceptItem, FunctionItem, OntologyData, RelationItem, RuleItem,
+    AttributeItem, BehaviorItem, ConceptItem, FunctionItem, OntologyData, ObjectRelationItem, RuleItem,
 )
 from services.validators import (  # noqa: E402
     status_enum_of, validate_behavior_status, validate_status_attribute,
@@ -30,7 +30,7 @@ class TestRelationType(unittest.TestCase):
     """关系类型：5 值多选（大驼峰），读时兼容存量蛇形，值域外静默丢弃（不阻断保存）"""
 
     def test_多选保留(self) -> None:
-        r = RelationItem(name="r", source="A", target="B", relation_type=["Symmetric", "Transitive"])
+        r = ObjectRelationItem(name="r", source="A", target="B", relation_type=["Symmetric", "Transitive"])
         self.assertEqual(r.relation_type, ["Symmetric", "Transitive"])
 
     def test_大驼峰五值全部保留(self) -> None:
@@ -38,16 +38,16 @@ class TestRelationType(unittest.TestCase):
         values = ["Asymmetric", "Symmetric", "Transitive", "Functional", "InverseFunctional"]
         for v in values:
             self.assertEqual(
-                RelationItem(name="r", source="A", target="B", relation_type=[v]).relation_type,
+                ObjectRelationItem(name="r", source="A", target="B", relation_type=[v]).relation_type,
                 [v],
             )
         self.assertEqual(
-            RelationItem(name="r", source="A", target="B", relation_type=values).relation_type,
+            ObjectRelationItem(name="r", source="A", target="B", relation_type=values).relation_type,
             values,
         )
 
     def test_存量蛇形归一为大驼峰(self) -> None:
-        r = RelationItem(
+        r = ObjectRelationItem(
             name="r", source="A", target="B",
             relation_type=["asymmetric", "symmetric", "transitive", "functional", "inverse_functional"],
         )
@@ -57,23 +57,23 @@ class TestRelationType(unittest.TestCase):
         )
 
     def test_非法值丢弃且不报错(self) -> None:
-        r = RelationItem(name="r", source="A", target="B", relation_type=["Symmetric", "bogus", 123])
+        r = ObjectRelationItem(name="r", source="A", target="B", relation_type=["Symmetric", "bogus", 123])
         self.assertEqual(r.relation_type, ["Symmetric"])
 
     def test_去重保序(self) -> None:
-        r = RelationItem(name="r", source="A", target="B", relation_type=["Transitive", "transitive", "Functional"])
+        r = ObjectRelationItem(name="r", source="A", target="B", relation_type=["Transitive", "transitive", "Functional"])
         self.assertEqual(r.relation_type, ["Transitive", "Functional"])
 
     def test_字符串单值兼容(self) -> None:
-        r = RelationItem(name="r", source="A", target="B", relation_type="functional")
+        r = ObjectRelationItem(name="r", source="A", target="B", relation_type="functional")
         self.assertEqual(r.relation_type, ["Functional"])
 
     def test_缺省为空列表(self) -> None:
-        r = RelationItem(name="r", source="A", target="B")
+        r = ObjectRelationItem(name="r", source="A", target="B")
         self.assertEqual(r.relation_type, [])
 
     def test_与基数并存(self) -> None:
-        r = RelationItem(name="r", source="A", target="B", cardinality="N:1", relation_type=["functional"])
+        r = ObjectRelationItem(name="r", source="A", target="B", cardinality="N:1", relation_type=["functional"])
         self.assertEqual(r.cardinality, "N:1")
         self.assertEqual(r.relation_type, ["Functional"])
 
@@ -109,18 +109,28 @@ class TestScalarMigration(unittest.TestCase):
 
     def test_行为关联概念数组迁移(self) -> None:
         b = BehaviorItem(**{"name": "B", "related_concepts": ["PurchaseRecord"]})
-        self.assertEqual(b.concept, "PurchaseRecord")
+        self.assertEqual(b.related_concept, "PurchaseRecord")
 
     def test_行为关联概念多元素取首个(self) -> None:
         b = BehaviorItem(**{"name": "B", "related_concepts": ["A", "B"]})
-        self.assertEqual(b.concept, "A")
+        self.assertEqual(b.related_concept, "A")
 
     def test_行为关联概念空数组迁移为空串(self) -> None:
-        self.assertEqual(BehaviorItem(**{"name": "B", "related_concepts": []}).concept, "")
+        self.assertEqual(BehaviorItem(**{"name": "B", "related_concepts": []}).related_concept, "")
 
     def test_行为新字段优先(self) -> None:
-        b = BehaviorItem(**{"name": "B", "concept": "New", "related_concepts": ["Old"]})
-        self.assertEqual(b.concept, "New")
+        # 三态优先级：related_concept（最新）> concept（旧标量）> related_concepts（更旧数组）
+        b = BehaviorItem(**{"name": "B", "related_concept": "New", "concept": "Mid",
+                            "related_concepts": ["Old"]})
+        self.assertEqual(b.related_concept, "New")
+
+    def test_行为旧标量迁移为标量字段(self) -> None:
+        # 存量 ontology.yaml（2026-10 ~ 2026-12-11）仍是 concept 标量
+        b = BehaviorItem(**{"name": "B", "concept": "Mid", "related_concepts": ["Old"]})
+        self.assertEqual(b.related_concept, "Mid")
+
+    def test_行为空旧标量迁移为空串(self) -> None:
+        self.assertEqual(BehaviorItem(**{"name": "B", "concept": ""}).related_concept, "")
 
     def test_规则绑定行为数组迁移(self) -> None:
         r = RuleItem(**{"name": "R", "related_behaviors": ["CancelPurchaseRecord"]})
@@ -145,7 +155,7 @@ class TestScalarMigration(unittest.TestCase):
             self.addCleanup(setattr, services, "ONTO_MARKET_DIR", orig)
 
             data = services._load_ontology_data_uncached("SC", "ON")
-            self.assertEqual(data.behaviors[0].concept, "C1")
+            self.assertEqual(data.behaviors[0].related_concept, "C1")
             self.assertEqual(data.rules[0].behavior, "B1")
             self.assertEqual(data.rules[0].related_functions, ["f1"])
 
@@ -191,34 +201,34 @@ class TestBehaviorStatus(unittest.TestCase):
     def test_合法跃迁(self) -> None:
         data = self._data()
         validate_behavior_status(
-            BehaviorItem(name="Cancel", op_type="command", concept="PurchaseRecord",
+            BehaviorItem(name="Cancel", op_type="command", related_concept="PurchaseRecord",
                          from_status="待入库", to_status="已取消"), data)
 
     def test_未声明状态跳过校验(self) -> None:
         # 未声明 from/to → 跳过状态校验（存量行为兼容，spec FR-008）
-        validate_behavior_status(BehaviorItem(name="Create", op_type="command", concept="PurchaseRecord"), self._data())
+        validate_behavior_status(BehaviorItem(name="Create", op_type="command", related_concept="PurchaseRecord"), self._data())
 
     def test_目标状态越界报错(self) -> None:
         with self.assertRaises(InvalidInputError):
             validate_behavior_status(
-                BehaviorItem(name="Cancel", op_type="command", concept="PurchaseRecord",
+                BehaviorItem(name="Cancel", op_type="command", related_concept="PurchaseRecord",
                              from_status="待入库", to_status="不存在的状态"), self._data())
 
     def test_源状态越界报错(self) -> None:
         with self.assertRaises(InvalidInputError):
             validate_behavior_status(
-                BehaviorItem(name="Cancel", op_type="command", concept="PurchaseRecord",
+                BehaviorItem(name="Cancel", op_type="command", related_concept="PurchaseRecord",
                              from_status="草稿", to_status="已取消"), self._data())
 
     def test_关联概念不存在报错(self) -> None:
         with self.assertRaises(InvalidInputError):
-            validate_behavior_status(BehaviorItem(name="B", concept="NotExists"), self._data())
+            validate_behavior_status(BehaviorItem(name="B", related_concept="NotExists"), self._data())
 
     def test_概念无status属性时报错(self) -> None:
         data = OntologyData(concepts=[ConceptItem(name="Plain")])
         with self.assertRaises(InvalidInputError):
             validate_behavior_status(
-                BehaviorItem(name="B", op_type="command", concept="Plain",
+                BehaviorItem(name="B", op_type="command", related_concept="Plain",
                              from_status="A", to_status="B"), data)
 
     def test_声明状态但无关联概念报错(self) -> None:
@@ -252,9 +262,9 @@ class TestBackwardCompatibleSnapshot(unittest.TestCase):
 
             data = services._load_ontology_data_uncached("SC", "ON")
             self.assertEqual(data.concepts[0].terms, [])
-            self.assertEqual(data.relations[0].relation_type, [])
+            self.assertEqual(data.object_relations[0].relation_type, [])
             self.assertEqual(data.functions[0].type, "")
-            self.assertEqual(data.behaviors[0].concept, "C1")
+            self.assertEqual(data.behaviors[0].related_concept, "C1")
             self.assertEqual(data.behaviors[0].from_status, "")
             self.assertEqual(data.rules[0].behavior, "B1")
 

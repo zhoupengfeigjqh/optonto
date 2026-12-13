@@ -27,7 +27,7 @@ from schemas import (  # noqa: E402
     BehaviorItem,
     ConceptItem,
     OntologyData,
-    RelationItem,
+    ObjectRelationItem,
     RuleDesignItem,
     RuleItem,
 )
@@ -44,13 +44,13 @@ def _data() -> OntologyData:
             ConceptItem(name="RawMaterial", title="原材料"),
             ConceptItem(name="PurchaseRecord", title="采购记录"),
         ],
-        relations=[
-            RelationItem(name="RecordsRawMaterial", title="记录原材料",
+        object_relations=[
+            ObjectRelationItem(name="RecordsRawMaterial", title="记录原材料",
                          source="PurchaseRecord", target="RawMaterial", cardinality="N:1"),
         ],
         behaviors=[
             BehaviorItem(name="CreatePurchaseRecord", title="创建采购单",
-                         concept="PurchaseRecord", op_type="command",
+                         related_concept="PurchaseRecord", op_type="command",
                          description="创建一笔采购记录",
                          params={"rawMaterialId": {"type": "string"}},
                          response={"result": {"type": "array"}}),

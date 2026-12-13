@@ -173,3 +173,26 @@ def test_关系查询_概念不存在与无关联同形态(monkeypatch):
     assert call({"ontology_id": 1, "concept_name": "C1"}) == [{"name": "R1", "source": "C1", "target": "C1"}]
     assert call({"ontology_id": 1, "concept_name": "NOPE"}) == server._not_found("概念 'NOPE' 不存在")
     assert call({"ontology_id": 1, "concept_name": "C2"}) == server._not_found("概念 'C2' 没有关联关系")
+
+
+def test_对象关系新键优先且旧键读时兼容(monkeypatch):
+    """对象关系节 2026-12-12 起改名 object_relations；存量部署文件仍是 relations，两条都要能读到。"""
+    import json
+
+    def rels(data: dict) -> object:
+        monkeypatch.setattr(server, "_ontology_of", lambda n, a: data)
+        out = asyncio.run(server.handle_call_tool("listOntoRelations", {"ontology_id": 1}))
+        return json.loads(out[0].text)
+
+    new_key = {"concepts": [{"name": "C1"}],
+               "object_relations": [{"name": "R2", "source": "C1", "target": "C1"}]}
+    assert rels(new_key) == [{"name": "R2", "source": "C1", "target": "C1"}], "新键 object_relations 必须生效"
+
+    both = {"concepts": [{"name": "C1"}],
+            "object_relations": [{"name": "NEW", "source": "C1", "target": "C1"}],
+            "relations": [{"name": "OLD", "source": "C1", "target": "C1"}]}
+    assert rels(both) == [{"name": "NEW", "source": "C1", "target": "C1"}], "新旧键并存时以新键为准"
+
+    legacy = {"concepts": [{"name": "C1"}],
+              "relations": [{"name": "OLD", "source": "C1", "target": "C1"}]}
+    assert rels(legacy) == [{"name": "OLD", "source": "C1", "target": "C1"}], "旧键 relations 仍需兼容"

@@ -172,11 +172,11 @@
 
 | 节 | 字段 | 形态 | 说明 |
 | :-- | :-- | :-- | :-- |
-| relations[] | `relation_type` | `string[]` | **对象关系**类型多选（大驼峰）：`Asymmetric`/`Symmetric`/`Transitive`/`Functional`/`InverseFunctional`；值域外静默丢弃。读时兼容 2026-10-19 之前的蛇形写法（`asymmetric` → `Asymmetric`、`inverse_functional` → `InverseFunctional`），内存与下次落盘恒为大驼峰 |
+| object_relations[] | `relation_type` | `string[]` | **对象关系**类型多选（大驼峰）：`Asymmetric`/`Symmetric`/`Transitive`/`Functional`/`InverseFunctional`；值域外静默丢弃。读时兼容 2026-10-19 之前的蛇形写法（`asymmetric` → `Asymmetric`、`inverse_functional` → `InverseFunctional`），内存与下次落盘恒为大驼峰 |
 | concepts[] | `terms` | `string[]` | 概念术语集（其他表述）；去重去空 |
 | concepts[].attributes[] | `name == "status"` | `string` + `constraint.enum` | 生命周期状态属性：类型恒为 string，枚举值即状态全集 |
 | functions[] | `type` | `string` | 函数类型英文码：`TRANSFORMATION`/`CALCULATION`/`DERIVATION`/`VALIDATION`/`MODEL`；值域外归一为空串 |
-| behaviors[] | `concept` | `string` | **关联概念唯一（标量）**；取代旧 `related_concepts` 数组 |
+| behaviors[] | `related_concept` | `string` | **关联概念唯一（标量）**；2026-12-12 由 `concept` 改名（读时兼容 `concept` 标量与更旧 `related_concepts` 数组） |
 | behaviors[] | `from_status` / `to_status` | `string` | command 行为的状态机跃迁；取值必须落在关联概念 status 属性的枚举内 |
 | rules[] | `behavior` | `string` | **绑定行为唯一（标量）**；取代旧 `related_behaviors` 数组 |
 | rules[] | `related_functions` | `string[]` | **关联函数（2026-09-30 口径 B）**：本体函数 ∪ 公共函数，必须存在否则 400；其中本体且 `type=VALIDATION` 者为**判断函数** |
@@ -191,28 +191,32 @@
 
 **概念关系口径（2026-10-19）**：
 
-- `SubClassOf` 的成员关系**唯一权威是 `concepts[].sub_class_of`**：`concept_relations` 中的同类型条目只作「关联概念属性」持久化锚点，读取时由后端按概念图派生（`name` = `{子概念}SubClassOf{父概念}`、`title` = `{子中文} 是一种 {父中文}`），失配锚点自动剪枝。API 只允许对 SubClassOf 行更新两端属性，禁止新增/删除。
+- `SubClassOf` 的成员关系**唯一权威是 `concepts[].sub_class_of`**：`concept_relations` 中的同类型条目只作「关联概念属性」持久化锚点，读取时由后端按概念图派生（`name` = `{子概念}SubClassOf{父概念}`、`title` = `是一种`），失配锚点自动剪枝。API 只允许对 SubClassOf 行更新两端属性，禁止新增/删除。
 - **SubClassOf 锚点的落盘字段只有 `name` / `relation_type` / `source` / `target` / `source_attr` / `target_attr`**：`title` 与 `description` 恒为读时派生值，落盘永不回读，故写盘时一律剔除（空非空都剔除，`_compact_concept_relations`）。
 - `EquivalentClass` / `DisjointWith` 由 `concept_relations` 落盘；二者对称，同一无序概念对只登记一条（反向重复 → 400）；不得用于祖先-后代概念。
-- 概念关系与对象关系（`relations`）分属两个一级节，互不混用；部署合并、生成范围勾选均按一级节独立处理。
+- **名称口径（2026-12-12）**：概念关系 `name` = `{源概念}{类型}{目标概念}`（如 `DraftOrderDisjointWithPurchaseOrder`），`title` 只给关系词 `是一种` / `等价` / `互斥`。生成侧（需求对话与 AI 生成）按此格式约束输出，**设计面允许手工修改，系统不做强制**；唯一例外是 SubClassOf（`name`/`title` 恒由后端派生、只读）。
+- 概念关系（`concept_relations`）与对象关系（`object_relations`）分属两个一级节，互不混用；部署合并、生成范围勾选均按一级节独立处理。
+- **关系身份口径（2026-12-12，两节共用）**：关系名**允许重复**（对象关系名 = `{动词}{目标概念名}`，不含源概念，不同源可同名）；唯一性、API 定位与部署合并去重一律以 **`(source, name, target)` 三元组**为准（`services/entity_crud.relation_key`），概念/函数/行为/规则仍以 `name` 为准。`PUT`/`DELETE` 用 `/{name}?source=&target=` 定位（仅 name 无法唯一确定一行）；改名或改端点即换身份，旧地址不再解析。对象关系示例：`name: HasOrderDetail`、`title: 拥有订单行`。
+- **对象属性一致性（2026-12-12）**：对象关系名即 **OWL ObjectProperty 名**，`source`/`target` 是该属性在某个概念对上的**使用点**。同一属性可在多个概念对上复用（不同源同名合法），但 `title` / `cardinality` / `relation_type` 属于**属性本身**，同名行必须完全一致；不一致 → 400（`validators.validate_object_property_consistency`，与既有「三元组重复」同码，`relation_type` 按集合比较，顺序无关）。原因是导出 OWL 时同名行要合并成一条 property，而一条 property 只有一组 characteristics；`source`/`target` 导出时映射为 `domain`/`range`（多端点须用 `owl:unionOf` 或共同父类表达，不能写多条 `rdfs:domain`——那是交集语义）。
 
 **`params` 中文字段口径（两端一致）**：`functions[].params` 与 `behaviors[].params` 项的中文字段名统一为 **`title`**，`description` 降级为**可选的补充说明**（不再承担中文名）。编译器 `mcp-shared/tool_contract.param_spec_to_schema` 以 `title or description` 读取（兜底仅面向外部 MCP 工具与历史快照），产物写 JSON Schema 的 `title`。
 
 **迁移规则（读时兼容，两端一致）**：
 
-1. `related_concepts: [x]`（数组）→ `concept: x`；取首个元素，含多元素时取首个并记 warning（存量数据实测恒为单元素）。
+1. **行为关联概念三态（2026-12-12）**：`related_concept`（新）> `concept`（2026-10 标量）> `related_concepts: [x]`（更旧数组，取首个、多元素记 warning）。写盘只落 `related_concept`；旧键读时映射、首存即升级。
 2. `related_behaviors: [x]`（数组）→ `behavior: x`；口径同上。
 3. 新字段存在时**优先**，同名字段不同时存在时不做覆盖。
 4. **函数仍保留 `related_concepts` 数组**（本次未收缩），勿与行为混淆。
 5. **`check_functions`（2026-09-30 前身的独立裁决字段）→ 并入 `related_functions`**（口径 B 取消该字段：角色改由函数类型承载）。
 6. **旧条件树字段已退役**：字段移除，不再读时兼容；规则的约束逻辑统一由 `related_functions` 承载（活跃本体已无该字段）。
+7. **对象关系节名（2026-12-12）**：一级节 `relations` → `object_relations`。读时旧键映射为新键（新键优先），写盘只落新键；`ontology-query-mcp` 读取同一兼容口径（`object_relations` → 旧 `relations` 兜底）。API 路径同步为 `/api/ontologies/{id}/object-relations`（旧 `/relations` 不再提供）。
 
 **写时校验（core 设计面，仅对显式声明的值生效）**：
 
 - `status` 属性：至多一个；存在则必须 `type=string` 且枚举非空 → 否则 400。
 - `from_status`/`to_status`：两者均为空则跳过；非空时必须落在关联概念 status 属性的枚举内 → 否则 400。
 - 规则 `related_functions` 中的函数名必须存在于 本体函数 ∪ 公共函数 → 否则 400。
-- 关系（2026-10-05 补齐）：`source` / `target` 必须是本体内已存在的概念；非空的
+- 对象关系（2026-10-05 补齐）：`source` / `target` 必须是本体内已存在的概念；非空的
   `source_attr` / `target_attr` 必须是对应概念已定义的属性 → 否则 400。
 - 函数（2026-10-05 补齐）：`related_concepts` 中的概念必须存在于本体 → 否则 400。
 - 概念继承（2026-10-19，spec 005）：
@@ -230,8 +234,8 @@
 
 | # | 场景 | 期望 |
 | :-: | :-- | :-- |
-| M1 | 行为 `related_concepts: [C1]`（旧） | 迁移为 `concept=C1`，概念解析命中 C1 |
-| M2 | 行为同时有 `concept=New` 与 `related_concepts: [Old]` | 采用 New，忽略 Old |
+| M1 | 行为 `related_concepts: [C1]`（最旧数组） | 迁移为 `related_concept=C1`，概念解析命中 C1 |
+| M2 | 行为同时有 `related_concept=New` / `concept=Mid` / `related_concepts: [Old]` | 三态优先，采用 New（其次 Mid，最后 Old[0]） |
 | M3 | 规则 `related_behaviors: [B1]`（旧）+ 前置 | 迁移为 `behavior=B1`，挂在 B1 的前置规则 |
 | M4 | 规则 `behavior=B2`（新）标量 | 按行为精确挂载，不串到 B1 |
 | M5 | 仅含旧字段的历史快照 | 可加载，新字段取缺省（`terms=[]`、`from_status=''` 等） |
@@ -342,7 +346,7 @@ rule_design:
 **单一表达**：平台内"中文名"的字段名统一为 **`title`**；`display_name` 已从代码与全部存量文件中移除，
 **不留读时兼容、不留别名、不双写**。任何一端读到的旧键 `display_name` 一律视为不存在（Pydantic 对未知键静默忽略）。
 
-覆盖实体（落盘字段）：`concepts[]` / `concepts[].attributes[]` / `relations[]` / `concept_relations[]` /
+覆盖实体（落盘字段）：`concepts[]` / `concepts[].attributes[]` / `object_relations[]` / `concept_relations[]` /
 `functions[]` / `behaviors[]` / `rules[]` / `securities[]`（`action_name` 之外的展示名快照）/
 `data_engines[]`（引擎自身，恒等于所属行为中文名的派生快照），以及 `functions[]` 与 `data_engines[]` 的 `params` / `response` 内每一层的
 字段声明（含 `items.properties` 深层）。
@@ -357,7 +361,7 @@ rule_design:
 
 `description` 在参数节点上只剩"补充说明"语义；空值不落盘，**不参与中文名取数，任何一端都不再从它兜底**。
 
-**`concept_relations[].title` 的语义（2026-10-30 判定：不另设字段名）**：它同样是"该实体的中文名"，只是概念关系本身是**断言**，其名字天然是句式（`采购订单与采购单等价` / `子概念 是一种 父概念`），而概念/属性的名字是名词短语。形态差异来自实体类型，不是字段语义分叉——改名为 `label` / `statement` 只会给"中文名"制造第二个名字，与 spec 006 的收口目标相反。
+**`concept_relations[].title` 的语义（2026-10-30 判定：不另设字段名；2026-12-12 修订取值）**：它同样是"该实体的中文名"，只是概念关系本身是**断言**，其名在语义上是关系词而不是名词短语。2026-12-12 起取值统一为关系词本身：`是一种`（SubClassOf，后端派生）/ `等价`（EquivalentClass）/ `互斥`（DisjointWith）——两端概念名由同行的 `source` / `target` 承载，不再重复写进 `title`。字段名仍不新增（`label` / `statement` 只会给"中文名"制造第二个名字，与 spec 006 的收口目标相反）。
 
 **编译产物（`mcp-shared/tool_contract.py`）**：
 

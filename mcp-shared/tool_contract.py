@@ -394,12 +394,15 @@ def related_concepts(data: dict, names: list[str]) -> list[dict]:
 
 
 def behavior_concept_names(behavior: dict) -> list[str]:
-    """行为关联概念（唯一）：新格式为标量 ``concept``；旧数据 ``related_concepts`` 数组读时兼容。
+    """行为关联概念（唯一）：新格式标量 ``related_concept``；旧数据读时兼容。
+
+    优先级（与 core ``BehaviorItem.migrate_related_concept`` 完全一致）：
+    ``related_concept``（2026-12-12 起）> ``concept``（2026-10 口径）> ``related_concepts[]``（更旧数组）。
 
     约束回溯需要概念列表，故统一收敛到列表形态。data-engine-mcp 内部有一份等价实现
     （未随本次改动迁移，见其模块 docstring）；本函数是 core 动态发布面使用的权威口径。
     """
-    concept = behavior.get("concept")
+    concept = behavior.get("related_concept") or behavior.get("concept")
     if concept:
         return [concept]
     legacy = behavior.get("related_concepts")

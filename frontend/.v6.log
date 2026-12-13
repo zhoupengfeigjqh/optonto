@@ -1,0 +1,16 @@
+
+[1m[46m RUN [49m[22m [36mv3.2.7 [39m[90mD:/公司项目/智能体/optonto/frontend[39m
+
+ [32m✓[39m src/components/Design/RelationTable.test.tsx [2m([22m[2m7 tests[22m[2m)[22m[33m 4843[2mms[22m[39m
+   [33m[2m✓[22m[39m RelationTable[2m > [22m默认展示对象关系（沿用原表），右上角提供两类关系切换 [33m 347[2mms[22m[39m
+   [33m[2m✓[22m[39m RelationTable[2m > [22m切回对象关系仍走原接口 [33m 2047[2mms[22m[39m
+   [33m[2m✓[22m[39m RelationTable[2m > [22m对象关系每页只展示 5 行，超出出现分页；新增行自动跳到所在页 [33m 452[2mms[22m[39m
+   [33m[2m✓[22m[39m RelationTable[2m > [22m对象关系名即对象属性：命中同名时带出属性特征并提示 [33m 437[2mms[22m[39m
+   [33m[2m✓[22m[39m RelationTable[2m > [22m概念关系每页只展示 5 行，超出出现分页 [33m 1105[2mms[22m[39m
+
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m7 passed[39m[22m[90m (7)[39m
+[2m   Start at [22m 23:42:04
+[2m   Duration [22m 11.90s[2m (transform 136ms, setup 268ms, collect 4.94s, tests 4.84s, environment 862ms, prepare 114ms)[22m
+

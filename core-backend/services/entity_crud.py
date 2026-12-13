@@ -30,3 +30,38 @@ def find_index(items, name: str, entity_label: str, field: str = "name") -> int:
     if idx == -1:
         raise NotFoundError(f"{entity_label}不存在")
     return idx
+
+
+# ─── 关系行（概念关系 / 对象关系）──────────────────────────────────────────────
+
+def relation_key(item) -> tuple[str, str, str]:
+    """关系行的结构标识：(源概念, 关系名, 目标概念)。
+
+    2026-12-12 口径：关系名允许重复（对象关系名只含动词+目标概念），唯一性与定位
+    一律以三元组为准；概念/函数/行为/规则仍以 ``name`` 为准。
+    """
+    return (
+        str(getattr(item, "source", "") or ""),
+        str(getattr(item, "name", "") or ""),
+        str(getattr(item, "target", "") or ""),
+    )
+
+
+def ensure_unique_relation(items, source: str, name: str, target: str, entity_label: str,
+                           exclude_key: tuple[str, str, str] | None = None) -> None:
+    """关系查重：同一 (源概念, 关系名, 目标概念) 只允许一条，重名但端点不同视为不同关系。"""
+    key = (source or "", name or "", target or "")
+    if exclude_key is not None and key == exclude_key:
+        return
+    for it in items:
+        if relation_key(it) == key:
+            raise ConflictError(f"{entity_label}已存在（源概念 + 关系名 + 目标概念 完全相同）")
+
+
+def find_index_relation(items, source: str, name: str, target: str, entity_label: str) -> int:
+    """按 (源概念, 关系名, 目标概念) 定位；不存在抛 404。"""
+    key = (source or "", name or "", target or "")
+    idx = next((i for i, it in enumerate(items) if relation_key(it) == key), -1)
+    if idx == -1:
+        raise NotFoundError(f"{entity_label}不存在")
+    return idx

@@ -20,6 +20,8 @@ import DesignContent from '@/components/Design/DesignContent';
 
 const DESIGN_TABS = [
   { key: 'concepts', label: '概念' },
+  // key 是 UI 路由值（?tab=relations），语义为「关系页」= 对象关系 + 概念关系；
+  // 与落盘节名（object_relations / concept_relations）无关，故不随 2026-12-12 改名调整
   { key: 'relations', label: '关系' },
   { key: 'behaviors', label: '行为' },
   { key: 'functions', label: '函数' },

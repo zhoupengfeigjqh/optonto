@@ -109,7 +109,7 @@ async def delete_ontology_api(ontology_id: str):
 
 @router.get("/{ontology_id}/data")
 async def get_ontology_data_api(ontology_id: str):
-    """Load full ontology data (concepts, relations, etc.) from YAML."""
+    """Load full ontology data (concepts, object relations, etc.) from YAML."""
     sc_name, on_name = await get_ontology_names(ontology_id)
     return load_ontology_data(sc_name, on_name)
 
