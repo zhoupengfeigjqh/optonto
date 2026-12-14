@@ -22,7 +22,7 @@ _SHARED_DIR = Path(__file__).resolve().parents[2] / "mcp-shared"
 if _SHARED_DIR.is_dir() and str(_SHARED_DIR) not in sys.path:
     sys.path.insert(0, str(_SHARED_DIR))
 
-from envelope import envelope_data_schema  # noqa: E402
+from envelope import envelope_data_schema, tool_payload  # noqa: E402
 from executor_paths import (  # noqa: E402
     CALL_BEHAVIOR,
     CALL_ENGINE,
@@ -52,6 +52,7 @@ from tool_contract import (  # noqa: E402
 )
 
 __all__ = [
+    "tool_payload",
     "CALL_BEHAVIOR",
     "CALL_ENGINE",
     "CATEGORY_BEHAVIOR",

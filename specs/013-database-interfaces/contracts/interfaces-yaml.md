@@ -50,7 +50,7 @@ tools:            # 必须为数组；缺失或空数组 = 空工具清单
 | `require_all` | 否 | string[] | 仅 `query`；`where` 子集，全部必传（对应 `inputSchema.required`），与 `require_any` 互斥 |
 | `require_any` | 否 | string[] | `query`：`where` 子集且 ≥2 个；`mode: custom`：`params[].name` 的子集且 ≥2 个。至少传一个（对应 `inputSchema.anyOf`）；运行期一个都没传返回 400。自定义 SQL 下未传的可选参数按 `NULL` 绑定 |
 | `pk` | 条件 | string[] | `update` / `delete` 必填；`create` 回读定位 |
-| `mode` | 否 | enum | `table`（默认）/ `custom` |
+| `mode` | 否 | enum | `table`（默认）/ `custom` / `script`（016 扩展，见 `specs/016-transactional-interface/contracts/interfaces-yaml.md`） |
 | `tables` | 条件 | string[] | `custom` 必填；本次可用表/视图，同时作为表白名单 |
 | `statement` | 条件 | string | `custom` 必填；单条 `SELECT` / `WITH ... SELECT`；≤20000 字符 |
 | `params` | 条件 | array | `custom` 使用；`{name,type,required,description?,format?,enum?}` |
@@ -237,6 +237,8 @@ tools:
 - `update` 的 SET 为空 → 业务失败（`success=false`）；
 - `delete`/`update` 的 WHERE 为空 → 拒绝执行（防止全表）；
 - 单语句执行，禁止多语句与 DDL。
+- `sql.mode = script` **不经过本表拼装**：由 `business-mcp/tx_exec.py` 在单连接显式事务内按 `steps` 顺序执行
+  （016 契约 `specs/016-transactional-interface/contracts/interfaces-yaml.md` §5）。
 
 ### 4.3 返回映射
 

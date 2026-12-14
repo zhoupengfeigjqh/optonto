@@ -160,8 +160,10 @@ describe('表格判据 — hasTargetTool / countMappedFields', () => {
     expect(hasTargetTool(undefined)).toBe(false);
   });
 
-  it('已设置判据：只认工具名（服务地址缺省按平台固定服务兜底，备注字段不算）', () => {
-    expect(hasTargetTool({ ...emptyTarget, tool_name: 'query_inventories' })).toBe(true);
+  it('已设置判据：服务地址和工具名都必须已保存且非空白', () => {
+    expect(hasTargetTool({ ...emptyTarget, tool_name: 'query_inventories' })).toBe(false);
+    expect(hasTargetTool({ server_url: 'http://x/mcp', tool_name: ' ' })).toBe(false);
+    expect(hasTargetTool({ server_url: 'http://x/mcp', tool_name: 'query' })).toBe(true);
     expect(hasTargetTool({ ...emptyTarget, server_url: 'http://x/mcp' })).toBe(false);
     expect(hasTargetTool({ ...emptyTarget })).toBe(false);
   });

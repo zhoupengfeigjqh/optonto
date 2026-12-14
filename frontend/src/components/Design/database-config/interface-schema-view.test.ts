@@ -1,6 +1,6 @@
 /** interface-schema-view 单测：inputSchema → 参数摘要 / 必填口径（与后端生成口径同源）。 */
 import { describe, it, expect } from 'vitest';
-import { describeRequirement, summarizeInputSchema } from './interface-schema-view';
+import { describeRequirement, summarizeInputSchema, summarizeScriptSteps } from './interface-schema-view';
 
 const schema = (over: Record<string, unknown> = {}) => ({
   type: 'object',
@@ -73,5 +73,29 @@ describe('describeRequirement', () => {
       anyOf: [{ required: ['rawMaterialName'] }],
     }));
     expect(describeRequirement(summary)).toBe('必传：purchaseOrderId');
+  });
+});
+
+describe('summarizeScriptSteps（016 事务详情）', () => {
+  it('补序号与中文口径：写步骤「影响 N 行」、守卫「返回 N 行」', () => {
+    expect(summarizeScriptSteps([
+      { op: 'update', statement: 'UPDATE t SET a = 1', expect_affected: 1 },
+      { op: 'query', statement: 'SELECT id FROM t', expect_rows: 1 },
+    ])).toEqual([
+      { index: 1, op: 'update', opLabel: '修改', statement: 'UPDATE t SET a = 1', expectation: '影响 1 行' },
+      { index: 2, op: 'query', opLabel: '守卫查询', statement: 'SELECT id FROM t', expectation: '返回 1 行' },
+    ]);
+  });
+
+  it('守卫期望 0 行时写明「必须不存在」', () => {
+    expect(summarizeScriptSteps([{ op: 'query', statement: 'SELECT 1', expect_rows: 0 }])[0].expectation)
+      .toBe('返回 0 行（必须不存在）');
+  });
+
+  it('缺期望行数显示「未声明」；空/缺省输入返回空数组（脏数据不崩）', () => {
+    expect(summarizeScriptSteps([{ op: 'delete', statement: 'DELETE FROM t' }])[0].expectation).toBe('未声明');
+    expect(summarizeScriptSteps([])).toEqual([]);
+    expect(summarizeScriptSteps(undefined)).toEqual([]);
+    expect(summarizeScriptSteps(null)).toEqual([]);
   });
 });

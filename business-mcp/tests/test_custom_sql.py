@@ -62,7 +62,7 @@ class FakeConn:
 def stub(monkeypatch, responses=(), error=None):
     log = []
     cursor = FakeCursor(responses, log, error=error)
-    monkeypatch.setattr(sql_exec, "_connect", lambda info: FakeConn(cursor))
+    monkeypatch.setattr(sql_exec, "connect", lambda info, **kwargs: FakeConn(cursor))
     monkeypatch.setattr(sql_exec, "resolve_connection", lambda name, cfg: {"name": name})
     return log
 

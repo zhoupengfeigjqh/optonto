@@ -70,7 +70,7 @@ def stub(monkeypatch, responses=(), rowcount=0, lastrowid=None, error=None):
     log = []
     cursor = FakeCursor(responses, log, rowcount=rowcount, lastrowid=lastrowid, error=error)
     conn = FakeConn(cursor)
-    monkeypatch.setattr(sql_exec, "_connect", lambda info: conn)
+    monkeypatch.setattr(sql_exec, "connect", lambda info, **kwargs: conn)
     monkeypatch.setattr(sql_exec, "resolve_connection", lambda name, cfg: {"name": name, "host": "h"})
     return log, conn
 

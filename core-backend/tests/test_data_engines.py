@@ -24,7 +24,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from main import app  # noqa: E402
 from routers import data_engines as router_module  # noqa: E402
 from schemas import BehaviorItem, DataEngineItem, OntologyData  # noqa: E402
-from services import runtime_forward  # noqa: E402
+from services import runtime_forward, engine_bindings  # noqa: E402
 
 BASE = "/api/ontologies/1/data-engines"
 
@@ -47,7 +47,8 @@ class EngineApiCase(unittest.TestCase):
         patches = [
             patch.object(router_module, "get_ontology_names", new=AsyncMock(return_value=("场景A", "本体A"))),
             patch.object(router_module, "load_ontology_data", new=self.load),
-            patch.object(router_module, "save_ontology_data", new=self.save),
+            patch.object(engine_bindings, "load_ontology_data", new=self.load),
+            patch.object(engine_bindings, "save_ontology_data", new=self.save),
         ]
         for item in patches:
             item.start()
@@ -74,8 +75,15 @@ class EngineApiCase(unittest.TestCase):
         self.data.data_engines.clear()
         self.assertEqual(self.client.get(BASE).json(), [])
 
-    def test_create_appends_and_saves(self):
+    def test_duplicate_behavior_is_rejected_without_writing(self):
         r = self.client.post(BASE, json=self.payload())
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("order_engine", r.json()["message"])
+        self.save.assert_not_called()
+
+    def test_create_appends_and_saves(self):
+        self.data.behaviors.append(BehaviorItem(name="readOrder"))
+        r = self.client.post(BASE, json=self.payload(behavior_name="readOrder"))
         self.assertEqual(r.status_code, 201, r.text)
         self.assertEqual(r.json()["name"], "new_engine")
         self.assertEqual([item.name for item in self.data.data_engines], ["order_engine", "new_engine"])
@@ -117,6 +125,7 @@ class EngineApiCase(unittest.TestCase):
 
     def test_legacy_target_note_fields_are_ignored(self):
         """存量 YAML 里可能还留着 data_source_name/api_name：读入忽略、响应不再回吐。"""
+        self.data.data_engines.clear()
         r = self.client.post(BASE, json=self.payload(
             name="legacy", target={"data_source_name": "业务库", "api_name": "create_order",
                                   "tool_name": "create_order"}))
@@ -131,6 +140,24 @@ class EngineApiCase(unittest.TestCase):
     def llm_patch(self, result, stripped=None):
         mock = AsyncMock(return_value=(result, stripped))
         return patch.object(router_module, "llm_json", new=mock)
+
+    def test_failed_or_incomplete_analysis_preserves_mappings(self):
+        for result in ({"status": "error"}, {"status": "ok", "input_mapping": {}},
+                       {"status": "ok", "input_mapping": {"x": []}, "output_mapping": {}}):
+            with self.llm_patch(result):
+                r = self.client.post(f"{BASE}/order_engine/analyze-mapping")
+            self.assertEqual(r.json()["status"], "error")
+            self.assertEqual(self.data.data_engines[0].input_mapping, {"orderNo": "order_no"})
+        self.save.assert_not_called()
+
+    def test_concurrent_manual_mapping_wins(self):
+        latest = self.data.model_copy(deep=True)
+        latest.data_engines[0].input_mapping = {"orderNo": "manual"}
+        self.load.side_effect = [self.data, latest]
+        with self.llm_patch({"input_mapping": {}, "output_mapping": {}}):
+            r = self.client.post(f"{BASE}/order_engine/analyze-mapping")
+        self.assertEqual(r.status_code, 400)
+        self.save.assert_not_called()
 
     def test_analyze_mapping_success(self):
         result = {"input_mapping": {"orderNo": "order_no"}, "output_mapping": {"orderId": "order_id"},

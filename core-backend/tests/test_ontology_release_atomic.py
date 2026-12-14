@@ -11,8 +11,10 @@
     cd core-backend && .venv/Scripts/python.exe -m pytest tests/test_ontology_release_atomic.py -q
 """
 
+import asyncio
 import os
 import sys
+import subprocess
 import tempfile
 import time
 import unittest
@@ -21,6 +23,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from errors import InvalidInputError
+from routers import deploy
 from repositories import fs_store  # noqa: E402
 from schemas import ConceptItem, OntologyData  # noqa: E402
 from services import (  # noqa: E402
@@ -112,6 +116,76 @@ class BackupSeparationTest(ReleaseCase):
 
 
 class DeployAtomicityTest(ReleaseCase):
+    def test_interrupted_release_restores_previous_files(self):
+        save_ontology_version(SC, ON, "2", ontology(["new"]))
+        directory = get_ontology_dir(SC, ON)
+        directory.mkdir(parents=True, exist_ok=True)
+        replace = fs_store.replace_file
+        for failed in VERSION_FILES:
+            for f in VERSION_FILES:
+                (directory / f).write_bytes(b"old")
+            def interrupt(src, dst):
+                if dst == directory / failed:
+                    raise OSError("interrupted")
+                return replace(src, dst)
+            with mock.patch.object(fs_store, "replace_file", interrupt), self.assertRaises(OSError):
+                copy_ontology_to_deploy(SC, ON, "2")
+            for f in VERSION_FILES:
+                self.assertEqual((directory / f).read_bytes(), b"old")
+
+
+    def test_worker_exit_releases_lock_and_next_read_recovers(self):
+        from services import load_ontology_data
+        save_ontology_version(SC, ON, "1", ontology(["old"]))
+        save_ontology_version(SC, ON, "2", ontology(["new"]))
+        copy_ontology_to_deploy(SC, ON, "1")
+        root = self.deploy_dir()
+        fs_store.write_yaml(root / "data_engines.yaml", {"data_engines": [], "tag": "original"})
+        before = [(root / f).read_bytes() for f in VERSION_FILES]
+        worker = """
+import os, sys
+from pathlib import Path
+import services
+from repositories import fs_store
+services.ONTO_MARKET_DIR = Path(sys.argv[1])
+replace = fs_store.replace_file
+def stop(src, dst):
+    if dst.name == "ontology.yaml":
+        os._exit(73)
+    return replace(src, dst)
+fs_store.replace_file = stop
+services.copy_ontology_to_deploy(sys.argv[2], sys.argv[3], "2")
+"""
+        proc = subprocess.run([sys.executable, "-B", "-c", worker, str(self.root), SC, ON],
+                              cwd=Path(__file__).resolve().parents[1], timeout=30)
+        self.assertEqual(proc.returncode, 73)
+        self.assertNotEqual((root / "data_engines.yaml").read_bytes(), before[2])
+        self.assertEqual(load_ontology_data(SC, ON).metadata["deployed_version"], "1")
+        self.assertEqual([(root / f).read_bytes() for f in VERSION_FILES], before)
+
+    def test_reopen_after_process_interruption_restores_bundle(self):
+        from services import load_ontology_data
+        save_ontology_version(SC, ON, "1", ontology(["original"]))
+        save_ontology_version(SC, ON, "2", ontology(["next"]))
+        copy_ontology_to_deploy(SC, ON, "1")
+        root = self.deploy_dir()
+        fs_store.write_yaml(root / "data_engines.yaml", {"data_engines": [], "revision": "old"})
+        before = [(root / name).read_bytes() for name in VERSION_FILES]
+        replace = fs_store.replace_file
+
+        def interrupted(src, dst):
+            if dst == root / "ontology.yaml":
+                raise SystemExit("worker stopped")
+            return replace(src, dst)
+
+        with mock.patch.object(fs_store, "replace_file", interrupted), self.assertRaises(SystemExit):
+            copy_ontology_to_deploy(SC, ON, "2")
+        self.assertNotEqual((root / "data_engines.yaml").read_bytes(), before[2])
+        self.assertEqual(load_ontology_data(SC, ON).metadata["deployed_version"], "1")
+        self.assertEqual([(root / name).read_bytes() for name in VERSION_FILES], before)
+        copy_ontology_to_deploy(SC, ON, "2")
+        self.assertEqual(load_ontology_data(SC, ON).metadata["deployed_version"], "2")
+
     def test_deploy_writes_deployed_version_and_leaves_no_staging(self):
         save_ontology_version(SC, ON, "1.1", ontology(["订单", "货品"]))
         copy_ontology_to_deploy(SC, ON, "1.1")
@@ -185,6 +259,16 @@ class VersionHealthTest(ReleaseCase):
         self.assertTrue(health["stale"])
         self.assertGreater(health["spread_seconds"], 120)
         self.assertIn("写入时间", health["reason"])
+
+    def test_stale_release_is_rejected_before_backup(self):
+        save_ontology_version(SC, ON, "1", ontology(["order"]))
+        old = time.time() - 3600
+        os.utime(self.version_dir("1") / "securities.yaml", (old, old))
+        with mock.patch.object(deploy, "get_ontology_names", mock.AsyncMock(return_value=(SC, ON))), \
+                mock.patch.object(deploy, "backup_deploy_to_version") as backup:
+            with self.assertRaisesRegex(InvalidInputError, "存档不一致"):
+                asyncio.run(deploy.deploy_ontology("id", {"version": "1"}))
+            backup.assert_not_called()
 
     def test_missing_file_is_not_existing(self):
         vdir = fs_store.ensure_dir(self.version_dir("2.0"))

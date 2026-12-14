@@ -4,6 +4,7 @@
  * MCP发布页的只读弹窗：工具清单（可展开参数）与配置片段（可复制）。
  * 均为受控展示组件（`data` 为 null 即关闭），不持有业务状态。
  */
+import { isRecord } from '@/lib/values';
 import { useEffect, useState } from 'react';
 import { Button, Modal, message } from 'antd';
 import { clickableProps } from '@/utils/a11y';
@@ -51,12 +52,12 @@ export function ToolsModal({ data, onClose }: ToolsModalProps) {
                 </div>
                 {selected && Object.keys(props).length > 0 && (
                   <div className="px-6 py-2 bg-dark-bg border-b border-dark-border space-y-1.5">
-                    {Object.entries(props).map(([k, v]: any) => (
+                    {Object.entries(props).map(([k, v]) => (
                       <div key={k} className="flex items-start gap-2 text-xs">
                         <span className="text-yellow-400 font-mono shrink-0 w-28">{k}</span>
-                        <span className="text-text-muted shrink-0">({v.type || 'any'})</span>
+                        <span className="text-text-muted shrink-0">({isRecord(v) && typeof v.type === 'string' ? v.type : 'any'})</span>
                         {required.includes(k) && <span className="text-red-400 shrink-0">*必填</span>}
-                        {v.description && <span className="text-text-secondary">— {v.description}</span>}
+                        {isRecord(v) && typeof v.description === 'string' && v.description && <span className="text-text-secondary">— {v.description}</span>}
                       </div>
                     ))}
                   </div>

@@ -38,6 +38,20 @@ def fail(code, message) -> dict:
     return {SUCCESS: False, DATA: None, ERROR: {"code": str(code), "message": str(message)}}
 
 
+def tool_payload(result, *, error_prefix: str = "工具报错"):
+    """设计期试调和执行期共享的 MCP 解析规则：文本优先，空文本回退结构化数据。"""
+    text = "".join(getattr(block, "text", "") or "" for block in (getattr(result, "content", None) or []))
+    if getattr(result, "isError", False):
+        raise RuntimeError(f"{error_prefix}: {text[:300] or '未知错误'}")
+    if not text.strip():
+        structured = getattr(result, "structuredContent", None)
+        return structured if structured is not None else text
+    try:
+        return json.loads(text)
+    except ValueError:
+        return text
+
+
 def is_envelope(payload) -> bool:
     """顶层 ``success`` 必须是布尔——业务负载自带 success 字段时，不能当成信封解。"""
     return (

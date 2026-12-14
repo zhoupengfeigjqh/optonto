@@ -6,39 +6,28 @@ import * as echarts from 'echarts/core';
 import { TooltipComponent, TitleComponent } from 'echarts/components';
 import { GraphChart } from 'echarts/charts';
 import { CanvasRenderer } from 'echarts/renderers';
-import { message, Spin, Empty, Modal, Tag, Button } from 'antd';
+import { Spin, Empty, Modal, Tag, Button } from 'antd';
 import { ReloadOutlined } from '@ant-design/icons';
-import { getConcepts, getOntologyData, Concept, OntologyData } from '@/api/client';
-import { attrLabel, buildOntologyGraph, CATEGORY_LABELS, type GraphNode } from './ontology-graph-model';
+import { useOntologySnapshot } from './use-ontology-snapshot';
+import { attrLabel, buildOntologyGraph, CATEGORY_LABELS, type GraphNode, type GraphEdge } from './ontology-graph-model';
 
 echarts.use([TooltipComponent, TitleComponent, GraphChart, CanvasRenderer]);
 
+type GraphEvent = { dataType: 'node'; data: GraphNode } | { dataType: 'edge'; data: GraphEdge };
+
 interface Props {
   ontologyId: string;
+  active?: boolean;
 }
 
-export default memo(function OntologyGraph({ ontologyId }: Props) {
-  const [data, setData] = useState<OntologyData | null>(null);
-  // spec 005：/data 返回的是落盘原样（只含自有属性），继承属性走 /concepts 的派生视图
-  const [concepts, setConcepts] = useState<Concept[]>([]);
-  const [loading, setLoading] = useState(true);
+export default memo(function OntologyGraph({ ontologyId, active = true }: Props) {
+  const { snapshot, loading, reload } = useOntologySnapshot(ontologyId, active);
+  const data = snapshot?.data ?? null;
+  const concepts = snapshot?.concepts;
   const [selectedConcept, setSelectedConcept] = useState<GraphNode | null>(null);
   const chartRef = useRef<ReactEChartsCore>(null);
 
-  const load = async () => {
-    setLoading(true);
-    try {
-      const [ontoData, conceptList] = await Promise.all([getOntologyData(ontologyId), getConcepts(ontologyId)]);
-      setData(ontoData);
-      setConcepts(conceptList);
-    } catch (e: any) {
-      message.error('加载本体数据失败: ' + e.message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => { load(); }, [ontologyId]);
+  useEffect(() => { setSelectedConcept(null); }, [snapshot, active]);
 
   useEffect(() => {
     if (!loading && data && chartRef.current) {
@@ -52,7 +41,7 @@ export default memo(function OntologyGraph({ ontologyId }: Props) {
 
   // 图数据口径见 ontology-graph-model.ts（函数→关联概念连线，规则不再连函数）
   const { nodes, edges, categories } = useMemo(
-    () => buildOntologyGraph(data, concepts),
+    () => buildOntologyGraph(data, concepts ?? []),
     [data, concepts],
   );
 
@@ -66,9 +55,9 @@ export default memo(function OntologyGraph({ ontologyId }: Props) {
       },
       tooltip: {
         trigger: 'item' as const,
-        formatter: (params: any) => {
+        formatter: (params: GraphEvent) => {
           if (params.dataType === 'node') {
-            const node = params.data as GraphNode;
+            const node = params.data;
             let html = `<div style="font-size:13px;color:#e2e8f0">`;
             html += `<strong style="font-size:14px">${node.title}</strong>`;
             if (node.title !== node.name) {
@@ -143,9 +132,9 @@ export default memo(function OntologyGraph({ ontologyId }: Props) {
   };
 
   const onEvents = {
-    click: (params: any) => {
+    click: (params: GraphEvent) => {
       if (params.dataType === 'node') {
-        const node = params.data as GraphNode;
+        const node = params.data;
         if (node.category === 0) {
           setSelectedConcept(node);
         }
@@ -162,13 +151,13 @@ export default memo(function OntologyGraph({ ontologyId }: Props) {
   }
 
   if (!data) {
-    return <Empty description={<span className="text-text-muted">本体数据为空</span>} />;
+    return <Empty description="本体数据不可用"><Button onClick={reload}>重新加载本体</Button></Empty>;
   }
 
   return (
     <div className="flex flex-col h-full">
       <div className="flex items-center justify-end px-4 py-1 shrink-0">
-        <Button size="small" icon={<ReloadOutlined />} onClick={load} loading={loading}>刷新</Button>
+        <Button size="small" icon={<ReloadOutlined />} onClick={reload} loading={loading}>刷新</Button>
       </div>
       <div className="flex-1 bg-dark-card border border-dark-border rounded-xl overflow-hidden" style={{ minHeight: 0 }}>
         <ReactEChartsCore

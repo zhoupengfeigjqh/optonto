@@ -4,6 +4,7 @@
  * 概念属性编辑弹窗（spec 005）：自有属性全编辑；继承属性只读，
  * 仅枚举（只能删）、取值范围（不超父）、匹配模式（任意）可收窄。
  */
+import { errorMessage } from '@/lib/values';
 import { useEffect, useState } from 'react';
 import { Button, Input, InputNumber, Modal, message, Tag, Space, Table, Select } from 'antd';
 import { PlusOutlined, DeleteOutlined, UndoOutlined } from '@ant-design/icons';
@@ -157,7 +158,7 @@ export default function ConceptAttributeModal({ open, concept, parentAttrs, onto
       message.success('属性已保存');
       onClose();
       await onSaved();
-    } catch (e: any) { message.error(e.message); }
+    } catch (e) { message.error(errorMessage(e)); }
   };
 
   const attrRows: AttrRow[] = [
@@ -194,33 +195,33 @@ export default function ConceptAttributeModal({ open, concept, parentAttrs, onto
         pagination={false}
         scroll={{ x: 1750 }}
         columns={[
-          { title: '来源', width: 110, render: (_: any, r: AttrRow) => (
+          { title: '来源', width: 110, render: (_: unknown, r: AttrRow) => (
             r._kind === 'inherited'
               ? <Tag color="cyan" style={{ marginInlineEnd: 0 }}>继承自 {r.inherited_from || concept?.sub_class_of}</Tag>
               : <Tag style={{ marginInlineEnd: 0 }}>自有</Tag>
           )},
-          { title: '英文名称', width: 130, render: (_: any, r: AttrRow) => (
+          { title: '英文名称', width: 130, render: (_: unknown, r: AttrRow) => (
             <Input size="small" value={r.name} disabled={r._kind === 'inherited'} onChange={e => updateAttr(r._idx, { name: e.target.value })} placeholder="英文名称" className="bg-dark-bg border-dark-border text-text-primary" />
           )},
-          { title: '中文名称', width: 110, render: (_: any, r: AttrRow) => (
+          { title: '中文名称', width: 110, render: (_: unknown, r: AttrRow) => (
             <Input size="small" value={r.title || ''} disabled={r._kind === 'inherited'} onChange={e => updateAttr(r._idx, { title: e.target.value })} placeholder="中文名称" className="bg-dark-bg border-dark-border text-text-primary" />
           )},
-          { title: '描述', width: 160, render: (_: any, r: AttrRow) => (
+          { title: '描述', width: 160, render: (_: unknown, r: AttrRow) => (
             <Input size="small" value={r.description || ''} disabled={r._kind === 'inherited'} onChange={e => updateAttr(r._idx, { description: e.target.value })} placeholder="属性语义描述" className="bg-dark-bg border-dark-border text-text-primary" />
           )},
-          { title: '类型', width: 100, render: (_: any, r: AttrRow) => (
+          { title: '类型', width: 100, render: (_: unknown, r: AttrRow) => (
             <Select size="small" value={r.type} disabled={r._kind === 'inherited'} onChange={v => updateAttr(r._idx, { type: v })} style={{ width: '100%' }}
               options={ATTR_TYPES.map(t => ({ value: t, label: t }))} />
           )},
-          { title: '是否唯一', width: 80, render: (_: any, r: AttrRow) => canEnum(r.type) ? (
+          { title: '是否唯一', width: 80, render: (_: unknown, r: AttrRow) => canEnum(r.type) ? (
             <Select size="small" value={String(r.constraint?.unique ?? false)} disabled={r._kind === 'inherited'} style={{ width: '100%' }}
               onChange={v => updateAttr(r._idx, { constraint: { unique: v === 'true' } })} options={BOOL_OPTS} />
           ) : <span className="text-text-muted">-</span> },
-          { title: '是否非空', width: 80, render: (_: any, r: AttrRow) => (
+          { title: '是否非空', width: 80, render: (_: unknown, r: AttrRow) => (
             <Select size="small" value={String(r.constraint?.required ?? false)} disabled={r._kind === 'inherited' || !!r.constraint?.unique} style={{ width: '100%' }}
               onChange={v => updateAttr(r._idx, { constraint: { required: v === 'true' } })} options={BOOL_OPTS} />
           )},
-          { title: '枚举值', width: 190, render: (_: any, r: AttrRow) => {
+          { title: '枚举值', width: 190, render: (_: unknown, r: AttrRow) => {
             if (r._kind === 'own') {
               return canEnum(r.type) ? (
                 <Select size="small" mode="tags" value={(r.constraint?.enum || []).map(String)} style={{ width: '100%' }}
@@ -243,7 +244,7 @@ export default function ConceptAttributeModal({ open, concept, parentAttrs, onto
                 }} />
             );
           }},
-          { title: '匹配模式', width: 170, render: (_: any, r: AttrRow) => {
+          { title: '匹配模式', width: 170, render: (_: unknown, r: AttrRow) => {
             if (r._kind === 'own') {
               return canPattern(r.type) ? (
                 <Input size="small" value={r.constraint?.pattern || ''} placeholder="^\d{4}-\d{2}-\d{2}$"
@@ -262,7 +263,7 @@ export default function ConceptAttributeModal({ open, concept, parentAttrs, onto
                 className="bg-dark-bg border-dark-border text-text-primary" />
             );
           }},
-          { title: '取值范围', width: 160, render: (_: any, r: AttrRow) => {
+          { title: '取值范围', width: 160, render: (_: unknown, r: AttrRow) => {
             if (r._kind === 'own') {
               return canRange(r.type) ? (
                 <Space.Compact block>
@@ -295,10 +296,10 @@ export default function ConceptAttributeModal({ open, concept, parentAttrs, onto
               </Space.Compact>
             );
           } },
-          { title: '示例', width: 110, render: (_: any, r: AttrRow) => (
+          { title: '示例', width: 110, render: (_: unknown, r: AttrRow) => (
             <Input size="small" value={r.example || ''} disabled={r._kind === 'inherited'} onChange={e => updateAttr(r._idx, { example: e.target.value })} placeholder="示例" className="bg-dark-bg border-dark-border text-text-primary" />
           )},
-          { title: '操作', width: 110, render: (_: any, r: AttrRow) => (
+          { title: '操作', width: 110, render: (_: unknown, r: AttrRow) => (
             r._kind === 'inherited'
               ? <Button size="small" icon={<UndoOutlined />} disabled={!restrictions[r.name]} onClick={() => clearRestriction(r.name)}>恢复继承</Button>
               : <Button danger size="small" icon={<DeleteOutlined />} onClick={() => handleDeleteAttribute(r._idx)} />

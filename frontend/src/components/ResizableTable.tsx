@@ -37,7 +37,12 @@ function ResizeHandle({ onMouseDown, active }: { onMouseDown: (e: React.MouseEve
   );
 }
 
-const HeaderCell = (props: any) => {
+type HeaderCellProps = Omit<React.ThHTMLAttributes<HTMLTableCellElement>, 'onResize'> & {
+  active?: boolean;
+  onResize?: React.MouseEventHandler;
+};
+
+const HeaderCell = (props: HeaderCellProps) => {
   const { children, onResize, active, ...rest } = props;
   return (
     <th {...rest} style={{ ...rest.style, position: 'relative' }}>
@@ -83,8 +88,8 @@ export default function ResizableTable<T extends object>({ columns, ...rest }: R
     document.body.style.userSelect = 'none';
   }, []);
 
-  const mergedColumns = (columns || []).map((col: any) => {
-    const key = (col.key || col.dataIndex) as string;
+  const mergedColumns = (columns || []).map(col => {
+    const key = String(col.key ?? ('dataIndex' in col ? col.dataIndex : ''));
     const width = colWidths[key] || col.width;
     return {
       ...col,

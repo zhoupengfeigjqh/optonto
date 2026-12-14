@@ -8,12 +8,13 @@
  *
  * 均为纯展示组件：结果与 loading 由父组件持有。
  */
+import type { MappingAnalysis } from '@/api/data-engines';
 import { Modal, Tag } from 'antd';
 
 interface AnalyzeResultModalProps {
   open: boolean;
   title: string;
-  result: any;
+  result: MappingAnalysis | null;
   onClose: () => void;
 }
 

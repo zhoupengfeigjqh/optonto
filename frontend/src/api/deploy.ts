@@ -18,11 +18,19 @@ export interface DeployVersion {
   health?: VersionHealth;
 }
 
+export interface DeployPreview {
+  version: string;
+  docs: DeployDoc[];
+  merged: Record<string, unknown> & { metadata?: { merge_skipped?: Record<string, number> } };
+  stats: Record<string, number>;
+  from_version_dir?: boolean;
+}
+
 export const getDeployVersions = (ontologyId: string) =>
   request<{ versions: DeployVersion[] }>(`/api/ontologies/${ontologyId}/deploy/versions`);
 
 export const getDeployPreview = (ontologyId: string, version: string) =>
-  request<{ version: string; docs: DeployDoc[]; merged: Record<string, any>; stats: Record<string, number> }>(
+  request<DeployPreview>(
     `/api/ontologies/${ontologyId}/deploy/preview?version=${encodeURIComponent(version)}`
   );
 
@@ -32,7 +40,7 @@ export const checkVersionExists = (ontologyId: string, version: string) =>
 
 /** 从 ontology_versions 读取已存档版本预览 */
 export const getVersionPreview = (ontologyId: string, version: string) =>
-  request<{ version: string; docs: DeployDoc[]; merged: Record<string, any>; stats: Record<string, number>; from_version_dir?: boolean }>(
+  request<DeployPreview>(
     `/api/ontologies/${ontologyId}/deploy/version-preview?version=${encodeURIComponent(version)}`
   );
 

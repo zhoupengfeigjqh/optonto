@@ -168,28 +168,24 @@ def _ontology_dir(scenario_name: str, ontology_name: str) -> Path:
 
 
 def ontology_market_fingerprint() -> tuple[int, int]:
-    """**全体本体文件**的变更指纹 (文件数, 最大 mtime_ns)：仅 stat 不解析，供工具清单级缓存失效。
-
-    范围是 `onto_market` 下**全部** `ontology.yaml` + `meta.json`（不是某一个本体的指纹，
-    故无参数）；覆盖新增/删除（文件数变化）与编辑（mtime 变化）；函数 .py 代码文件不影响
-    工具清单（name/desc/params 都在 ontology.yaml），有意不纳入。
-
-    同时纳入 meta.json：它虽不再是身份来源，但仍是"本体存在"的注册判据与目录改名的
-    触发点之一（改名会移动目录并回刷 ontology.yaml.metadata，两者都会改变指纹）。
-    """
-    count, latest = 0, -1
-    if ONTO_MARKET_DIR.exists():
-        for p in ONTO_MARKET_DIR.rglob("*"):
-            if p.is_file() and p.name in ("ontology.yaml", "meta.json"):
-                count += 1
-                m = p.stat().st_mtime_ns
-                if m > latest:
-                    latest = m
-    return count, latest
+    """仅扫描在线目录。任一本体的引擎、权限或发布标记变化均应刷新行为索引。"""
+    files = ("ontology.yaml", "meta.json", "data_engines.yaml", "securities.yaml", ".publication.json")
+    stamps = []
+    for base in ONTO_MARKET_DIR.glob("*/*"):
+        if not base.is_dir():
+            continue
+        for name in files:
+            path = base / name
+            try:
+                stat = path.stat()
+            except FileNotFoundError:
+                continue
+            stamps.append((str(path), stat.st_mtime_ns, stat.st_size))
+    return len(stamps), hash(tuple(sorted(stamps)))
 
 
 # 按 (scenario, ontology) 缓存，ontology.yaml + data_engines.yaml + securities.yaml 三 mtime 失效。
-_ontology_cache: dict[tuple[str, str], tuple[int, int, int, dict]] = {}
+_ontology_cache: dict[tuple[str, str], tuple[int, int, int, str, dict]] = {}
 
 
 # ─── 概念属性继承（spec 005）：运行面读时合成，落盘只存 sub_class_of + 收窄 ─────
@@ -296,6 +292,18 @@ def resolve_concept_inheritance(data: dict) -> None:
             c["attributes"] = out
 
 
+def _publication_id(base: Path) -> str:
+    """旧目录没有标记。只读运行进程不参与恢复，不返回发布中的文件组合。"""
+    try:
+        raw = (base / ".publication.json").read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return ""
+    state = json.loads(raw)
+    if state.get("pending") is not False or not state.get("id"):
+        raise RuntimeError("本体发布尚未完成，请稍后重试")
+    return state["id"]
+
+
 def load_ontology_data(scenario_name: str, ontology_name: str) -> dict:
     """读取一个本体的完整数据（plain dict）。文件不存在返回空结构。
 
@@ -307,10 +315,11 @@ def load_ontology_data(scenario_name: str, ontology_name: str) -> dict:
     engines_path = base / "data_engines.yaml"
     securities_path = base / "securities.yaml"
     key = (scenario_name, ontology_name)
-    fp = (_mtime_ns(yaml_path), _mtime_ns(engines_path), _mtime_ns(securities_path))
+    generation = _publication_id(base)
+    fp = (_mtime_ns(yaml_path), _mtime_ns(engines_path), _mtime_ns(securities_path), generation)
     hit = _ontology_cache.get(key)
-    if hit and hit[:3] == fp:
-        return hit[3]
+    if hit and hit[:4] == fp:
+        return hit[4]
 
     data = _read_yaml(yaml_path) if yaml_path.exists() else None
     if not isinstance(data, dict):
@@ -325,6 +334,8 @@ def load_ontology_data(scenario_name: str, ontology_name: str) -> dict:
         data["securities"] = items or []
     # spec 005：概念属性继承在加载出口一次性合成（运行面只读，不落盘）
     resolve_concept_inheritance(data)
+    if _publication_id(base) != generation:
+        raise RuntimeError("读取期间本体发布版本发生变化，请重试")
     _ontology_cache[key] = (*fp, data)
     return data
 

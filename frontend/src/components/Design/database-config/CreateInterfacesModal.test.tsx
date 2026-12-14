@@ -37,6 +37,23 @@ vi.mock('./SqlQueryEditor', () => ({
   ),
 }));
 
+// 事务编辑器同理：只验证「草稿怎么流出去」，编辑器自身另有单测
+vi.mock('./TransactionScriptEditor', () => ({
+  default: ({ onChange }: { onChange: (draft: unknown) => void }) => (
+    <div data-testid="script-editor">
+      <button onClick={() => onChange({
+        toolName: 'tx_confirm',
+        title: '确认到货',
+        tables: ['purchase_record'],
+        params: [{ name: 'orderId', type: 'string', required: true }],
+        steps: [{ op: 'update', statement: 'UPDATE purchase_record SET arrivalQuantity = 1 WHERE purchaseOrderId = :orderId', expectAffected: 1 }],
+        outputStep: 1,
+        outputColumns: [],
+      })}>stub-script-draft</button>
+    </div>
+  ),
+}));
+
 import CreateInterfacesModal from './CreateInterfacesModal';
 import * as api from '@/api/database-connections';
 import { clickOption, selectOption } from '@/test/antd';
@@ -266,9 +283,10 @@ describe('CreateInterfacesModal — 表模式', () => {
 });
 
 describe('CreateInterfacesModal — 自定义 SQL 分支', () => {
-  it('连接未开启 allow_custom_sql 时不出现自定义入口', () => {
+  it('连接未开启 allow_custom_sql 时两个自定义入口都不出现', () => {
     setup({ conn: { ...conn, allow_custom_sql: false } });
     expect(screen.queryByText(/使用自定义 SQL 查询/)).toBeNull();
+    expect(screen.queryByText(/使用自定义事务/)).toBeNull();
   });
 
   it('勾选后走自定义载荷（mode=custom，无需选表）', async () => {
@@ -286,5 +304,116 @@ describe('CreateInterfacesModal — 自定义 SQL 分支', () => {
       expect.objectContaining({
         ops: [expect.objectContaining({ mode: 'custom', statement: 'SELECT 1 AS x FROM purchase_record' })],
       })));
+  });
+});
+
+describe('CreateInterfacesModal — 自定义事务分支', () => {
+  it('勾选后切到事务编辑器（隐藏表字段与 SQL 编辑器）', async () => {
+    setup();
+    fireEvent.click(screen.getByText(/使用自定义事务/));
+    expect(await screen.findByTestId('script-editor')).toBeInTheDocument();
+    expect(screen.queryByTestId('sql-editor')).toBeNull();
+    expect(screen.queryByText('数据表')).toBeNull();
+  });
+
+  it('无草稿时保存禁用；有草稿后保存需二次确认且载荷为 mode=script', async () => {
+    setup();
+    fireEvent.click(screen.getByText(/使用自定义事务/));
+    expect(screen.getByRole('button', { name: '保 存' })).toBeDisabled();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'stub-script-draft' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: '保 存' })).not.toBeDisabled());
+
+    fireEvent.click(screen.getByRole('button', { name: '保 存' }));
+    // 事务属破坏性操作：必须先二次确认
+    expect((await screen.findAllByText('确认生成写接口？')).length).toBeGreaterThan(0);
+    expect(api.createInterfaces).not.toHaveBeenCalled();
+
+    const buttons = document.querySelectorAll('.ant-modal-confirm-btns button');
+    fireEvent.click(buttons[buttons.length - 1] as HTMLElement);
+    await waitFor(() => expect(api.createInterfaces).toHaveBeenCalledWith('onto_material', {
+      ops: [{
+        op: 'query',
+        mode: 'script',
+        tool_name: 'tx_confirm',
+        title: '确认到货',
+        tables: ['purchase_record'],
+        sql_params: [{ name: 'orderId', type: 'string', required: true }],
+        steps: [{
+          op: 'update',
+          statement: 'UPDATE purchase_record SET arrivalQuantity = 1 WHERE purchaseOrderId = :orderId',
+          expect_affected: 1,
+        }],
+        output_step: 1,
+      }],
+      overwrite: false,
+    }));
+  });
+
+  it('预览冲突后「覆盖并保存」使 overwrite=true（与另两种模式同口径）', async () => {
+    vi.mocked(api.previewInterfaces).mockResolvedValue({
+      tools: [{ name: 'tx_confirm', title: '确认到货', description: '', sql: { mode: 'script' },
+        inputSchema: { type: 'object' }, outputSchema: { type: 'object' } }],
+      conflicts: ['tx_confirm'], warnings: [],
+    });
+    setup();
+    fireEvent.click(screen.getByText(/使用自定义事务/));
+    fireEvent.click(await screen.findByRole('button', { name: 'stub-script-draft' }));
+    fireEvent.click(screen.getByRole('button', { name: '预 览' }));
+
+    const save = await screen.findByRole('button', { name: '覆盖并保存' });
+    fireEvent.click(save);
+    await screen.findAllByText('确认生成写接口？');
+    const buttons = document.querySelectorAll('.ant-modal-confirm-btns button');
+    fireEvent.click(buttons[buttons.length - 1] as HTMLElement);
+    await waitFor(() => expect(api.createInterfaces).toHaveBeenCalledWith('onto_material',
+      expect.objectContaining({ overwrite: true })));
+  });
+
+  it('两个入口互斥：勾事务会取消 SQL，反向同理且草稿被清空', async () => {
+    setup();
+    fireEvent.click(screen.getByText(/使用自定义 SQL 查询/));
+    expect(await screen.findByTestId('sql-editor')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText(/使用自定义事务/));
+    expect(await screen.findByTestId('script-editor')).toBeInTheDocument();
+    expect(screen.queryByTestId('sql-editor')).toBeNull();
+
+    // 切回 SQL：事务草稿清空，未产生新草稿前保存禁用
+    fireEvent.click(screen.getByText(/使用自定义 SQL 查询/));
+    expect(await screen.findByTestId('sql-editor')).toBeInTheDocument();
+    expect(screen.queryByTestId('script-editor')).toBeNull();
+    expect(screen.getByRole('button', { name: '保 存' })).toBeDisabled();
+  });
+
+  it('改动草稿后预览作废：不再沿用旧的冲突结论', async () => {
+    vi.mocked(api.previewInterfaces).mockResolvedValue({
+      tools: [{ name: 'tx_confirm', title: '确认到货', description: '', sql: { mode: 'script' },
+        inputSchema: { type: 'object' }, outputSchema: { type: 'object' } }],
+      conflicts: ['tx_confirm'], warnings: [],
+    });
+    setup();
+    fireEvent.click(screen.getByText(/使用自定义事务/));
+    fireEvent.click(await screen.findByRole('button', { name: 'stub-script-draft' }));
+    fireEvent.click(screen.getByRole('button', { name: '预 览' }));
+    await screen.findByRole('button', { name: '覆盖并保存' });
+
+    // 改了草稿（例如改名）：旧预览必须失效，否则会按旧冲突结论发 overwrite
+    fireEvent.click(screen.getByRole('button', { name: 'stub-script-draft' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: '保 存' })).toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: '覆盖并保存' })).toBeNull();
+  });
+
+  it('再点一次已选中的入口回到表模式，载荷与改造前逐字一致', async () => {
+    setup();
+    await pickTable();
+    fireEvent.click(screen.getByText(/使用自定义事务/));
+    fireEvent.click(screen.getByText(/使用自定义事务/));
+
+    expect(screen.getByText('数据表')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '预 览' }));
+    await waitFor(() => expect(api.previewInterfaces).toHaveBeenCalledWith('onto_material', {
+      table: 'purchase_record', ops: [{ op: 'query' }], overwrite: false,
+    }));
   });
 });

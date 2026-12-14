@@ -18,6 +18,7 @@ from pathlib import Path
 
 from fastapi import APIRouter
 
+from services.ontology_versions import serialized_ontology_io
 from errors import InvalidInputError, NotFoundError
 
 from dependencies import get_ontology_names
@@ -281,7 +282,7 @@ async def deploy_ontology(ontology_id: str, body: dict):
     """部署指定版本到 onto_market/{scenario}/{ontology}/。
 
     1. 备份当前部署到 ``_backups/{当前版本}-{时间戳}/``（与版本存档分目录，不改写历史）；
-    2. 把 ``ontology_versions/{目标版本}/`` 的三个文件原子换到部署目录——
+    2. 把 ``ontology_versions/{目标版本}/`` 的三个文件依次发布到部署目录，失败时恢复原文件。
        身份四元组与 ``deployed_version`` 在同一批替换里落地。
     """
     sc_name, ontology_name = await get_ontology_names(ontology_id)
@@ -289,10 +290,21 @@ async def deploy_ontology(ontology_id: str, body: dict):
     if not version:
         raise InvalidInputError("请提供要部署的版本号")
 
-    # 检查目标版本是否已存档
-    if not version_exists(sc_name, ontology_name, version):
+    return _publish(sc_name, ontology_name, version)
+
+
+@serialized_ontology_io
+def _publish(sc_name: str, ontology_name: str, version: str):
+    """锁内完成健康复核、备份与发布，避免校验后存档被另一次合并替换。"""
+    health = version_health(sc_name, ontology_name, version)
+    if not health["exists"]:
         raise InvalidInputError(f"版本「{version}」尚未存档，请先执行本体合并")
 
+    if health["stale"]:
+        raise InvalidInputError(f"存档不一致，请重新执行本体合并：{health['reason']}")
+
+    # 发布前解析统计，避免提交后因存档无法解析而返回失败。
+    merged = load_ontology_version(sc_name, ontology_name, version)
     # 获取当前部署版本
     current_deployed_version = _get_deployed_version(sc_name, ontology_name)
 
@@ -301,12 +313,10 @@ async def deploy_ontology(ontology_id: str, body: dict):
     if current_deployed_version:
         backup_deploy_to_version(sc_name, ontology_name, current_deployed_version)
 
-    # 2. 版本目录三个文件原子换到部署目录：身份回刷与 deployed_version 在同一批替换里落地，
-    #    中途失败部署目录保持原样（不再出现「文件是新版、版本号是旧版」的现场）
+    # 2. 将版本目录三个文件发布到部署目录：身份回刷与 deployed_version 在同一批替换里落地，
+    #    替换异常时由发布逻辑恢复先前文件
     copy_ontology_to_deploy(sc_name, ontology_name, version)
 
-    # 统计数据
-    merged = load_ontology_version(sc_name, ontology_name, version)
     stats = {s: len(getattr(merged, s)) for s in _MERGE_SECTIONS} if merged else {}
 
     return {

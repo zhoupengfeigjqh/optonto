@@ -14,12 +14,13 @@
  * 自建发布**不自带执行实现**：函数转发本体函数执行服务、行为转发数据引擎执行服务，
  * 因此对应执行服务停机时自建发布不可用（卡片上标注依赖）。
  */
+import { errorMessage } from '@/lib/values';
 import { useCallback, useEffect, useState } from 'react';
 import { Button, Input, InputNumber, Modal, Radio, Segmented, Select, message } from 'antd';
 import {
   getMcpStatus, startMcp, stopMcp, getMcpTools, getBusinessMcpTools, getCommonFunctionMcpTools,
   createPublished, deletePublished, getPublishMeta, listPublished, startPublished, stopPublished,
-  getPublishedClientConfig, getPublishedTools, getFunctions, getBehaviors, getDataEngines,
+  getPublishedClientConfig, getPublishedTools, getFunctions, getBehaviors, getDataEngines, getSecurities,
   ALL_PUBLISH_KINDS, ALL_PUBLISH_TRANSPORTS,
   PublishedService, PublishKind, PublishTransport,
 } from '@/api/client';
@@ -130,8 +131,8 @@ export default function MCPPublish({ ontologyId }: { ontologyId: string }) {
       const r = await listPublished();
       setPublished(r.services || []);
       if (!silent) message.success('状态已刷新');
-    } catch (e: any) {
-      message.error('读取自建发布失败: ' + e.message);
+    } catch (e) {
+      message.error('读取自建发布失败: ' + errorMessage(e));
     } finally {
       setLoadingPublished(false);
     }
@@ -145,11 +146,12 @@ export default function MCPPublish({ ontologyId }: { ontologyId: string }) {
     (async () => {
       setLoadingOptions(true);
       try {
-        const [m, fns, bhs, engines] = await Promise.all([
+        const [m, fns, bhs, engines, scopes] = await Promise.all([
           getPublishMeta(),
           getFunctions(ontologyId),
           getBehaviors(ontologyId),
           getDataEngines(ontologyId),
+          getSecurities(ontologyId),
         ]);
         setMeta({
           kinds: m.kinds?.length ? m.kinds : ALL_PUBLISH_KINDS,
@@ -164,7 +166,7 @@ export default function MCPPublish({ ontologyId }: { ontologyId: string }) {
           transport: m.transports?.includes(f.transport) ? f.transport : (m.transports?.[0] ?? f.transport),
         }));
         // 就绪判据与运行面同源（契约 ⑥）：唯一实现在 ./mcp-publish/readiness，对齐后端 is_engine_ready
-        const ready = readyBehaviorNames(engines);
+        const ready = readyBehaviorNames(engines, scopes);
         setOptions({
           ontology_function: fns.filter(f => f?.name).map(f => ({
             name: f.name, label: f.title ? `${f.title}（${f.name}）` : f.name, ready: true,
@@ -172,11 +174,11 @@ export default function MCPPublish({ ontologyId }: { ontologyId: string }) {
           behavior: bhs.filter(b => b?.name).map(b => ({
             name: b.name, label: b.title ? `${b.title}（${b.name}）` : b.name,
             ready: ready.has(b.name),
-            hint: ready.has(b.name) ? undefined : '未完成数据引擎映射，未就绪',
+            hint: ready.has(b.name) ? undefined : '请检查映射是否唯一、目标是否完整及权限范围',
           })),
         });
-      } catch (e: any) {
-        message.error('读取本体清单失败: ' + e.message);
+      } catch (e) {
+        message.error('读取本体清单失败: ' + errorMessage(e));
       } finally {
         setLoadingOptions(false);
       }
@@ -206,8 +208,8 @@ export default function MCPPublish({ ontologyId }: { ontologyId: string }) {
         transport: ALL_PUBLISH_TRANSPORTS[0],
       });
       await refreshPublished(true);
-    } catch (e: any) {
-      message.error('创建发布失败: ' + e.message);
+    } catch (e) {
+      message.error('创建发布失败: ' + errorMessage(e));
     } finally {
       setCreating(false);
     }
@@ -218,8 +220,8 @@ export default function MCPPublish({ ontologyId }: { ontologyId: string }) {
       const r = svc.running ? await stopPublished(svc.name) : await startPublished(svc.name);
       message.success(`${svc.name} 已${r.running ? '启动' : '停止'}`);
       await refreshPublished(true);
-    } catch (e: any) {
-      message.error(`${svc.name} 操作失败: ${e.message}`);
+    } catch (e) {
+      message.error(`${svc.name} 操作失败: ${errorMessage(e)}`);
     }
   };
 
@@ -239,8 +241,8 @@ export default function MCPPublish({ ontologyId }: { ontologyId: string }) {
       const r = await deletePublished(svc.name);
       message.success(r.message);
       await refreshPublished(true);
-    } catch (e: any) {
-      message.error('删除失败: ' + e.message);
+    } catch (e) {
+      message.error('删除失败: ' + errorMessage(e));
     }
   };
 
@@ -254,8 +256,8 @@ export default function MCPPublish({ ontologyId }: { ontologyId: string }) {
         note: `给平台外的 AI 客户端（Claude / Cursor / 外部编排器）：宿主地址 + X-MCP-Token 请求头（令牌 ${svc.token}）。\n`
           + `执行链路：${EXEC_NOTE[svc.kind]}，故 ${svc.kind === 'ontology_function' ? '本体函数执行服务' : '数据引擎执行服务'}需处于运行状态。`,
       });
-    } catch (e: any) {
-      message.error('生成客户端配置失败: ' + e.message);
+    } catch (e) {
+      message.error('生成客户端配置失败: ' + errorMessage(e));
     }
   };
 
@@ -278,8 +280,8 @@ export default function MCPPublish({ ontologyId }: { ontologyId: string }) {
         tools: r.tools,
         note: '工具清单为发布时快照，修改本体后需重新发布才会更新（停机也可查看）。',
       });
-    } catch (e: any) {
-      message.error(`读取「${svc.name}」工具清单失败: ${e.message}`);
+    } catch (e) {
+      message.error(`读取「${svc.name}」工具清单失败: ${errorMessage(e)}`);
     }
   };
 
@@ -325,7 +327,7 @@ export default function MCPPublish({ ontologyId }: { ontologyId: string }) {
       } else if (!r.running) {
         patch(key, { tools: [] });
       }
-    } catch (e: any) { message.error(e.message); }
+    } catch (e) { message.error(errorMessage(e)); }
     finally { patch(key, { toggling: false }); }
   };
 
@@ -451,7 +453,7 @@ export default function MCPPublish({ ontologyId }: { ontologyId: string }) {
           <div>
             <div className="text-xs text-text-muted mb-1">
               勾选{KIND_LABEL[form.kind]}（可多选）
-              {form.kind === 'behavior' ? '——未完成数据引擎映射的行为不可发布' : ''}
+              {form.kind === 'behavior' ? '——仅可发布映射唯一、目标完整且范围为所有用户的行为' : ''}
             </div>
             <Select
               mode="multiple"

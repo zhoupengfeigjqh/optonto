@@ -53,8 +53,12 @@ nginx 代理侧留 5s 余量（65s），避免与后端同时到期被掐成 504
   `name` / `title` / `description` / `sql` / `inputSchema` / `outputSchema`）；
   business-mcp 以 `BUSINESS_CONFIG_DIR=/app/.data` **只读**挂载该文件，不写、不改、不生成 schema。
 - **`sql` 分支**（主线）：`sql.mode = table` 时按 `op`（query/create/update/delete）+ 白名单列执行；
-  `sql.mode = custom` 时执行已校验的单条 SELECT（`:name` 参数 → 驱动占位符，外层 `LIMIT 500`）。
+  `sql.mode = custom` 时执行已校验的单条 SELECT（`:name` 参数 → 驱动占位符，外层 `LIMIT 500`）；
+  `sql.mode = script`（2026-12-13，spec 016）时按 `steps[]`（1..20 条 insert/update/delete/query）
+  在**同一连接、同一事务**内顺序执行，任一步断言（`expect_affected` / `expect_rows`）或 SQL 失败
+  即整体 `rollback`，成功则一次 `commit`；步骤间不传值，只用接口级 `params`。
   协议层 `outputSchema` 由声明里的 data 结构包一层 `{success,data,error}` 信封，声明本身**不含**信封字段。
+  三种模式同权：一个接口 = 一个工具 = 一次调用 = 一个信封，互不影响。
 - **`endpoint` 分支已下线（013 T068，2026-12-06）**：`config/tools.yaml`、REST 分支与 `httpx` 依赖已删除，
   `business-backend`(8080) 容器与目录一并移除。business-mcp 只认 `interfaces.yaml` 的 `sql` 声明，
   声明里没有 `sql` 即启动失败；接口由用户在前端「数据库配置 → 接口」设计生成。
@@ -215,15 +219,17 @@ inputSchema["x-title"] = 同一个 title           ← 平台内投影（agent �
 
 | 条件 | 说明 |
 |---|---|
-| `data_engines[]` 中存在 `behavior_name` 匹配的条目 | 映射已建立 |
+| `data_engines[]` 中恰有一条 `behavior_name` 匹配的条目 | 重复绑定需先在 API 映射页确认并移除多余项，禁止默认选取首条 |
+| 行为权限范围为 `everyone` | 未配置沿用默认范围，兼容旧版标量。禁用或限定名单的行为不向无用户身份的入口开放 |
 | `engine_type` 缺省或 `MCP` | 缺省即 MCP；其余类型已删除（executor 会报错） |
 | `target.server_url` 与 `target.tool_name` 均非空白 | 半成品映射不算就绪（与 visibility-guard 收编同口径） |
 
 - **发布端**（core 动态发布面 `mcp_publish_registry.compile_tools`）：未就绪行为**直接拒发**
   （建了才发现用不了）。自建发布是 2026-10-19 后行为工具的唯一出口；数据引擎执行服务零工具，
   只在 `/call-behavior` 调用期用 `behavior_index` 做归属校验与"未就绪"报错区分。
-- **调用端**：调用未就绪行为 → 专用报错 `行为 X 尚未就绪：未完成数据引擎映射，未发布为工具（本体「Y」）`，
-  与「未知工具」严格分开——错误也要指向病根，不能把"设计没做完"报成"工具名写错了"。
+- **调用端**在分派前检查当前行为范围，范围变更不依赖重建工具清单。已有发布的静态工具列表需要重新发布才会更新。
+- **编辑端**允许保存尚未选定目标的映射草稿。行为必须存在且绑定唯一，只有地址与工具名齐全才能试调。自动分析若失败、结果缺字段或等待期间绑定发生变化，保留当前映射。
+- **返回结果**由 `mcp-shared/envelope.py` 统一解析。目标工具的非空文本优先按 JSON 解码，空文本使用结构化结果。成功时只映射 `data`，失败时保留原始错误详情。
 - **规划端**（`agent-backend`）：可规划集 = **本次会话实际发现的行为工具**（`FunctionCatalogView.behaviorNames`，
   即"能不能挂上"），`OntologyGateway.getReadyBehaviorNames` 只用于区分原因。规划闸
   `validateBehaviorNames` 把 `missing`（本体未声明）/ `notReady`（已声明未就绪）/ `notPublished`

@@ -146,6 +146,24 @@ export const getTableSchema = (name: string, table: string) =>
 
 export type InterfaceOp = 'query' | 'create' | 'update' | 'delete';
 
+/**
+ * 接口的三种模式（016，契约 `specs/016-transactional-interface/contracts/rest-api.md` §8）：
+ * - `table`：单表生成（013）；
+ * - `custom`：一条只读 SQL（013）；
+ * - `script`：多步原子写事务（016）。
+ */
+export type OpMode = 'table' | 'custom' | 'script';
+
+/** 事务步骤（`mode: 'script'`）：写步骤填 `expect_affected`，守卫查询填 `expect_rows` */
+export interface ScriptStepInput {
+  op: 'insert' | 'update' | 'delete' | 'query';
+  statement: string;
+  /** 写步骤必填（前端默认 1） */
+  expect_affected?: number;
+  /** 守卫查询必填（前端默认 1；0 表示必须不存在） */
+  expect_rows?: number;
+}
+
 /** JSON Schema 片段（只声明用得到的键，避免把 JSON Schema 全量搬进前端类型） */
 export interface JsonSchemaNode {
   type?: string;
@@ -169,7 +187,11 @@ export interface DatabaseInterface {
   title: string;
   description: string;
   op: InterfaceOp;
-  /** 接口涉及的表：表/视图型为单元素；自定义 SQL 为语句实际用到的表（可能多张） */
+  /** 三种模式标识（016：恒返回；前端据此选择详情渲染分支） */
+  mode: OpMode;
+  /** 仅 `script`：步骤清单（详情展示用） */
+  steps?: ScriptStepInput[];
+  /** 接口涉及的表：表/视图型为单元素；自定义 SQL / 事务为实际涉及的表（可能多张） */
   tables: string[];
   connection: string;
   param_count: number;
@@ -191,7 +213,10 @@ export interface InterfaceList {
 export interface InterfaceSummaryItem {
   connection: string;
   total: number;
+  /** 只统计 `table` 模式（事务接口不混进「查」的计数） */
   by_op: Record<InterfaceOp, number>;
+  /** 三种模式计数（`total = table + custom + script`）；旧响应可能没有，按缺失降级 */
+  by_mode?: Partial<Record<OpMode, number>>;
 }
 
 export interface InterfaceSummary {
@@ -223,23 +248,30 @@ export interface SqlColumn {
   description?: string;
 }
 
-/** 单表的一次操作（`mode: 'custom'` 时走自定义 SQL 分支） */
+/** 一次操作：缺省/`table` 走单表生成，`custom` 走自定义 SQL，`script` 走多步事务 */
 export interface OpInput {
   op: InterfaceOp;
   tool_name?: string;
   title?: string;
-  /** 表模式：过滤/写入列；自定义模式不使用 */
+  /** 表模式：过滤/写入列；自定义/事务模式不使用 */
   params?: string[];
   /** 表模式 query：入参必填方式（缺省 none = 全可选）；fields 缺省 = 全部已选过滤字段 */
   require?: { mode: 'none' | 'all' | 'any'; fields?: string[] };
   /** 表模式：返回列（缺省=全列；显式空数组=不返回行） */
   output_fields?: string[];
-  mode?: 'table' | 'custom';
+  mode?: OpMode;
+  /** 自定义/事务：本次表清单（事务里同时是步骤语句的白名单） */
   tables?: string[];
   statement?: string;
+  /** 自定义/事务：接口入参声明 */
   sql_params?: SqlParamDeclaration[];
   sample_values?: Record<string, unknown>;
+  /** 自定义/事务：输出列（事务的输出步骤为查询时必填） */
   output_columns?: SqlColumn[];
+  /** 事务：有序步骤（1..20，至少一个写步骤） */
+  steps?: ScriptStepInput[];
+  /** 事务：输出步骤（1 起；缺省=最后一步） */
+  output_step?: number;
 }
 
 export interface InterfacePreview {

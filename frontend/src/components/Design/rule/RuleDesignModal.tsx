@@ -9,6 +9,7 @@
  * - 该设计属设计期表达，运行期（agent 规则闸）不消费。
  */
 
+import { errorMessage } from '@/lib/values';
 import { useEffect, useState } from 'react';
 import { Button, Input, Modal, Select, Tooltip, message } from 'antd';
 import { DeleteOutlined, PlusOutlined, ThunderboltOutlined } from '@ant-design/icons';
@@ -167,9 +168,9 @@ export default function RuleDesignModal({
         } else {
           message.success('已生成规则设计草稿，请确认后保存');
         }
-      } catch (e: any) {
+      } catch (e) {
         // 失败保留原设计，不清空
-        message.error(e?.message || '生成失败，请重试');
+        message.error(errorMessage(e) || '生成失败，请重试');
       }
     };
 

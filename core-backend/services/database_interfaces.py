@@ -19,19 +19,23 @@ from datetime import datetime, timezone
 from config import DATA_DIR
 from errors import DomainError, InternalError, InvalidInputError, NotFoundError, ResourceConflictError
 from repositories import fs_store
-from services import database_connections, mcp_lifecycle, sql_guard
+from services import (
+    custom_interface,
+    database_connections,
+    interface_view,
+    mcp_lifecycle,
+    sql_guard,
+    transaction_script,
+)
 from services.interface_schema import (
     OP_TITLES,
     build_tools,
     columns_output_schema,
-    custom_require_any,
-    json_schema_of_type_code,
     normalize_output_columns,
     normalize_params,
-    params_input_schema,
-    require_tool_name,
     source_tables,
 )
+from services.interface_view import INTERFACE_MODES
 
 logger = logging.getLogger("core-backend")
 
@@ -91,88 +95,16 @@ def _tools_of(connection_name: str) -> list[dict]:
     return [tool for tool in read_all() if _sql_of(tool).get("connection") == connection_name]
 
 
-# ─── 自定义 SQL 的探测 ────────────────────────────────────────────────────────
-
-
-async def _probe_columns(conn, statement: str, params: list[dict], sample_values) -> tuple[list[dict], list[str]]:
-    """零行探测输出列（``SELECT * FROM (...) LIMIT 0``）。
-
-    示例值只为**必填**参数强制：探测要真正绑定并执行一次，没值就无法通过驱动。
-    非必填参数没给示例值时按 NULL 绑定——与运行期口径一致（business-mcp 对未传的
-    optional 参数同样绑 ``None``），这样 ``(:p IS NULL OR col = :p)`` 这类条件式过滤
-    也能探测，而不是抛「缺少参数值」这种指向不明的话。
-    """
-    values: dict = {}
-    for param in params:
-        name = param["name"]
-        if name in (sample_values or {}):
-            values[name] = sample_values[name]
-        elif param.get("required"):
-            raise InvalidInputError(f"参数 {name} 缺少示例值（sample_values），无法探测输出")
-        else:
-            values[name] = None
-    # 裁掉末尾分号：下面会被包成 ``SELECT * FROM (<statement>) AS _probe LIMIT 0``（见 mysql_client）
-    bound_sql, bound_params = sql_guard.bind(sql_guard.normalize(statement), values)
-    rows = await database_connections.probe_columns(conn.name, bound_sql, bound_params)
-    mapped = [{"name": row["name"], **json_schema_of_type_code(row["type_code"])} for row in rows]
-    warnings = [] if mapped else ["探测未返回列，请改用「手工声明输出列」"]
-    return mapped, warnings
-
-
-def _custom_description(connection_name: str, tables: list[str], require_any) -> str:
-    """自定义 SQL 接口的描述：连接 + 涉及表 + 必填组提示（生成与重新生成共用同一口径）。"""
-    note = f"参数 {'、'.join(require_any)} 至少需传一个。" if require_any else ""
-    return f"自定义 SQL 查询（连接 {connection_name}）；涉及表：{'、'.join(tables)}。{note}"
-
-
-async def _build_custom_tool(conn, item: dict) -> tuple[dict, list[str]]:
-    """自定义 SQL 接口（FR-022~FR-028）：校验 → 参数 → 输出列（探测或手工）→ 声明。"""
-    if not conn.allow_custom_sql:
-        raise InvalidInputError("该连接未开启「允许自定义 SQL」，无法创建自定义 SQL 接口")
-
-    checked = sql_guard.validate(item.get("statement"), item.get("tables"))
-    params = normalize_params(item.get("sql_params"))
-    sql_guard.check_declared(checked["params"], params)
-    require_any = custom_require_any(item.get("require"), params)
-    warnings = list(checked["warnings"])
-
-    statement = str(checked.get("statement") or "").strip()
-    manual = normalize_output_columns(item.get("output_columns"))
-    if manual:
-        output_columns = manual
-        warnings.append("输出列取自手工声明")
-    else:
-        output_columns, probe_warnings = await _probe_columns(conn, statement, params, item.get("sample_values"))
-        warnings.extend(probe_warnings)
-    if not output_columns:
-        raise InvalidInputError("未获取到输出列：请先探测输出或手工声明输出列")
-
-    sql: dict = {
-        "connection": conn.name,
-        "op": "query",
-        "mode": "custom",
-        "tables": checked["tables"],
-        "statement": statement,
-        "params": params,
-    }
-    if require_any:
-        sql["require_any"] = list(require_any)
-
-    tool = {
-        "name": require_tool_name(item.get("tool_name"), "query_custom"),
-        "title": str(item.get("title") or "").strip() or "自定义 SQL 查询",
-        "description": _custom_description(conn.name, list(checked["tables"]), require_any),
-        "sql": sql,
-        "inputSchema": params_input_schema(params, require_any),
-        "outputSchema": columns_output_schema(output_columns),
-    }
-    return tool, warnings
+# ─── 自定义 SQL 接口 ────────────────────────────────────────────────────────
+# 探测与声明组装在 services/custom_interface.py（创建与重新生成共用同一口径）
 
 
 async def _assemble(conn, schema: dict | None, ops) -> tuple[list[dict], list[str]]:
-    """把请求里的操作数组编成工具声明（单表 + 自定义两条分支，操作不得重复）。
+    """把请求里的操作数组编成工具声明（单表 / 自定义 / 事务三条分支）。
 
-    ``schema`` 只有表模式用得上；纯自定义 SQL 传 ``None``（见 ``_load_table_schema``）。
+    去重键是 ``(mode, op)``：表查询与事务接口的 ``op`` 都是 ``query``，但两者是**不同接口**，
+    不能互判重复；同一模式内同类操作仍只允许一个（事务接口至多一个）。
+    ``schema`` 只有表模式用得上；纯自定义/纯事务传 ``None``（见 ``_load_table_schema``）。
     """
     ops = list(ops or [])
     if not ops:
@@ -180,17 +112,23 @@ async def _assemble(conn, schema: dict | None, ops) -> tuple[list[dict], list[st
 
     table_ops: list[dict] = []
     custom_ops: list[dict] = []
-    seen: set[str] = set()
+    script_ops: list[dict] = []
+    seen: set[tuple[str, str]] = set()
     for item in ops:
         if not isinstance(item, dict):
             raise InvalidInputError("操作声明必须是对象")
         op = str(item.get("op") or "").strip().lower()
         if op not in OP_TITLES:
             raise InvalidInputError(f"不支持的操作：{op or '（空）'}")
-        if op in seen:
-            raise InvalidInputError(f"重复的操作：{op}")
-        seen.add(op)
-        if _is_custom_op(item):
+        mode = _mode_of(item)
+        if (mode, op) in seen:
+            raise InvalidInputError("重复的自定义事务" if mode == "script" else f"重复的操作：{op}")
+        seen.add((mode, op))
+        if mode == "script":
+            if op != "query":
+                raise InvalidInputError("事务接口仅支持查询操作")
+            script_ops.append(item)
+        elif mode == "custom":
             if op != "query":
                 raise InvalidInputError("自定义 SQL 仅支持查询操作")
             custom_ops.append(item)
@@ -202,9 +140,13 @@ async def _assemble(conn, schema: dict | None, ops) -> tuple[list[dict], list[st
         raise InvalidInputError("请先选择数据表")
     tools, warnings = build_tools(conn.name, schema, table_ops) if table_ops else ([], [])
     for item in custom_ops:
-        tool, custom_warnings = await _build_custom_tool(conn, item)
+        tool, custom_warnings = await custom_interface.build_custom_tool(conn, item)
         tools.append(tool)
         warnings.extend(custom_warnings)
+    for item in script_ops:
+        tool, script_warnings = transaction_script.build_script_tool(conn, item)
+        tools.append(tool)
+        warnings.extend(script_warnings)
     return tools, warnings
 
 
@@ -215,17 +157,29 @@ def _require_table(payload: dict) -> str:
     return table
 
 
+def _mode_of(item: dict) -> str:
+    """操作的模式标识：``table``（缺省）/ ``custom`` / ``script``；未知值 400。"""
+    mode = str(item.get("mode") or "table").strip().lower()
+    if mode not in INTERFACE_MODES:
+        raise InvalidInputError(f"不支持的模式：{mode}")
+    return mode
+
+
 def _is_custom_op(item: dict) -> bool:
-    return str(item.get("mode") or "table").strip().lower() == "custom"
+    return _mode_of(item) == "custom"
+
+
+def _is_script_op(item: dict) -> bool:
+    return _mode_of(item) == "script"
 
 
 def _needs_table_schema(ops) -> bool:
-    """是否需要单表结构：存在任一**表模式**操作才需要。
+    """是否需要单表结构：只有**表模式**操作才需要。
 
-    纯自定义 SQL 的表清单在 ``op.tables``（白名单）里，生成声明只用到 ``statement`` 与输出列，
-    不需要 ``table``——若在这里要求选表，自定义分支就永远进不了 ``_assemble``。
+    自定义 SQL 与事务接口的表清单在 ``op.tables``（白名单）里，生成声明只用到语句与输出列，
+    不需要 ``table``——若在这里要求选表，这两条分支就永远进不了 ``_assemble``。
     """
-    return any(not _is_custom_op(item) for item in (ops or []) if isinstance(item, dict))
+    return any(_mode_of(item) == "table" for item in (ops or []) if isinstance(item, dict))
 
 
 async def _load_table_schema(conn, payload: dict) -> dict | None:
@@ -289,38 +243,6 @@ async def create_interfaces(connection_name: str, payload: dict) -> dict:
 # ─── 列表 / 汇总 ────────────────────────────────────────────────────────────
 
 
-def _project(tool: dict, existing: set[str] | None) -> dict:
-    sql = _sql_of(tool)
-    input_props = ((tool.get("inputSchema") or {}).get("properties") or {})
-    output_props = ((tool.get("outputSchema") or {}).get("properties") or {})
-    if "result" in output_props:
-        output_count = len((((output_props["result"] or {}).get("items") or {}).get("properties") or {}))
-    else:
-        output_count = len(output_props)
-
-    tables = source_tables(sql)
-    item = {
-        "name": str(tool.get("name") or ""),
-        "title": str(tool.get("title") or ""),
-        "description": str(tool.get("description") or ""),
-        "op": str(sql.get("op") or ""),
-        "tables": tables,
-        "connection": str(sql.get("connection") or ""),
-        # limit/offset 是生成器追加的寻呼参数，不计入业务入参个数
-        "param_count": len([key for key in input_props if key not in ("limit", "offset")]),
-        "output_count": output_count,
-        "created_at": str(tool.get("created_at") or ""),
-        "updated_at": str(tool.get("updated_at") or ""),
-        "inputSchema": tool.get("inputSchema") or {},
-        "outputSchema": tool.get("outputSchema") or {},
-    }
-    # 缺省 = 未知（表检查失败或没有涉及表），不得写成"已删除"
-    missing = [name for name in tables if existing is not None and name not in existing]
-    if missing:
-        item["missing_tables"] = missing
-    return item
-
-
 async def list_interfaces(connection_name: str) -> dict:
     """该连接下的接口列表（只读，不重启）：带计数、schema 与 ``missing_tables`` 标注。"""
     conn = database_connections.find_connection(connection_name)
@@ -334,29 +256,14 @@ async def list_interfaces(connection_name: str) -> dict:
         except DomainError as exc:  # 表检查失败不阻断列表，只是不给 missing_tables
             logger.warning("表存在性检查失败（列表照常返回）：%s", exc)
 
-    items = [_project(tool, existing) for tool in tools]
+    items = [interface_view.project(tool, existing) for tool in tools]
     items.sort(key=lambda item: item["created_at"])
     return {"connection": conn.name, "database": conn.database, "interfaces": items}
 
 
 def summary_interfaces() -> dict:
     """全部连接的接口计数（一次汇总，供卡片展示；FR-009 不得逐连接请求）。"""
-    buckets: dict[str, dict] = {}
-    for tool in read_all():
-        sql = _sql_of(tool)
-        connection = str(sql.get("connection") or "").strip()
-        if not connection:
-            continue
-        bucket = buckets.setdefault(connection, {
-            "connection": connection,
-            "total": 0,
-            "by_op": {op: 0 for op in OP_TITLES},
-        })
-        bucket["total"] += 1
-        op = str(sql.get("op") or "")
-        if op in bucket["by_op"]:
-            bucket["by_op"][op] += 1
-    return {"connections": [buckets[key] for key in sorted(buckets)]}
+    return interface_view.summarize(read_all())
 
 
 # ─── 删除 / 重新生成 ────────────────────────────────────────────────────────
@@ -418,6 +325,10 @@ async def regenerate_interface(connection_name: str, tool_name: str) -> dict:
         raise NotFoundError(f"接口不存在：{tool_name}")
 
     sql = _sql_of(entry)
+    if str(sql.get("mode") or "table").strip().lower() == "script":
+        # 事务步骤无法由表结构推导：重新生成没有语义，编辑后覆盖保存才是正确路径
+        raise InvalidInputError("事务接口不支持重新生成：请编辑步骤后覆盖保存")
+
     stamp = _now()
     if str(sql.get("mode") or "table").lower() == "custom":
         # 同步表结构时一并刷新「涉及表」：语句可能改了、库里的表也可能增删，
@@ -427,7 +338,8 @@ async def regenerate_interface(connection_name: str, tool_name: str) -> dict:
         updated = {
             **entry,
             "sql": updated_sql,
-            "description": _custom_description(conn.name, tables, updated_sql.get("require_any") or []),
+            "description": custom_interface.custom_description(
+                conn.name, tables, updated_sql.get("require_any") or []),
             "updated_at": stamp,
         }
     else:
@@ -519,7 +431,7 @@ async def probe_sql(connection_name: str, payload: dict) -> dict:
             "warnings": ["输出列取自手工声明"],
         }
 
-    columns, warnings = await _probe_columns(
+    columns, warnings = await custom_interface.probe_columns(
         conn, str(checked.get("statement") or "").strip(), params, payload.get("sample_values"))
     if not columns:
         raise InvalidInputError("未获取到输出列：请提供示例值重试，或手工声明输出列")

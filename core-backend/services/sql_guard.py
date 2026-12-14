@@ -278,6 +278,80 @@ def validate(statement, tables) -> dict:
     }
 
 
+_SCRIPT_WRITE_ROOTS = {"insert": exp.Insert, "update": exp.Update, "delete": exp.Delete}
+_DDL_NODES = (exp.Drop, exp.Create, exp.Alter, exp.Command, exp.Merge, exp.Into, exp.Set)
+
+
+def _root_label(root) -> str:
+    if isinstance(root, (exp.Select, exp.Union, exp.Subquery)):
+        return "SELECT"
+    if isinstance(root, exp.Insert):
+        return "INSERT"
+    if isinstance(root, exp.Update):
+        return "UPDATE"
+    if isinstance(root, exp.Delete):
+        return "DELETE"
+    return type(root).__name__.upper()
+
+
+def _check_write_statement(root, op: str) -> None:
+    """写步骤：语句类型必须与声明的 ``op`` 一致，且不得夹带 DDL / 存储过程。"""
+    expected = _SCRIPT_WRITE_ROOTS[op]
+    if not isinstance(root, expected):
+        raise InvalidInputError(f"语句是 {_root_label(root)}，与声明的 {op} 不一致")
+    for node in root.walk():
+        if isinstance(node, _DDL_NODES):
+            raise InvalidInputError("禁止 DDL 与 REPLACE（只允许 INSERT/UPDATE/DELETE/SELECT）")
+    for func in root.find_all(exp.Anonymous):
+        if str(func.name or "").lower() in _FORBIDDEN_FUNCS:
+            raise InvalidInputError(f"禁止使用 {str(func.name).upper()}")
+
+
+def validate_script_step(statement, op: str, tables) -> dict:
+    """校验事务接口的**单个步骤**；通过返回 ``{ok, statement, tables, params, warnings}``。
+
+    与 ``validate``（只允许单条 SELECT）的区别：按 ``op`` 放行 INSERT/UPDATE/DELETE，
+    但同样是「单条语句 + 表白名单 + ``:name`` 参数 + 无 DDL」；失败抛 400，
+    message 不含步骤序号（由声明构建层补「第 N 步：」前缀）。
+    """
+    text = normalize(statement)
+    if not text:
+        raise InvalidInputError("请填写 SQL 语句")
+    if len(text) > MAX_SQL_LEN:
+        raise InvalidInputError(f"语句超过 {MAX_SQL_LEN} 字符")
+    if op not in ("query", *_SCRIPT_WRITE_ROOTS):
+        raise InvalidInputError(f"不支持的操作：{op or '（空）'}")
+
+    whitelist = [str(name).strip() for name in (tables or []) if str(name).strip()]
+    if not whitelist:
+        raise InvalidInputError("请至少勾选一张表")
+
+    _check_text(text)
+    # REPLACE INTO 在 sqlglot 里会被解析成 Insert，必须按首关键字单独拦一道
+    if text.lstrip().upper().startswith("REPLACE"):
+        raise InvalidInputError("禁止 DDL 与 REPLACE（只允许 INSERT/UPDATE/DELETE/SELECT）")
+
+    masked, originals = _mask_params(text)
+    root = _parse(masked)
+    if op == "query":
+        _check_readonly(root)
+    else:
+        _check_write_statement(root, op)
+    used = _check_tables(root, whitelist)
+    _check_pseudo_params(root)
+
+    warnings: list[str] = []
+    if op == "query" and not root.find(exp.Limit):
+        warnings.append(f"未指定 LIMIT，守卫查询建议限定行数（结果不计入输出）")
+    return {
+        "ok": True,
+        "statement": text,
+        "tables": used or whitelist,
+        "params": params_of(root, originals),
+        "warnings": warnings,
+    }
+
+
 def check_declared(params_in_sql: list[str], declarations: list[dict]) -> None:
     """SQL 里的每个参数都必须有声明；声明里也不许出现 SQL 中不存在的参数。"""
     declared = [str(item.get("name") or "").strip() for item in declarations or []]

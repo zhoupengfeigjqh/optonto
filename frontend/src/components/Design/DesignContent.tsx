@@ -39,9 +39,9 @@ export default function DesignContent({
   return (
     <div className="h-full">
       {/* ── 本体展示：轻量，保留 display:none ── */}
-      <div style={{ display: activeSection === 'view' && activeTab === 'view' ? '' : 'none' }} className="h-full"><OntologyGraph ontologyId={ontologyId} /></div>
+      <div style={{ display: activeSection === 'view' && activeTab === 'view' ? '' : 'none' }} className="h-full"><OntologyGraph key={ontologyId} ontologyId={ontologyId} active={activeSection === 'view' && activeTab === 'view'} /></div>
       <div style={{ display: activeSection === 'view' && activeTab === 'instance' ? '' : 'none' }} className="h-full">
-        <InstanceGraph ontologyId={ontologyId} />
+        <InstanceGraph key={ontologyId} ontologyId={ontologyId} active={activeSection === 'view' && activeTab === 'instance'} />
       </div>
 
       {/* ── 本体构建（需求）：条件渲染，避免常驻内存 ── */}

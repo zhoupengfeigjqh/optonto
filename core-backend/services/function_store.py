@@ -4,7 +4,10 @@
 路径口径与 ``services.get_functions_dir`` 同源（本体目录下的 functions/）。
 """
 
+from contextlib import contextmanager
 from pathlib import Path
+
+from errors import ConflictError
 
 from repositories import fs_store
 from services import ensure_functions_dir, get_functions_dir
@@ -32,3 +35,24 @@ def write_code(scenario_name: str, ontology_name: str, function_name: str, code:
 def delete_code(scenario_name: str, ontology_name: str, function_name: str) -> None:
     """删除函数代码文件（不存在视为已删除，幂等）。"""
     fs_store.delete_file(code_path(scenario_name, ontology_name, function_name))
+
+
+@contextmanager
+def rename_code(scenario: str, ontology: str, old: str, new: str):
+    """先准备新文件，元数据保存成功后才移除原文件。"""
+    source = code_path(scenario, ontology, old)
+    target = code_path(scenario, ontology, new)
+    if source == target:
+        yield fs_store.exists(source)
+        return
+    if fs_store.exists(target):
+        raise ConflictError(f"目标代码文件「{new}.py」已存在，请先核对或改用其他名称")
+    copied = fs_store.copy_file(source, target)
+    try:
+        yield copied
+    except Exception:
+        if copied:
+            fs_store.delete_file(target)
+        raise
+    if copied:
+        fs_store.delete_file(source)

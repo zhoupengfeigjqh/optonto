@@ -138,6 +138,24 @@ html, body {
   color: var(--accent-blue) !important;
   background-color: var(--bg-card-hover) !important;
 }
+/* 禁用态必须「看起来不可点」：上面的 .ant-btn-* 规则都是 !important，会把 antd 自带的
+   灰化一起压掉，于是「上移（第一步，disabled）/ 预览（未选表，disabled）」与可点按钮
+   长得一模一样（章程 IV：状态必须可辨识）。这里用 token 统一收口，并给 not-allowed 光标。 */
+.ant-btn[disabled],
+.ant-btn[disabled]:hover,
+.ant-btn-disabled,
+.ant-btn-disabled:hover {
+  color: var(--text-muted) !important;
+  border-color: var(--border-color) !important;
+  background-color: transparent !important;
+  cursor: not-allowed !important;
+}
+.ant-btn-primary[disabled],
+.ant-btn-primary[disabled]:hover {
+  background-color: var(--border-color) !important;
+  border-color: var(--border-color) !important;
+  color: var(--text-muted) !important;
+}
 .ant-table {
   background: transparent !important;
   color: var(--text-primary) !important;

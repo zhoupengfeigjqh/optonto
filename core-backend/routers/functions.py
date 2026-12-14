@@ -16,7 +16,8 @@ from errors import ConflictError, DomainError, InternalError, InvalidInputError,
 
 from dependencies import get_ontology_names
 from schemas import FunctionItem
-from services import function_store, load_ontology_data, ontology_registry, save_ontology_data
+from services import function_refs, function_store, load_ontology_data, ontology_registry, save_ontology_data
+from services.ontology_versions import ontology_io
 from services.entity_crud import ensure_unique, find_index
 from services.function_catalog import common_function_names
 from services.validators import validate_function_code, validate_function_concepts
@@ -79,30 +80,36 @@ async def create_function(ontology_id: str, item: FunctionItem):
 @router.put("/{function_name}")
 async def update_function(ontology_id: str, function_name: str, item: FunctionItem):
     sc_name, on_name = await get_ontology_names(ontology_id)
-    data = load_ontology_data(sc_name, on_name)
-
-    idx = find_index(data.functions, function_name, "函数")
-    ensure_unique(data.functions, item.name, "函数", exclude_name=function_name)
+    # 全局查重需要读取其他本体，避免同时持有两个本体的文件锁。
     _ensure_global_unique(item.name, sc_name, on_name)
-    validate_function_concepts(item, data)
+    with ontology_io(sc_name, on_name):
+        data = load_ontology_data(sc_name, on_name)
 
-    data.functions[idx] = item
-    save_ontology_data(sc_name, on_name, data)
+        idx = find_index(data.functions, function_name, "函数")
+        ensure_unique(data.functions, item.name, "函数", exclude_name=function_name)
+        validate_function_concepts(item, data)
+
+        previous = data.functions[idx]
+        function_refs.replace_function(data, idx, item)
+        with function_store.rename_code(sc_name, on_name, function_name, item.name) as has_code:
+            if has_code or previous.code_file:
+                item.code_file = f"functions/{item.name}.py"
+            save_ontology_data(sc_name, on_name, data)
     return item
 
 
 @router.delete("/{function_name}")
 async def delete_function(ontology_id: str, function_name: str):
     sc_name, on_name = await get_ontology_names(ontology_id)
-    data = load_ontology_data(sc_name, on_name)
+    with ontology_io(sc_name, on_name):
+        data = load_ontology_data(sc_name, on_name)
 
-    idx = find_index(data.functions, function_name, "函数")
+        idx = find_index(data.functions, function_name, "函数")
 
-    # 连带删除代码文件（幂等）
-    function_store.delete_code(sc_name, on_name, function_name)
-
-    data.functions.pop(idx)
-    save_ontology_data(sc_name, on_name, data)
+        function_refs.ensure_removable(data, function_name)
+        data.functions.pop(idx)
+        save_ontology_data(sc_name, on_name, data)
+        function_store.delete_code(sc_name, on_name, function_name)
     return {"message": "函数已删除"}
 
 

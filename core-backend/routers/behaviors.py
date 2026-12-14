@@ -5,6 +5,7 @@ from fastapi import APIRouter
 from dependencies import get_ontology_names
 from schemas import BehaviorItem
 from services import load_ontology_data, save_ontology_data
+from services.behavior_refs import change_behavior_references
 from services.behavior_response import validate_behavior_response
 from services.entity_crud import ensure_unique, find_index
 from services.validators import validate_behavior_status, validate_op_type
@@ -49,12 +50,8 @@ async def update_behavior(ontology_id: str, behavior_name: str, item: BehaviorIt
     validate_op_type(item)
     validate_behavior_response(item)
 
+    change_behavior_references(data, behavior_name, item)
     data.behaviors[idx] = item
-    # 行为改名联动：数据引擎按 behavior_name 挂接，同步换名防悬空
-    if item.name != behavior_name:
-        for de in data.data_engines:
-            if de.behavior_name == behavior_name:
-                de.behavior_name = item.name
     save_ontology_data(sc_name, on_name, data)
     return item
 
@@ -66,9 +63,8 @@ async def delete_behavior(ontology_id: str, behavior_name: str):
 
     idx = find_index(data.behaviors, behavior_name, "行为")
 
+    change_behavior_references(data, behavior_name, None)
     data.behaviors.pop(idx)
-    # 级联清理：删除挂在该行为上的数据引擎（引擎按 behavior_name 引用，行为没了引擎即悬空）
-    data.data_engines = [de for de in data.data_engines if de.behavior_name != behavior_name]
     save_ontology_data(sc_name, on_name, data)
     return {"message": "行为已删除"}
 

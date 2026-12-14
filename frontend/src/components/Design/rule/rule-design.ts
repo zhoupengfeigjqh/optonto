@@ -5,6 +5,7 @@
  * 本模块不引 React，便于单测；字段路径口径与 `core-backend/services/rule_design.py` 逐项一致，
  * 运算符矩阵与后端 `schemas.RULE_OPERATOR_ARITY` / `RULE_OPERATOR_FIELD_TYPES` 同源。
  */
+import { isRecord } from '@/lib/values';
 import type {
   RuleCondition, RuleConditionGroup, RuleDesign, RuleOperator,
 } from '@/api/design';
@@ -58,10 +59,10 @@ export function operatorsForType(type?: string): OperatorMeta[] {
 }
 
 /** 返回结构的顶层属性映射（本体函数为扁平映射；公共函数为 JSON Schema 包裹） */
-export function responseProperties(response?: Record<string, any> | null): Record<string, any> {
+export function responseProperties(response?: Record<string, unknown> | null): Record<string, unknown> {
   if (!response || typeof response !== 'object') return {};
   const props = response.properties;
-  if (response.type === 'object' && props && typeof props === 'object') return props;
+  if (response.type === 'object' && isRecord(props)) return props;
   return response;
 }
 
@@ -71,7 +72,7 @@ export interface RuleFunctionOption {
   title?: string;
   type?: string;
   origin?: 'ontology' | 'common';
-  response?: Record<string, any>;
+  response?: Record<string, unknown>;
 }
 
 export interface FieldOption {
@@ -87,27 +88,26 @@ export interface FieldOption {
 }
 
 /** 返回结构 → 可选字段（含嵌套对象与数组元素层） */
-export function flattenResponseFields(response?: Record<string, any> | null): FieldOption[] {
+export function flattenResponseFields(response?: Record<string, unknown> | null): FieldOption[] {
   const out: FieldOption[] = [];
-  const walk = (props: Record<string, any> | undefined, prefix: string, depth: number) => {
+  const walk = (props: Record<string, unknown> | undefined, prefix: string, depth: number) => {
     if (!props || typeof props !== 'object') return;
     Object.entries(props).forEach(([name, node]) => {
-      if (!node || typeof node !== 'object') return;
+      if (!isRecord(node)) return;
       const path = prefix ? `${prefix}.${name}` : name;
-      const isArrayObject = node.type === 'array'
-        && !!node.items && typeof node.items === 'object' && !!node.items.properties;
+      const itemProperties = node.type === 'array' && isRecord(node.items) ? node.items.properties : undefined;
       out.push({
         path,
         label: typeof node.title === 'string' && node.title ? node.title : name,
         type: typeof node.type === 'string' ? node.type : '',
         depth,
-        isGroup: isArrayObject,
+        isGroup: isRecord(itemProperties),
       });
-      if (node.properties && typeof node.properties === 'object') {
+      if (isRecord(node.properties)) {
         walk(node.properties, path, depth + 1);
       }
-      if (isArrayObject) {
-        walk(node.items.properties, `${path}[]`, depth + 1);
+      if (isRecord(itemProperties)) {
+        walk(itemProperties, `${path}[]`, depth + 1);
       }
     });
   };
@@ -116,7 +116,7 @@ export function flattenResponseFields(response?: Record<string, any> | null): Fi
 }
 
 export function findFieldOption(
-  response: Record<string, any> | null | undefined,
+  response: Record<string, unknown> | null | undefined,
   path: string | undefined,
 ): FieldOption | undefined {
   if (!path) return undefined;
@@ -141,7 +141,7 @@ export function defaultValuesFor(meta: OperatorMeta | undefined, type?: string):
 /** 新增条件的默认值：首个可用字段 + 该类型首个运算符 + 合理默认取值 */
 export function defaultCondition(
   fnName: string,
-  response?: Record<string, any> | null,
+  response?: Record<string, unknown> | null,
 ): RuleCondition {
   const fields = flattenResponseFields(response);
   const leaf = fields.find(f => !f.isGroup) || fields[0];
@@ -158,7 +158,7 @@ export function defaultCondition(
 /** 新增一条规则设计的初始结构（1 组 1 条条件） */
 export function defaultDesign(
   fnName: string,
-  response?: Record<string, any> | null,
+  response?: Record<string, unknown> | null,
 ): RuleDesign {
   return {
     combine: 'and',
@@ -204,7 +204,7 @@ export interface DesignContext {
   /** 该规则的关联函数（条件函数只能从中选） */
   relatedFunctions: string[];
   /** 取某函数的返回结构（本体函数 / 公共函数） */
-  responseOf: (fnName: string) => Record<string, any> | null | undefined;
+  responseOf: (fnName: string) => Record<string, unknown> | null | undefined;
 }
 
 export interface DesignValidation {

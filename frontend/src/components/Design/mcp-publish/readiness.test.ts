@@ -40,3 +40,15 @@ describe('readyBehaviorNames', () => {
     expect(readyBehaviorNames([]).size).toBe(0);
   });
 });
+
+
+it('重复绑定、禁用或限定范围不发布，兼容原有标量权限', () => {
+  const engines = ['A', 'B', 'C', 'D', 'A'].map(behavior_name => ({
+    behavior_name, target: { server_url: 'http://x', tool_name: 'read' },
+  }));
+  expect([...readyBehaviorNames(engines, [
+    { action_name: 'B', scope: ['disable'] },
+    { action_name: 'C', scope: 'everyone' },
+    { action_name: 'D', scope: ['team'] },
+  ])]).toEqual(['C']);
+});

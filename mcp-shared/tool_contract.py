@@ -66,7 +66,7 @@ core 不再需要聚合编译，留着就是"同一语义两处实现"（且 cor
 
 **⑥ 就绪发布（行为工具）**：行为**只有在映射完成、真能执行时才发布为工具**——工具清单即对 LLM 的
 可调用承诺，"清单里有、调用必失败"就是违约（LLM 会规划它、重试它、烧掉报错预算）。就绪判据见
-``is_engine_ready``：``data_engines[]`` 中存在 ``behavior_name`` 匹配的引擎、``engine_type`` 缺省/
+``is_engine_ready``：``data_engines[]`` 中恰有一个 ``behavior_name`` 匹配的引擎、``engine_type`` 缺省/
 ``MCP``（其余类型已删除，executor 会报错）、``target.server_url`` 与 ``target.tool_name`` 非空
 （与 agent 侧 visibility-guard 收编同口径）。未就绪的行为**从发布面剔除**并记数（设计器仍看得到），
 **规划面按同一判据拒绝**（agent 侧对应 ``OntologyGateway.getReadyBehaviorNames``）——两侧同源，
@@ -222,24 +222,38 @@ def is_engine_ready(engine: dict | None) -> bool:
     if et and et != "MCP":
         return False
     target = engine.get("target") or {}
-    return bool(str(target.get("server_url") or "").strip()
-                and str(target.get("tool_name") or "").strip())
+    return isinstance(target, dict) and all(
+        isinstance(target.get(key), str) and target[key].strip() for key in ("server_url", "tool_name")
+    )
+
+
+def engines_by_behavior(data: dict) -> dict[str, list[dict]]:
+    """保留所有候选，禁止根据文件顺序从冲突绑定中选择目标。"""
+    groups: dict[str, list[dict]] = {}
+    for engine in (data or {}).get("data_engines") or []:
+        name = engine.get("behavior_name") if isinstance(engine, dict) else None
+        if isinstance(name, str) and name.strip():
+            groups.setdefault(name, []).append(engine)
+    return groups
+
+
+def restricted_behaviors(data: dict) -> set[str]:
+    """无用户身份的行为入口只接受 everyone。旧版未配置的行为沿用默认范围。"""
+    restricted = set()
+    for entry in (data or {}).get("securities") or []:
+        if not isinstance(entry, dict) or not isinstance(entry.get("action_name"), str):
+            continue
+        scope = entry.get("scope", ["everyone"])
+        if scope != "everyone" and scope != ["everyone"]:
+            restricted.add(entry["action_name"])
+    return restricted
 
 
 def ready_behavior_names(data: dict) -> set[str]:
-    """本体数据 → **就绪行为名**集合（可发布为工具的行为）。
-
-    就绪 = 存在 ``behavior_name`` 匹配的可用引擎（见 ``is_engine_ready``）。未就绪行为不发布：
-    工具清单是对 LLM 的可调用承诺，未实现即违约（契约 ⑥）。
-    """
-    ready: set[str] = set()
-    for engine in (data or {}).get("data_engines") or []:
-        if not is_engine_ready(engine):
-            continue
-        name = engine.get("behavior_name")
-        if name:
-            ready.add(str(name))
-    return ready
+    """可公开使用、绑定唯一且目标已配置的行为可以发布。"""
+    restricted = restricted_behaviors(data)
+    return {name for name, engines in engines_by_behavior(data).items()
+            if name not in restricted and len(engines) == 1 and is_engine_ready(engines[0])}
 
 
 def _map_type(t) -> str:

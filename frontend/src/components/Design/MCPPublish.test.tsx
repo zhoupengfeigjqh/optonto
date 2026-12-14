@@ -30,6 +30,7 @@ vi.mock('@/api/client', () => ({
   getFunctions: vi.fn(),
   getBehaviors: vi.fn(),
   getDataEngines: vi.fn(),
+  getSecurities: vi.fn(async () => []),
 }));
 
 import MCPPublish from './MCPPublish';

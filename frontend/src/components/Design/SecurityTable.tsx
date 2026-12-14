@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { errorMessage } from '@/lib/values';
+import { useCallback, useEffect, useState } from 'react';
 import { Button, Input, Select, message, Space, Tag } from 'antd';
 import { EditOutlined, CheckOutlined, CloseOutlined } from '@ant-design/icons';
 import {
@@ -33,19 +34,19 @@ export default function SecurityTable({ ontologyId, activeTab }: Props) {
   const [behaviors, setBehaviors] = useState<Behavior[]>([]);
   const [loading, setLoading] = useState(false);
   const [editingKey, setEditingKey] = useState('');
-  const [editData, setEditData] = useState<Record<string, any>>({});
+  const [editData, setEditData] = useState<Partial<Pick<Security, 'scope' | 'confirm_content'>> & { confirm?: '是' | '否' }>({});
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setLoading(true);
     try {
       const [secList, behList] = await Promise.all([
         getSecurities(ontologyId), getBehaviors(ontologyId),
       ]);
       setSecurities(secList); setBehaviors(behList);
-    } catch (e: any) { message.error('加载失败: ' + e.message); } finally { setLoading(false); }
-  };
+    } catch (e) { message.error('加载失败: ' + errorMessage(e)); } finally { setLoading(false); }
+  }, [ontologyId]);
 
-  useEffect(() => { if (activeTab === 'securities') load(); }, [ontologyId, activeTab]);
+  useEffect(() => { if (activeTab === 'securities') load(); }, [load, activeTab]);
 
   const isEditing = (name: string) => name === editingKey;
 
@@ -77,9 +78,9 @@ export default function SecurityTable({ ontologyId, activeTab }: Props) {
       if (sec) await updateSecurity(ontologyId, b.name, payload);
       else await createSecurity(ontologyId, payload);
 
-      message.success('安全设置已保存');
+      message.success('行为配置已保存，已发布的工具清单需重新发布才会更新');
       setEditingKey(''); setEditData({}); await load();
-    } catch (e: any) { message.error(e.message); }
+    } catch (e) { message.error(errorMessage(e)); }
   };
 
   /** everyone/disable 与任何其他值互斥（将来用户选项之间可共存）；清空视为 everyone。 */
@@ -107,9 +108,9 @@ export default function SecurityTable({ ontologyId, activeTab }: Props) {
   const dataSource = behaviors.map(b => ({ ...b, _key: b.name }));
 
   const columns = [
-    { title: '英文名称', dataIndex: 'name', key: 'name', width: 180, render: (v: any) => v || '-' },
-    { title: '中文名称', dataIndex: 'title', key: 'title', width: 150, render: (v: any) => v || '-' },
-    { title: '操作类型', key: 'op_type', width: 110, render: (_: any, r: Behavior) => {
+    { title: '英文名称', dataIndex: 'name', key: 'name', width: 180, render: (v: string) => v || '-' },
+    { title: '中文名称', dataIndex: 'title', key: 'title', width: 150, render: (v: string) => v || '-' },
+    { title: '操作类型', key: 'op_type', width: 110, render: (_: unknown, r: Behavior) => {
       const { type, derived } = resolveOpType(r);
       return (
         <span>
@@ -118,14 +119,14 @@ export default function SecurityTable({ ontologyId, activeTab }: Props) {
         </span>
       );
     }},
-    { title: '权限范围', key: 'scope', width: 200, render: (_: any, r: Behavior) => {
+    { title: '权限范围', key: 'scope', width: 200, render: (_: unknown, r: Behavior) => {
       if (isEditing(r.name)) {
         return <Select size="small" mode="multiple" placeholder="选择权限范围" options={SCOPE_OPTIONS}
           value={editData.scope} onChange={onScopeChange} style={{ width: '100%' }} popupClassName="!bg-dark-card" />;
       }
       return renderScope(scopeOf(securities.find(s => s.action_name === r.name)));
     }},
-    { title: '人工确认', key: 'confirm', width: 90, render: (_: any, r: Behavior) => {
+    { title: '人工确认', key: 'confirm', width: 90, render: (_: unknown, r: Behavior) => {
       const { type } = resolveOpType(r);
       if (type !== 'command') return <span className="text-text-muted">否</span>;
       const sec = securities.find(s => s.action_name === r.name);
@@ -135,7 +136,7 @@ export default function SecurityTable({ ontologyId, activeTab }: Props) {
       }
       return sec?.confirm === false ? <Tag color="default">否</Tag> : <Tag color="orange">是</Tag>;
     }},
-    { title: '确认内容', dataIndex: 'confirm_content', key: 'confirm_content', width: 240, ellipsis: true, render: (_: any, r: Behavior) => {
+    { title: '确认内容', dataIndex: 'confirm_content', key: 'confirm_content', width: 240, ellipsis: true, render: (_: unknown, r: Behavior) => {
       const { type } = resolveOpType(r);
       if (type !== 'command') return <span className="text-text-muted">-</span>;
       const sec = securities.find(s => s.action_name === r.name);
@@ -151,11 +152,11 @@ export default function SecurityTable({ ontologyId, activeTab }: Props) {
     }},
     {
       title: '操作', key: 'actions', width: 80,
-      render: (_: any, r: Behavior) => {
+      render: (_: unknown, r: Behavior) => {
         if (isEditing(r.name)) {
-          return <Space><Button type="link" size="small" icon={<CheckOutlined />} onClick={() => handleSave(r)} /><Button type="link" size="small" icon={<CloseOutlined />} onClick={handleCancel} /></Space>;
+          return <Space><Button type="link" size="small" aria-label="保存权限" icon={<CheckOutlined />} onClick={() => handleSave(r)} /><Button type="link" size="small" aria-label="取消编辑" icon={<CloseOutlined />} onClick={handleCancel} /></Space>;
         }
-        return <Button type="link" size="small" icon={<EditOutlined />} onClick={() => handleEdit(r)} disabled={editingKey !== ''} />;
+        return <Button type="link" size="small" aria-label="编辑权限" icon={<EditOutlined />} onClick={() => handleEdit(r)} disabled={editingKey !== ''} />;
       },
     },
   ];
@@ -163,9 +164,10 @@ export default function SecurityTable({ ontologyId, activeTab }: Props) {
   return (
     <div>
       <div className="flex items-center justify-between mb-4">
-        <h3 className="text-base font-semibold text-text-primary">安全管控</h3>
+        <h3 className="text-base font-semibold text-text-primary">权限控制</h3>
       </div>
-      <p className="text-text-muted text-xs mb-1">对本体的所有行为设置权限范围与人工确认。权限范围：所有用户=默认可用、全部禁用=禁止使用（运行面过滤待后续实施）。人工确认：command 默认「是」，可配「否」（配否后执行不再弹确认窗）；query 无需确认。保存即将本行全部配置写入 ontology.yaml。</p>
+      <p className="text-amber-400 text-xs mb-1">「全部禁用」会限制实例视图、行为执行和数据引擎调用。已发布的工具清单需重新发布才会更新。</p>
+      <p className="text-text-muted text-xs mb-1">范围默认为所有用户。写入行为（command）默认需要人工确认，查询行为（query）无需确认。配置保存到 securities.yaml。</p>
       <ResizableTable dataSource={dataSource} columns={columns} rowKey="_key" loading={loading} pagination={false} />
     </div>
   );

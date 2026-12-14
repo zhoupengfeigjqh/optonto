@@ -1,5 +1,6 @@
 'use client';
 
+import { errorMessage, isRecord } from '@/lib/values';
 import { useState } from 'react';
 import { Modal, message } from 'antd';
 import { load as parseYaml } from 'js-yaml';
@@ -35,15 +36,15 @@ export default function DeployedVersionBadge({ ontologyId, deployedVersion, comp
       let parsed: Record<string, unknown> = {};
       try {
         const doc = parseYaml(res.content);
-        const raw = doc && typeof doc === 'object' ? (doc as any).metadata : null;
-        if (raw && typeof raw === 'object') parsed = raw as Record<string, unknown>;
+        const raw = isRecord(doc) ? doc.metadata : null;
+        if (isRecord(raw)) parsed = raw;
       } catch {
         // YAML 解析失败时仍展示版本号，其余字段留空，避免整个入口不可用
       }
       setMeta(parsed);
       setShow(true);
-    } catch (e: any) {
-      message.error('加载部署元数据失败: ' + e.message);
+    } catch (e) {
+      message.error('加载部署元数据失败: ' + errorMessage(e));
     }
   };
 

@@ -1,5 +1,6 @@
 'use client';
 
+import { errorMessage } from '@/lib/values';
 import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { message, Spin } from 'antd';
@@ -28,6 +29,13 @@ const DESIGN_TABS = [
   { key: 'rules', label: '规则' },
 ];
 
+const sections = ['design', 'view', 'requirements', 'data-engine', 'agent', 'security'] as const;
+type Section = typeof sections[number];
+
+function isSection(value: string): value is Section {
+  return sections.some(section => section === value);
+}
+
 export default function DesignPage() {
   const params = useParams();
   const router = useRouter();
@@ -35,15 +43,15 @@ export default function DesignPage() {
 
   const [ontology, setOntology] = useState<Ontology | null>(null);
   const [loading, setLoading] = useState(true);
-  const [activeSection, setActiveSection] = useState<'design' | 'view' | 'requirements' | 'data-engine' | 'agent' | 'security'>('design');
+  const [activeSection, setActiveSection] = useState<Section>('design');
   const [activeTab, setActiveTab] = useState('concepts');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [expandedSection, setExpandedSection] = useState<string | null>('design');
   const [threadParam, setThreadParam] = useState<string | null>(null);
 
   // 切换标签页时同步更新 URL 查询参数，刷新后保持当前页面
-  const navigateTo = (section: string, tab: string, extra?: { expand?: string | null; thread?: string | null }) => {
-    setActiveSection(section as any);
+  const navigateTo = (section: Section, tab: string, extra?: { expand?: string | null; thread?: string | null }) => {
+    setActiveSection(section);
     setActiveTab(tab);
     if (extra?.expand !== undefined) setExpandedSection(extra.expand);
     if (extra?.thread !== undefined) setThreadParam(extra.thread);
@@ -60,8 +68,8 @@ export default function DesignPage() {
         setOntology(onto);
         document.title = `${onto.name} - OPTONTO`;
         setLoading(false);
-      } catch (e: any) {
-        message.error('加载本体失败: ' + e.message);
+      } catch (e) {
+        message.error('加载本体失败: ' + errorMessage(e));
         setLoading(false);
       }
     })();
@@ -83,7 +91,8 @@ export default function DesignPage() {
       let tab2 = tab === 'mcp-service' ? 'mcp-publish' : tab;
       if (tab === 'mcp-config') { sec2 = 'data-engine'; tab2 = 'api-mapping'; }
       if (tab === 'agent-app') { sec2 = 'agent'; tab2 = 'skill-management'; }
-      setActiveSection(sec2 as any);
+      if (!isSection(sec2)) return;
+      setActiveSection(sec2);
       setActiveTab(tab2);
       setExpandedSection(sec2);
     }

@@ -44,6 +44,9 @@ export function titleText(name: string, dbType: string | null | undefined): stri
 /**
  * 接口计数文案：汇总缺失/未加载时显示「—」而不是「0 个」——
  * 「0」会被读成"确认没有接口"，而事实是"还没拿到数据"（FR-009/FR-011）。
+ *
+ * 事务接口（016）单独成段：`by_op` 只统计表模式，事务数只能取 `by_mode.script`；
+ * 旧响应没有 `by_mode` 时按 0 处理（不显示事务段，不影响既有文案）。
  */
 export function interfaceCountText(summary: InterfaceSummaryItem | null | undefined): string {
   if (!summary) return '—';
@@ -51,7 +54,10 @@ export function interfaceCountText(summary: InterfaceSummaryItem | null | undefi
   const parts = ([['query', '查'], ['create', '增'], ['update', '改'], ['delete', '删']] as const)
     .filter(([op]) => (summary.by_op?.[op] ?? 0) > 0)
     .map(([op, label]) => `${label}${summary.by_op[op]}`);
-  return `${summary.total} 个${parts.length ? `（${parts.join(' ')}）` : ''}`;
+  const script = summary.by_mode?.script ?? 0;
+  const head = parts.join(' ');
+  const detail = script > 0 ? (head ? `${head}；事务${script}` : `事务${script}`) : head;
+  return `${summary.total} 个${detail ? `（${detail}）` : ''}`;
 }
 
 interface ConnectionCardProps {

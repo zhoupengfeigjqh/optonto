@@ -18,6 +18,7 @@
  * 持久化（ensureEngine / updateDataEngine / 行为落盘）由父组件经 onSave 完成，
  * 本组件只负责组装出编辑后的 TargetApiConfig。
  */
+import { errorMessage, isRecord } from '@/lib/values';
 import { useCallback, useEffect, useState } from 'react';
 import { Button, Input, Modal, Select, message } from 'antd';
 import type { MCPToolInfo } from '@/api/mcp';
@@ -32,7 +33,7 @@ import {
 
 /** 工具下拉显示名：优先协议 Tool.title（中文名），缺失时从 description 去括号兜底（老服务只有补充说明） */
 function toolDisplayName(tool: MCPToolInfo): string {
-  const title = (tool.title || tool.inputSchema?.['x-title'] || '').trim();
+  const title = (tool.title || (typeof tool.inputSchema?.['x-title'] === 'string' ? tool.inputSchema['x-title'] : '')).trim();
   if (title) return title;
   return (tool.description || '').replace(/[（(][^）)]*[）)]/g, '').trim();
 }
@@ -128,7 +129,7 @@ export default function TargetConfigModal({ open, behaviorLabel, initialTarget, 
     } catch (e: unknown) {
       setMcpTools([]);
       setTestState('fail');
-      const text = e instanceof Error ? e.message : String(e);
+      const text = errorMessage(e);
       setTestError(text);
       message.warning('连接测试失败: ' + text);
     }
@@ -200,8 +201,8 @@ export default function TargetConfigModal({ open, behaviorLabel, initialTarget, 
       const r = await callMCPTool(serverUrl.trim(), selectedToolName, args, headers);
       if (!r.success) { message.error('试调失败: ' + (r.error || '')); return; }
       // 目标是平台统一信封时先剥壳：输出字段路径必须相对 data，不能把 success/data/error 带进映射
-      const raw = r.data as any;
-      const sample = raw && typeof raw === 'object' && typeof raw.success === 'boolean' && 'data' in raw
+      const raw = r.data;
+      const sample = isRecord(raw) && typeof raw.success === 'boolean' && 'data' in raw
         ? raw.data
         : raw;
       const inferred = inferFromSample(sample);
@@ -212,8 +213,8 @@ export default function TargetConfigModal({ open, behaviorLabel, initialTarget, 
       setOutputFieldsStr(flattenFields(inferred).join('\n'));
       message.success('试调提取完成，请确认输出字段');
       setTrialOpen(false);
-    } catch (e: any) {
-      message.error('试调失败: ' + e.message);
+    } catch (e) {
+      message.error('试调失败: ' + errorMessage(e));
     } finally {
       setTrialLoading(false);
     }

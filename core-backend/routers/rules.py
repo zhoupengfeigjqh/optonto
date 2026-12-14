@@ -6,6 +6,7 @@ from dependencies import get_ontology_names
 from errors import InvalidInputError
 from schemas import RuleDesignGenerateRequest, RuleDesignGenerateResponse, RuleItem
 from services import load_ontology_data, save_ontology_data
+from services.behavior_refs import validate_rule_bindings
 from services.entity_crud import ensure_unique, find_index
 from services.function_catalog import available_function_names
 from services.rule_design_generate import generate_rule_design
@@ -28,6 +29,7 @@ async def create_rule(ontology_id: str, item: RuleItem):
 
     ensure_unique(data.rules, item.name, "规则")
     # 强耦合校验：关联函数必须存在（2026-09-30 口径 B）
+    validate_rule_bindings(item, data)
     validate_related_functions(item, data, available_function_names(data))
     # 规则设计（spec 007）：函数限关联函数、字段/运算符/取值自洽
     validate_rule_design(item, data)
@@ -45,6 +47,7 @@ async def update_rule(ontology_id: str, rule_name: str, item: RuleItem):
 
     idx = find_index(data.rules, rule_name, "规则")
     ensure_unique(data.rules, item.name, "规则", exclude_name=rule_name)
+    validate_rule_bindings(item, data)
     validate_related_functions(item, data, available_function_names(data))
     validate_rule_design(item, data)
 

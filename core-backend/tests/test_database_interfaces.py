@@ -475,6 +475,7 @@ class ServiceCase(StorageCase):
         summary = service.summary_interfaces()
         self.assertEqual(summary, {"connections": [{
             "connection": "onto_material", "total": 2,
+            "by_mode": {"table": 2, "custom": 0, "script": 0},
             "by_op": {"query": 1, "create": 0, "update": 0, "delete": 1},
         }]})
 
@@ -673,6 +674,130 @@ class CustomSqlCase(ServiceCase):
         }))
         self.assertTrue(result["ok"])
         self.assertEqual(result["tables"], ["purchase_record"])
+
+
+class ScriptCase(ServiceCase):
+    """事务接口（``mode: script``）的分流、投影与汇总（016 T013~T016）。"""
+
+    def script_op(self, **over):
+        base = {
+            "op": "query", "mode": "script", "tables": ["purchase_record"],
+            "sql_params": [{"name": "orderId", "type": "string", "required": True}],
+            "steps": [{
+                "op": "update",
+                "statement": "UPDATE purchase_record SET arrivalQuantity = 1 "
+                             "WHERE purchaseOrderId = :orderId",
+                "expect_affected": 1,
+            }],
+            "tool_name": "tx_confirm_arrival",
+        }
+        base.update(over)
+        return base
+
+    def custom_op(self, **over):
+        base = {
+            "op": "query", "mode": "custom", "tables": ["purchase_record"],
+            "statement": "SELECT purchaseOrderId FROM purchase_record LIMIT 10",
+            "output_columns": [{"name": "purchaseOrderId", "type": "string"}],
+            "tool_name": "query_summary",
+        }
+        base.update(over)
+        return base
+
+    # ─── 分流（T014）──────────────────────────────────────────────────────
+
+    def test_three_modes_coexist_in_one_batch(self):
+        result = self.create([{"op": "query", "tool_name": "query_a"}, self.custom_op(),
+                              self.script_op()])
+        self.assertEqual(sorted(result["created"]),
+                         ["query_a", "query_summary", "tx_confirm_arrival"])
+
+    def test_same_op_different_mode_is_not_duplicate(self):
+        """表查询与事务接口的 ``op`` 都是 ``query``，但它们是不同接口，不能互判重复。"""
+        self.create([{"op": "query", "tool_name": "query_a"}, self.script_op()])
+        self.assertEqual(len(service.read_all()), 2)
+
+    def test_two_script_ops_rejected(self):
+        with self.assertRaises(InvalidInputError) as ctx:
+            self.create([self.script_op(), self.script_op(tool_name="tx_other")])
+        self.assertIn("重复的自定义事务", str(ctx.exception.detail))
+
+    def test_script_does_not_require_table_field(self):
+        """纯事务接口不需要 ``table``：表清单在 ``op.tables`` 里。"""
+        result = self.run_async(service.create_interfaces("onto_material", {
+            "ops": [self.script_op()]}))
+        self.assertEqual(result["created"], ["tx_confirm_arrival"])
+
+    def test_script_does_not_read_table_schema(self):
+        self.create([self.script_op()])
+        database_connections.get_table_schema.assert_not_awaited()
+
+    def test_script_requires_allow_switch(self):
+        with patch.object(database_connections, "find_connection",
+                          return_value=make_conn(allow_custom_sql=False)):
+            with self.assertRaises(InvalidInputError) as ctx:
+                self.create([self.script_op()])
+        self.assertIn("允许自定义 SQL", str(ctx.exception.detail))
+
+    def test_regenerate_rejected(self):
+        self.create([self.script_op()])
+        with self.assertRaises(InvalidInputError) as ctx:
+            self.run_async(service.regenerate_interface("onto_material", "tx_confirm_arrival"))
+        self.assertIn("不支持重新生成", str(ctx.exception.detail))
+
+    # ─── 投影（T015）──────────────────────────────────────────────────────
+
+    def test_projection_exposes_mode_and_steps(self):
+        self.create([self.script_op()])
+        item = self.run_async(service.list_interfaces("onto_material"))["interfaces"][0]
+        self.assertEqual(item["mode"], "script")
+        self.assertEqual(item["steps"], [{
+            "op": "update",
+            "statement": "UPDATE purchase_record SET arrivalQuantity = 1 "
+                         "WHERE purchaseOrderId = :orderId",
+            "expect_affected": 1,
+        }])
+        # output_count 只数 result.items.properties，不把 steps 摘要算进输出列
+        self.assertEqual(item["output_count"], 1)
+        self.assertEqual(item["tables"], ["purchase_record"])
+
+    def test_projection_keeps_steps_out_of_table_and_custom(self):
+        self.create([{"op": "query", "tool_name": "query_a"}, self.custom_op()])
+        items = {item["name"]: item for item in
+                 self.run_async(service.list_interfaces("onto_material"))["interfaces"]}
+        self.assertEqual(items["query_a"]["mode"], "table")
+        self.assertNotIn("steps", items["query_a"])
+        self.assertEqual(items["query_summary"]["mode"], "custom")
+        self.assertNotIn("steps", items["query_summary"])
+
+    # ─── 汇总（T016）──────────────────────────────────────────────────────
+
+    def test_legacy_file_without_mode_is_read_without_migration(self):
+        """013 时代的清单没有 `mode` 键：读取按 `table` 归类，且**不得**触发任何回写迁移。"""
+        self.create([{"op": "query", "tool_name": "query_a"}])
+        path = Path(service.INTERFACES_FILE)
+        legacy = "\n".join(
+            line for line in path.read_text(encoding="utf-8").splitlines() if "mode:" not in line
+        )
+        path.write_text(legacy, encoding="utf-8")
+
+        with patch.object(service.fs_store, "write_yaml",
+                          side_effect=AssertionError("读取不得回写清单")):
+            items = self.run_async(service.list_interfaces("onto_material"))["interfaces"]
+            summary = service.summary_interfaces()
+
+        self.assertEqual(items[0]["mode"], "table")
+        self.assertNotIn("steps", items[0])
+        self.assertEqual(summary["connections"][0]["by_mode"],
+                         {"table": 1, "custom": 0, "script": 0})
+
+    def test_summary_counts_script_separately_from_by_op(self):
+        self.create([{"op": "query", "tool_name": "query_a"}, self.script_op()])
+        bucket = service.summary_interfaces()["connections"][0]
+        self.assertEqual(bucket["total"], 2)
+        self.assertEqual(bucket["by_mode"], {"table": 1, "custom": 0, "script": 1})
+        # 事务接口不计入 by_op：否则「查」的计数会把写操作接口算进来
+        self.assertEqual(bucket["by_op"], {"query": 1, "create": 0, "update": 0, "delete": 0})
 
 
 if __name__ == "__main__":

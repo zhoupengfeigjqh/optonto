@@ -9,11 +9,11 @@ HTTP 状态映射在 server.py 的 REST 层，MCP 协议层统一转 RuntimeErro
 """
 
 import asyncio
-import json
 import logging
 
 import data_store
-from envelope import AUTO, as_envelope, ok
+from tool_contract import engines_by_behavior, is_engine_ready, restricted_behaviors
+from envelope import AUTO, as_envelope, ok, tool_payload
 from mapper import _translate_input, _translate_output
 from timeouts import MCP_CALL_TIMEOUT_S
 
@@ -48,18 +48,7 @@ async def _mcp_call_tool(server_url: str, tool_name: str, arguments: dict,
                 await session.initialize()
                 result = await asyncio.wait_for(
                     session.call_tool(tool_name, arguments), timeout=MCP_CALL_TIMEOUT)
-        if getattr(result, "isError", False):
-            detail = "".join(getattr(c, "text", "") for c in result.content or [])
-            raise RuntimeError(f"下游 MCP 工具 {tool_name} 报错: {detail[:300]}")
-        text = "".join(getattr(c, "text", "") for c in result.content or [])
-        if text:
-            try:
-                payload = json.loads(text)
-            except ValueError:
-                payload = text
-        else:
-            payload = result.structuredContent
-        return payload
+        return tool_payload(result, error_prefix=f"下游 MCP 工具 {tool_name} 报错")
 
     try:
         return await asyncio.wait_for(_once(), timeout=MCP_CALL_TIMEOUT + 5)
@@ -100,10 +89,10 @@ def _check_mapping_duplicates(engine: dict) -> list[str]:
 async def _call_engine_mcp(engine: dict, params: dict) -> dict:
     """MCP 型引擎：输入映射 → callTool(target.server_url, target.tool_name) → 输出映射。"""
     target = engine.get("target") or {}
-    server_url = target.get("server_url")
-    tool_name = target.get("tool_name")
-    if not server_url or not tool_name:
+    if not is_engine_ready(engine):
         raise ValueError("MCP 型数据引擎的 target 未配置 server_url / tool_name")
+    server_url = target["server_url"].strip()
+    tool_name = target["tool_name"].strip()
     for dupe in _check_mapping_duplicates(engine):
         logger.warning("映射值重复（翻译时后者覆盖前者）: %s", dupe)
     translated = _translate_input(params, engine.get("input_mapping") or {})
@@ -128,18 +117,23 @@ async def _call_engine_mcp(engine: dict, params: dict) -> dict:
 
 
 def _find_engine(data: dict, *, engine_name: str | None = None, behavior_name: str | None = None) -> dict | None:
-    for engine in data.get("data_engines") or []:
-        if not isinstance(engine, dict):
-            continue
-        if engine_name is not None and engine.get("name") == engine_name:
-            return engine
-        if behavior_name is not None and engine.get("behavior_name") == behavior_name:
-            return engine
-    return None
+    if behavior_name is not None:
+        matches = engines_by_behavior(data).get(behavior_name, [])
+        if len(matches) > 1:
+            raise ValueError(f"行为「{behavior_name}」绑定了多个数据引擎，请先解决映射冲突")
+    else:
+        matches = [e for e in data.get("data_engines") or []
+                   if isinstance(e, dict) and e.get("name") == engine_name]
+        if len(matches) > 1:
+            raise ValueError(f"数据引擎名称重复：{engine_name}")
+    return matches[0] if matches else None
 
 
-def _ensure_mcp(engine: dict) -> None:
+def _ensure_mcp(engine: dict, data: dict) -> None:
     """唯一引擎类型=MCP（SQL/HTTP 已删除）。缺省视为 MCP；显式标其他类型 → 报错防静默走错路。"""
+    name = engine.get("behavior_name")
+    if name in restricted_behaviors(data):
+        raise ValueError(f"行为「{name}」的权限范围不允许当前调用")
     et = engine.get("engine_type")
     if et and et != "MCP":
         raise ValueError(f"引擎 {engine.get('name') or engine.get('behavior_name')} 是已删除的 {et} 型，"
@@ -155,7 +149,7 @@ async def execute_engine(ontology_id: str, engine_name: str, params: dict) -> di
     engine = _find_engine(data, engine_name=engine_name)
     if engine is None:
         raise ValueError(f"数据引擎不存在: {engine_name}")
-    _ensure_mcp(engine)
+    _ensure_mcp(engine, data)
     return await _call_engine_mcp(engine, params)
 
 
@@ -171,5 +165,5 @@ async def execute_behavior(ontology_id: str, behavior_name: str, params: dict) -
     engine = _find_engine(data, behavior_name=behavior_name)
     if engine is None:
         raise ValueError("该行为未绑定数据引擎，请先配置数据引擎")
-    _ensure_mcp(engine)
+    _ensure_mcp(engine, data)
     return await _call_engine_mcp(engine, params)

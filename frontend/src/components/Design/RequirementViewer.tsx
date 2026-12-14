@@ -1,5 +1,6 @@
 'use client';
 
+import { errorMessage } from '@/lib/values';
 import { useEffect, useState, useMemo } from 'react';
 import { Button, Modal, Select, message, Spin } from 'antd';
 import { ArrowLeftOutlined, SaveOutlined, RobotOutlined, EyeOutlined } from '@ant-design/icons';
@@ -55,10 +56,10 @@ export default function RequirementViewer({ threadId, filename, onBack, scenario
         } catch { /* ignore */ }
         setSelectedSections(saved.length ? saved : all);
       })
-      .catch((e: any) => {
+      .catch((e: unknown) => {
         if (cancelled) return;
         // 不能静默降级：目录列表拿不到时「确认生成」会一直是灰的，必须说明原因并可重试
-        setSectionsError(e?.message || '未知错误');
+        setSectionsError(errorMessage(e) || '未知错误');
       });
     return () => { cancelled = true; };
   }, [sectionsRetry]);
@@ -69,8 +70,8 @@ export default function RequirementViewer({ threadId, filename, onBack, scenario
       const result = await getRequirementFile(threadId, filename, scenarioName, ontologyName);
       setContent(result.content);
       setDirty(false);
-    } catch (e: any) {
-      message.error('加载失败: ' + e.message);
+    } catch (e) {
+      message.error('加载失败: ' + errorMessage(e));
     } finally {
       setLoading(false);
     }
@@ -84,8 +85,8 @@ export default function RequirementViewer({ threadId, filename, onBack, scenario
       await saveRequirementFile(threadId, filename, content);
       message.success('文件已保存');
       setDirty(false);
-    } catch (e: any) {
-      message.error('保存失败: ' + e.message);
+    } catch (e) {
+      message.error('保存失败: ' + errorMessage(e));
     } finally {
       setSaving(false);
     }
@@ -111,8 +112,8 @@ export default function RequirementViewer({ threadId, filename, onBack, scenario
         // 生成成功但内容为空不能报 success：用户会以为本体已就绪，实际部署不到任何东西
         message.warning(`已生成 ${result.filename}，但各一级目录均无内容，请检查需求文档`);
       }
-    } catch (e: any) {
-      message.error('生成本体失败: ' + e.message);
+    } catch (e) {
+      message.error('生成本体失败: ' + errorMessage(e));
     } finally {
       setGenerating(false);
     }
@@ -127,12 +128,12 @@ export default function RequirementViewer({ threadId, filename, onBack, scenario
     try {
       const file = await getRequirementFile(threadId, yamlFilename, scenarioName, ontologyName);
       setOntologyDoc(splitDoc(file.content));
-    } catch (e: any) {
+    } catch (e) {
       // 404 = 还没生成；其他（网络/500）必须报错，否则会把「加载失败」误报成「尚未生成」
       if (isNotFound(e)) {
         setOntologyDoc(null);
       } else {
-        message.error('加载本体失败: ' + e.message);
+        message.error('加载本体失败: ' + errorMessage(e));
       }
     } finally {
       setOntologyLoading(false);

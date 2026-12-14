@@ -1,5 +1,7 @@
 'use client';
 
+import { parseFieldMap, schemaFields } from './schema-field';
+import { errorMessage, isRecord } from '@/lib/values';
 import { useEffect, useState } from 'react';
 import { Button, Input, Modal, message, Select, Space, Tag, Tooltip } from 'antd';
 import { PlusOutlined, DeleteOutlined, EditOutlined, CheckOutlined, CloseOutlined, CodeOutlined, PlayCircleOutlined, SendOutlined, RobotOutlined } from '@ant-design/icons';
@@ -12,12 +14,16 @@ import { FUNCTION_TYPE_OPTIONS, functionTypeLabel } from './function-type-labels
 
 interface Props { ontologyId: string; activeTab?: string; }
 
+type FunctionRow = Function & { origin?: 'common' | 'ontology' };
+
+type FunctionDraft = { name: string } & Partial<Omit<Function, 'params' | 'response'> & { params: string; response: string }>;
+
 export default function FunctionTable({ ontologyId, activeTab }: Props) {
-  const [funcs, setFuncs] = useState<Function[]>([]);
+  const [funcs, setFuncs] = useState<FunctionRow[]>([]);
   const [concepts, setConcepts] = useState<Concept[]>([]);
   const [loading, setLoading] = useState(false);
   const [editingKey, setEditingKey] = useState('');
-  const [editData, setEditData] = useState<Record<string, any>>({});
+  const [editData, setEditData] = useState<FunctionDraft>({ name: '' });
   const { pagination, goToRow } = useTablePagination();
 
   // params editor
@@ -31,8 +37,8 @@ export default function FunctionTable({ ontologyId, activeTab }: Props) {
 
   // test modal
   const [testOpen, setTestOpen] = useState(false);
-  const [testParams, setTestParams] = useState<Record<string, any>>({});
-  const [testResult, setTestResult] = useState<any>(null);
+  const [testParams, setTestParams] = useState<Record<string, unknown>>({});
+  const [testResult, setTestResult] = useState<Awaited<ReturnType<typeof executeFunction>> | null>(null);
   const [testLoading, setTestLoading] = useState(false);
 
   const load = async () => {
@@ -40,17 +46,17 @@ export default function FunctionTable({ ontologyId, activeTab }: Props) {
     try {
       const [fnList, conList, commonFnList] = await Promise.all([getFunctions(ontologyId), getConcepts(ontologyId), getCommonFunctions()]);
       const merged = [
-        ...fnList.map((f: any) => ({ ...f, origin: 'ontology' as const })),
-        ...commonFnList.map((f: any) => ({ ...f, related_concepts: [] as string[], params: f.inputSchema?.properties || {}, origin: 'common' as const })),
+        ...fnList.map(f => ({ ...f, origin: 'ontology' as const })),
+        ...commonFnList.map(f => ({ ...f, related_concepts: [] as string[], params: f.inputSchema?.properties || {}, origin: 'common' as const })),
       ];
       setFuncs(merged); setConcepts(conList);
-    } catch (e: any) { message.error('加载失败: ' + e.message); } finally { setLoading(false); }
+    } catch (e) { message.error('加载失败: ' + errorMessage(e)); } finally { setLoading(false); }
   };
 
   useEffect(() => { if (activeTab === 'functions') load(); }, [ontologyId, activeTab]);
 
-  const isEditing = (record: Function) => record.name === editingKey;
-  const isNewRow = (record: Function) => editingKey === '__new__' && record.name === '__new__';
+  const isEditing = (record: FunctionRow) => record.name === editingKey;
+  const isNewRow = (record: FunctionRow) => editingKey === '__new__' && record.name === '__new__';
 
   const conceptOptions = concepts.map(c => ({ label: c.title || c.name, value: c.name }));
 
@@ -72,7 +78,7 @@ export default function FunctionTable({ ontologyId, activeTab }: Props) {
       try {
         const result = await getFunctionCode(ontologyId, editData.name);
         setCodeStr(result.content);
-      } catch (e: any) { /* file may not exist yet */ }
+      } catch { /* file may not exist yet */ }
     }
   };
 
@@ -81,36 +87,36 @@ export default function FunctionTable({ ontologyId, activeTab }: Props) {
     try {
       const result = await generateFunctionCode(ontologyId, editData.name);
       setCodeStr(result.code);
-      setEditData((p: any) => ({ ...p, code_file: result.code_file }));
+      setEditData(p => ({ ...p, code_file: result.code_file }));
       message.success('代码已生成并保存到文件');
-    } catch (e: any) { message.error('生成失败: ' + e.message); }
+    } catch (e) { message.error('生成失败: ' + errorMessage(e)); }
     finally { setGenerating(false); }
   };
 
   const saveCodeEditor = async () => {
     try {
       const result = await saveFunctionCode(ontologyId, editData.name, codeStr);
-      setEditData((p: any) => ({ ...p, code_file: result.code_file }));
+      setEditData(p => ({ ...p, code_file: result.code_file }));
       setCodeEditorOpen(false);
       message.success('代码已保存');
-    } catch (e: any) { message.error('保存失败: ' + e.message); }
+    } catch (e) { message.error('保存失败: ' + errorMessage(e)); }
   };
 
   // Extract example values from params schema for auto-fill
-  const extractExample = (spec: any): any => {
-    if (!spec || typeof spec !== 'object') return '';
+  const extractExample = (spec: unknown): unknown => {
+    if (!isRecord(spec)) return '';
     if (spec.example !== undefined) return spec.example;
     const t = spec.type || 'string';
-    if (t === 'object' && spec.properties) {
-      const obj: Record<string, any> = {};
+    if (t === 'object' && isRecord(spec.properties)) {
+      const obj: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(spec.properties)) {
         obj[k] = extractExample(v);
       }
       return obj;
     }
     if (t === 'array') {
-      if (spec.items?.type === 'object' && spec.items?.properties) {
-        const item: Record<string, any> = {};
+      if (isRecord(spec.items) && spec.items.type === 'object' && isRecord(spec.items.properties)) {
+        const item: Record<string, unknown> = {};
         for (const [k, v] of Object.entries(spec.items.properties)) {
           item[k] = extractExample(v);
         }
@@ -123,10 +129,13 @@ export default function FunctionTable({ ontologyId, activeTab }: Props) {
   };
 
   const openTestModal = () => {
-    const params: Record<string, any> = {};
-    const raw = JSON.parse(editData.params || '{}');
-    for (const [k, v] of Object.entries(raw)) {
-      params[k] = extractExample(v);
+    const params: Record<string, unknown> = {};
+    try {
+      const raw = parseFieldMap(editData.params || '{}');
+      for (const [k, v] of Object.entries(raw)) params[k] = extractExample(v);
+    } catch (e) {
+      message.warning('JSON 格式无效: ' + errorMessage(e));
+      return;
     }
     setTestParams(params);
     setTestResult(null);
@@ -137,7 +146,7 @@ export default function FunctionTable({ ontologyId, activeTab }: Props) {
     setTestLoading(true);
     try {
       // Parse JSON strings back to actual objects/arrays
-      const parsed: Record<string, any> = {};
+      const parsed: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(testParams)) {
         if (typeof v === 'string' && (v.startsWith('{') || v.startsWith('['))) {
           try { parsed[k] = JSON.parse(v); } catch { parsed[k] = v; }
@@ -148,19 +157,19 @@ export default function FunctionTable({ ontologyId, activeTab }: Props) {
       const result = await executeFunction(ontologyId, editData.name, parsed);
       // 统一信封（2026-09-30）：{success, data, error}；业务失败在 error，成功数据在 data
       setTestResult(result);
-    } catch (e: any) { setTestResult({ success: false, error: { message: e.message } }); }
+    } catch (e) { setTestResult({ success: false, data: null, error: { message: errorMessage(e) } }); }
     finally { setTestLoading(false); }
   };
 
-  const handleCancel = () => { setEditingKey(''); setEditData({}); };
+  const handleCancel = () => { setEditingKey(''); setEditData({ name: '' }); };
 
-  const handleSave = async (record: Function) => {
+  const handleSave = async (record: FunctionRow) => {
     if (!editData.name?.trim()) { message.warning('请输入函数名称'); return; }
     let parsedParams: Record<string, unknown> = {};
     let parsedResponse: Record<string, unknown> = {};
-    try { parsedParams = JSON.parse(editData.params || '{}'); }
+    try { parsedParams = parseFieldMap(editData.params || '{}'); }
     catch { message.warning('输入参数 JSON 格式错误'); return; }
-    try { parsedResponse = JSON.parse(editData.response || '{}'); }
+    try { parsedResponse = parseFieldMap(editData.response || '{}'); }
     catch { message.warning('返回结构 JSON 格式错误'); return; }
     try {
       const data: Function = {
@@ -180,32 +189,32 @@ export default function FunctionTable({ ontologyId, activeTab }: Props) {
       } else {
         await updateFunction(ontologyId, record.name, data); message.success('函数已更新');
       }
-      setEditingKey(''); setEditData({}); await load();
-    } catch (e: any) { message.error(e.message); }
+      setEditingKey(''); setEditData({ name: '' }); await load();
+    } catch (e) { message.error(errorMessage(e)); }
   };
 
   const handleDelete = (name: string) => {
     Modal.confirm({
       title: <span style={{color:'#fff'}}>确认删除</span>, content: <span style={{color:'#ef4444'}}>删除函数「<strong>{name}</strong>」后不可恢复，确定要删除吗？</span>,
       okText: '确认删除', cancelText: '取消', okButtonProps: { danger: true },
-      onOk: async () => { try { await deleteFunction(ontologyId, name); message.success('函数已删除'); await load(); } catch (e: any) { message.error(e.message); } },
+      onOk: async () => { try { await deleteFunction(ontologyId, name); message.success('函数已删除'); await load(); } catch (e) { message.error(errorMessage(e)); } },
     });
   };
 
-  const renderCell = (val: any, record: Function, dataIndex: string, render?: (v: any) => any) => {
+  const renderCell = <V extends React.ReactNode,>(val: V, record: Function, dataIndex: string, render?: (v: V) => React.ReactNode) => {
     const editing = isEditing(record) || isNewRow(record);
     if (!editing) return render ? render(val) : (val || '-');
 
-    const setF = (field: string) => (eOrVal: any) => {
-      const v = eOrVal?.target?.value !== undefined ? eOrVal.target.value : eOrVal;
-      setEditData((p: any) => ({ ...p, [field]: v }));
+    const setText = (field: 'name' | 'title' | 'description') => (event: React.ChangeEvent<HTMLInputElement>) => {
+      const value = event.target.value;
+      setEditData(previous => ({ ...previous, [field]: value }));
     };
 
-    if (dataIndex === 'name') return <Input size="small" value={editData.name || ''} onChange={setF('name')} className="bg-dark-bg border-dark-border text-text-primary" />;
-    if (dataIndex === 'title') return <Input size="small" value={editData.title || ''} onChange={setF('title')} className="bg-dark-bg border-dark-border text-text-primary" />;
-    if (dataIndex === 'description') return <Input size="small" value={editData.description || ''} onChange={setF('description')} className="bg-dark-bg border-dark-border text-text-primary" />;
-    if (dataIndex === 'related_concepts') return <Select size="small" mode="multiple" placeholder="选" value={editData.related_concepts || []} onChange={setF('related_concepts')} options={conceptOptions} style={{width:'100%'}} popupClassName="!bg-dark-card" />;
-    if (dataIndex === 'type') return <Select size="small" allowClear placeholder="选" value={editData.type || undefined} onChange={v => setEditData((p: any) => ({...p, type: v || ''}))} options={FUNCTION_TYPE_OPTIONS} style={{width:'100%'}} popupClassName="!bg-dark-card" />;
+    if (dataIndex === 'name') return <Input size="small" value={editData.name || ''} onChange={setText('name')} className="bg-dark-bg border-dark-border text-text-primary" />;
+    if (dataIndex === 'title') return <Input size="small" value={editData.title || ''} onChange={setText('title')} className="bg-dark-bg border-dark-border text-text-primary" />;
+    if (dataIndex === 'description') return <Input size="small" value={editData.description || ''} onChange={setText('description')} className="bg-dark-bg border-dark-border text-text-primary" />;
+    if (dataIndex === 'related_concepts') return <Select size="small" mode="multiple" placeholder="选" value={editData.related_concepts || []} onChange={related_concepts => setEditData(previous => ({ ...previous, related_concepts }))} options={conceptOptions} style={{width:'100%'}} popupClassName="!bg-dark-card" />;
+    if (dataIndex === 'type') return <Select size="small" allowClear placeholder="选" value={editData.type || undefined} onChange={v => setEditData(p => ({...p, type: v || ''}))} options={FUNCTION_TYPE_OPTIONS} style={{width:'100%'}} popupClassName="!bg-dark-card" />;
     if (dataIndex === 'params') return <Button size="small" icon={<CodeOutlined />} onClick={() => setParamsEditorOpen(true)}>编辑</Button>;
     if (dataIndex === 'response') return <Button size="small" icon={<CodeOutlined />} onClick={() => setResponseEditorOpen(true)}>编辑</Button>;
     if (dataIndex === 'code') return <Button size="small" icon={<CodeOutlined />} onClick={openCodeEditor}>编辑</Button>;
@@ -213,23 +222,17 @@ export default function FunctionTable({ ontologyId, activeTab }: Props) {
   };
 
   const dataSource = funcs.map(g => ({ ...g, _key: g.name }));
-  if (editingKey === '__new__') dataSource.push({ name: '__new__', title: '', description: '', related_concepts: [], type: '' } as any);
+  if (editingKey === '__new__') dataSource.push({ _key: '__new__', name: '__new__', title: '', description: '', related_concepts: [], type: '' });
 
   const columns = [
-    { title: '英文名称', dataIndex: 'name', key: 'name', width: 100, render: (v: any, r: Function) => renderCell(v, r, 'name') },
-    { title: '中文名称', dataIndex: 'title', key: 'title', width: 120, render: (v: any, r: Function) => renderCell(v, r, 'title', (v2: string) => v2 || '-') },
-    { title: '计算逻辑', dataIndex: 'description', key: 'description', width: 200, ellipsis: true, render: (v: any, r: Function) => renderCell(v, r, 'description') },
-    { title: '函数类型', dataIndex: 'type', key: 'type', width: 110, render: (v: any, r: any) => renderCell(v, r, 'type', (v2: string) => (r.origin === 'common' ? '-' : functionTypeLabel(v2))) },
-    { title: '关联概念', dataIndex: 'related_concepts', key: 'related_concepts', width: 200, ellipsis: true, render: (v: any, r: Function) => renderCell(v, r, 'related_concepts', (list: string[]) => list?.map(name => concepts.find(c => c.name === name)?.title || name).join(',') || '-') },
-    { title: '输入参数', key: 'params', width: 200, render: (_: any, r: Function) => {
+    { title: '英文名称', dataIndex: 'name', key: 'name', width: 100, render: (v: string, r: FunctionRow) => renderCell(v, r, 'name') },
+    { title: '中文名称', dataIndex: 'title', key: 'title', width: 120, render: (v: string, r: FunctionRow) => renderCell(v, r, 'title', (v2: string) => v2 || '-') },
+    { title: '计算逻辑', dataIndex: 'description', key: 'description', width: 200, ellipsis: true, render: (v: string, r: FunctionRow) => renderCell(v, r, 'description') },
+    { title: '函数类型', dataIndex: 'type', key: 'type', width: 110, render: (v: string, r: FunctionRow) => renderCell(v, r, 'type', (v2: string) => (r.origin === 'common' ? '-' : functionTypeLabel(v2))) },
+    { title: '关联概念', dataIndex: 'related_concepts', key: 'related_concepts', width: 200, ellipsis: true, render: (v: string[], r: FunctionRow) => renderCell(v, r, 'related_concepts', (list: string[]) => list?.map(name => concepts.find(c => c.name === name)?.title || name).join(',') || '-') },
+    { title: '输入参数', key: 'params', width: 200, render: (_: unknown, r: FunctionRow) => {
       if (isEditing(r) || isNewRow(r)) return <Button size="small" icon={<CodeOutlined />} onClick={() => setParamsEditorOpen(true)}>编辑</Button>;
-      const raw = r.params || {};
-      const items: { name: string; type: string; title: string; description: string; example: string }[] = [];
-      for (const [k, v] of Object.entries(raw)) {
-        if (typeof v === 'string') items.push({ name: k, type: v, title: '', description: '', example: '' });
-        else if (typeof v === 'object' && v !== null) items.push({ name: k, type: (v as any).type || 'string', title: (v as any).title || '', description: (v as any).description || '', example: (v as any).example || '' });
-        else items.push({ name: k, type: String(v), title: '', description: '', example: '' });
-      }
+      const items = schemaFields(r.params || {});
       return items.length > 0 ? items.map((p, i) => {
         const tip = [];
         if (p.title) tip.push(`中文名: ${p.title}`);
@@ -239,15 +242,9 @@ export default function FunctionTable({ ontologyId, activeTab }: Props) {
         return tip.length > 0 ? <Tooltip key={i} title={<div>{tip.map((t, j) => <div key={j}>{t}</div>)}</div>}>{tag}</Tooltip> : tag;
       }) : '-';
     }},
-    { title: '返回结构', key: 'response', width: 200, render: (_: any, r: Function) => {
+    { title: '返回结构', key: 'response', width: 200, render: (_: unknown, r: FunctionRow) => {
       if (isEditing(r) || isNewRow(r)) return <Button size="small" icon={<CodeOutlined />} onClick={() => setResponseEditorOpen(true)}>编辑</Button>;
-      const raw = r.response || {};
-      const items: { name: string; type: string; title: string; description: string; example: string }[] = [];
-      for (const [k, v] of Object.entries(raw)) {
-        if (typeof v === 'string') items.push({ name: k, type: v, title: '', description: '', example: '' });
-        else if (typeof v === 'object' && v !== null) items.push({ name: k, type: (v as any).type || 'string', title: (v as any).title || '', description: (v as any).description || '', example: (v as any).example || '' });
-        else items.push({ name: k, type: String(v), title: '', description: '', example: '' });
-      }
+      const items = schemaFields(r.response || {});
       return items.length > 0 ? items.map((p, i) => {
         const tip = [];
         if (p.title) tip.push(`中文名: ${p.title}`);
@@ -257,7 +254,7 @@ export default function FunctionTable({ ontologyId, activeTab }: Props) {
         return tip.length > 0 ? <Tooltip key={i} title={<div>{tip.map((t, j) => <div key={j}>{t}</div>)}</div>}>{tag}</Tooltip> : tag;
       }) : '-';
     }},
-    { title: '函数代码', dataIndex: 'code_file', key: 'code_file', width: 85, render: (v: any, r: any) => {
+    { title: '函数代码', dataIndex: 'code_file', key: 'code_file', width: 85, render: (v: string, r: FunctionRow) => {
       if (isEditing(r) || isNewRow(r)) return renderCell(v, r, 'code');
       const hasCode = r.origin === 'common' ? true : (r.code_file && r.code_file.length > 0);
       return <span className={`text-xs ${hasCode ? 'text-green-500' : 'text-text-muted'}`}>{hasCode ? '已编写' : '未编写'}</span>;
@@ -267,7 +264,7 @@ export default function FunctionTable({ ontologyId, activeTab }: Props) {
     )},
     {
       title: '操作', key: 'actions', width: 100,
-      render: (_: any, record: any) => {
+      render: (_: unknown, record: FunctionRow) => {
         const isCommon = record.origin === 'common';
         if (editingKey === record.name || isNewRow(record)) {
           return <Space><Button type="link" size="small" icon={<CheckOutlined />} onClick={() => handleSave(record)} /><Button type="link" size="small" icon={<CloseOutlined />} onClick={handleCancel} /></Space>;
@@ -292,16 +289,16 @@ export default function FunctionTable({ ontologyId, activeTab }: Props) {
       <ResizableTable dataSource={dataSource} columns={columns} rowKey="_key" loading={loading} pagination={pagination} />
 
       {/* ─── Params Editor Modal ───────────────────────────────────── */}
-      <Modal title="编辑输入参数" open={paramsEditorOpen} onOk={() => { try { JSON.parse(editData.params || '{}'); setParamsEditorOpen(false); } catch (e: any) { message.warning('JSON 格式无效: ' + e.message); } }} onCancel={() => setParamsEditorOpen(false)} okText="确认" cancelText="取消" width={700}>
+      <Modal title="编辑输入参数" open={paramsEditorOpen} onOk={() => { try { parseFieldMap(editData.params || '{}'); setParamsEditorOpen(false); } catch (e) { message.warning('JSON 格式无效: ' + errorMessage(e)); } }} onCancel={() => setParamsEditorOpen(false)} okText="确认" cancelText="取消" width={700}>
         <div className="border border-dark-border rounded overflow-hidden" style={{ minHeight: 350 }}>
-          <JsonEditor value={editData.params || '{}'} onChange={v => setEditData((p: any) => ({ ...p, params: v }))} />
+          <JsonEditor value={editData.params || '{}'} onChange={v => setEditData(p => ({ ...p, params: v }))} />
         </div>
       </Modal>
 
       {/* ─── Response Editor Modal ─────────────────────────────────── */}
-      <Modal title="编辑返回结构" open={responseEditorOpen} onOk={() => { try { JSON.parse(editData.response || '{}'); setResponseEditorOpen(false); } catch (e: any) { message.warning('JSON 格式无效: ' + e.message); } }} onCancel={() => setResponseEditorOpen(false)} okText="确认" cancelText="取消" width={700}>
+      <Modal title="编辑返回结构" open={responseEditorOpen} onOk={() => { try { parseFieldMap(editData.response || '{}'); setResponseEditorOpen(false); } catch (e) { message.warning('JSON 格式无效: ' + errorMessage(e)); } }} onCancel={() => setResponseEditorOpen(false)} okText="确认" cancelText="取消" width={700}>
         <div className="border border-dark-border rounded overflow-hidden" style={{ minHeight: 350 }}>
-          <JsonEditor value={editData.response || '{}'} onChange={v => setEditData((p: any) => ({ ...p, response: v }))} />
+          <JsonEditor value={editData.response || '{}'} onChange={v => setEditData(p => ({ ...p, response: v }))} />
         </div>
       </Modal>
 
@@ -341,7 +338,7 @@ export default function FunctionTable({ ontologyId, activeTab }: Props) {
               <div className="space-y-1.5">
                 {Object.entries(testParams).map(([k, v]) => {
                   const isComplex = typeof v === 'object' || (typeof v === 'string' && (v.startsWith('{') || v.startsWith('[')));
-                  const displayVal = typeof v === 'object' ? JSON.stringify(v, null, 2) : v as string;
+                  const displayVal = typeof v === 'object' ? JSON.stringify(v, null, 2) : String(v ?? '');
                   return (
                     <div key={k} className="flex items-center gap-2">
                       <span className="w-28 text-text-secondary text-xs shrink-0">{k}</span>

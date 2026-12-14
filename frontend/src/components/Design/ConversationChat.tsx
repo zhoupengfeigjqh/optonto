@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState, useRef, useMemo } from 'react';
+import { errorMessage } from '@/lib/values';
+import { useId, useEffect, useState, useRef, useMemo } from 'react';
 import { Button, Input, Modal, message, Space, Spin, Switch, Tooltip } from 'antd';
 import { ArrowLeftOutlined, SendOutlined, ClearOutlined, RobotOutlined, UserOutlined, FileTextOutlined, FileSearchOutlined, CheckCircleFilled, CheckCircleOutlined, AuditOutlined, HistoryOutlined } from '@ant-design/icons';
 import {
@@ -19,6 +20,7 @@ interface Props {
 }
 
 export default function ConversationChat({ threadId, onBack, scenarioName, ontologyName }: Props) {
+  const formId = useId();
   const [messages, setMessages] = useState<ThreadMessage[]>([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(true);
@@ -73,8 +75,8 @@ export default function ConversationChat({ threadId, onBack, scenarioName, ontol
           .then((res) => setRefCandidateKeys(new Set(res.candidates.map(refIdentityKey))))
           .catch(() => setRefCandidateKeys(undefined));
       }
-    } catch (e: any) {
-      message.error('加载对话失败: ' + e.message);
+    } catch (e) {
+      message.error('加载对话失败: ' + errorMessage(e));
     } finally {
       setLoading(false);
     }
@@ -150,8 +152,8 @@ export default function ConversationChat({ threadId, onBack, scenarioName, ontol
           } catch { /* skip parse errors */ }
         }
       }
-    } catch (e: any) {
-      if (e.name !== 'AbortError') setErrorText(e.message || '对话请求失败');
+    } catch (e) {
+      if (!(e instanceof Error && e.name === 'AbortError')) setErrorText(errorMessage(e) || '对话请求失败');
     } finally {
       setSending(false);
       setStatusText('');
@@ -182,8 +184,8 @@ export default function ConversationChat({ threadId, onBack, scenarioName, ontol
       const result = await exportThread(threadId, exportOntoName.trim(), exportContent.trim(), selectedList);
       message.success(`文档已生成: ${result.filename}`);
       setSelectedIndex(null);
-    } catch (e: any) {
-      message.error('导出失败: ' + e.message);
+    } catch (e) {
+      message.error('导出失败: ' + errorMessage(e));
     } finally {
       setExporting(false);
     }
@@ -202,8 +204,8 @@ export default function ConversationChat({ threadId, onBack, scenarioName, ontol
       const saved = { result: result.result, updated_at: new Date().toISOString() };
       setSavedValidate(saved);
       setValidateTime(saved.updated_at);
-    } catch (e: any) {
-      setValidateResult(`验证失败: ${e.message}`);
+    } catch (e) {
+      setValidateResult(`验证失败: ${errorMessage(e)}`);
     } finally {
       setValidating(false);
     }
@@ -231,7 +233,7 @@ export default function ConversationChat({ threadId, onBack, scenarioName, ontol
           setArchived(null);
           setErrorText('');
           message.success('对话已清空');
-        } catch (e: any) { message.error(e.message); }
+        } catch (e) { message.error(errorMessage(e)); }
       },
     });
   };
@@ -271,8 +273,11 @@ export default function ConversationChat({ threadId, onBack, scenarioName, ontol
             </div>
           )}
           {isAssistant && hasContent && (
-            <div
-              className="absolute -bottom-2 -right-2 cursor-pointer transition-colors"
+            <button
+              type="button"
+              aria-label={`选择第 ${idx + 1} 条消息中的助手回复`}
+              aria-pressed={isSelected}
+              className="absolute -bottom-2 -right-2 rounded-full w-6 h-6 grid place-items-center focus-visible:ring-2 focus-visible:ring-blue-400"
               onClick={(e) => { e.stopPropagation(); toggleSelect(idx, isAssistant); }}
             >
               {isSelected ? (
@@ -280,7 +285,7 @@ export default function ConversationChat({ threadId, onBack, scenarioName, ontol
               ) : (
                 <CheckCircleOutlined style={{ color: '#64748b', fontSize: 18, background: '#0a0a0f', borderRadius: '50%' }} />
               )}
-            </div>
+            </button>
           )}
         </div>
         {!isAssistant && (
@@ -301,7 +306,7 @@ export default function ConversationChat({ threadId, onBack, scenarioName, ontol
       {/* Header */}
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-3">
-          <Button type="text" icon={<ArrowLeftOutlined />} onClick={onBack} className="text-text-muted hover:text-text-primary" />
+          <Button aria-label="返回对话列表" type="text" icon={<ArrowLeftOutlined />} onClick={onBack} className="text-text-muted hover:text-text-primary" />
           <h3 className="text-base font-semibold text-text-primary truncate max-w-md">{title || '新对话'}</h3>
           {refSnapshot && <OntologyRefTags snapshot={refSnapshot} candidateKeys={refCandidateKeys} />}
           {archived && (
@@ -362,7 +367,7 @@ export default function ConversationChat({ threadId, onBack, scenarioName, ontol
       {/* Error banner：错误不再混入消息正文（后端也不再落 messages） */}
       {errorText && (
         <div className="mb-2 flex items-start justify-between gap-3 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-300">
-          <span className="break-all">调用出错：{errorText}</span>
+          <span role="alert" className="break-all">调用出错：{errorText}</span>
           <button type="button" onClick={() => setErrorText('')} className="shrink-0 text-text-muted hover:text-text-primary">
             关闭
           </button>
@@ -376,9 +381,10 @@ export default function ConversationChat({ threadId, onBack, scenarioName, ontol
             <Tooltip title="开启后，助手会先对模糊点、矛盾点和关键决策逐个发问（每题附推荐答案），收敛后再输出；同一小问题最多追问 3 轮">
               <span className="text-xs text-text-muted select-none">拷问模式</span>
             </Tooltip>
-            <Switch size="small" checked={grilling} onChange={setGrilling} />
+            <Switch aria-label="拷问模式" size="small" checked={grilling} onChange={setGrilling} />
           </div>
           <Input.TextArea
+            aria-label="需求或问题"
             value={input}
             onChange={e => setInput(e.target.value)}
             onPressEnter={e => { if (!e.shiftKey) { e.preventDefault(); handleSend(); } }}
@@ -410,22 +416,25 @@ export default function ConversationChat({ threadId, onBack, scenarioName, ontol
         cancelText="取消"
       >
         <div className="py-3">
-          <label className="text-text-secondary text-sm block mb-2">本体名</label>
+          <label htmlFor={formId + "-ontology"} className="text-text-secondary text-sm block mb-2">本体名</label>
           <Input
+            id={formId + "-ontology"}
             value={exportOntoName}
             readOnly
             className="bg-dark-bg border-dark-border text-text-primary mb-4"
           />
-          <label className="text-text-secondary text-sm block mb-2">内容</label>
+          <label htmlFor={formId + "-content"} className="text-text-secondary text-sm block mb-2">内容</label>
           <Input
+            id={formId + "-content"}
             placeholder="例如：行为"
             value={exportContent}
             onChange={e => setExportContent(e.target.value)}
             className="bg-dark-bg border-dark-border text-text-primary mb-4"
             autoFocus
           />
-          <label className="text-text-secondary text-sm block mb-2">版本</label>
+          <label htmlFor={formId + "-version"} className="text-text-secondary text-sm block mb-2">版本</label>
           <Input
+            id={formId + "-version"}
             value={version}
             readOnly
             className="bg-dark-bg border-dark-border text-text-primary"

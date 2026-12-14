@@ -8,7 +8,8 @@
  * - 视图只能查、无主键不能改删：入口直接禁用并给出原因，不让用户点到 400 才知道；
  * - 预览只读（不落盘、不重启）；冲突要显式「覆盖」，默认不覆盖；
  * - 保存后 business-mcp 会重启，失败不回滚文件——重启结果原样提示（含日志指引）；
- * - 自定义 SQL 仅在连接开启 `allow_custom_sql` 时出现（FR-030）。
+ * - 自定义 SQL / 自定义事务仅在连接开启 `allow_custom_sql` 时出现（013 FR-030、016 FR-021）；
+ * - 三种模式互斥，载荷组装在 `interface-payload.ts`（弹窗只留状态与交互）。
  *
  * 未选表 / 未选操作时保存禁用，且禁用原因可见（章程 IV：不静默失效）。
  */
@@ -19,7 +20,6 @@ import type {
   InterfaceCreatePayload,
   InterfaceOp,
   InterfacePreview,
-  OpInput,
   TableInfo,
   TableSchema,
 } from '@/api/database-connections';
@@ -32,7 +32,11 @@ import {
 } from '@/api/database-connections';
 import { errorText } from './connection-form';
 import SqlQueryEditor from './SqlQueryEditor';
-import { buildCustomOp, type CustomDraft } from './sql-query';
+import InterfaceModeSelector, { type InterfaceMode } from './InterfaceModeSelector';
+import TransactionScriptEditor from './TransactionScriptEditor';
+import { buildCustomPayload, buildScriptPayload, buildTablePayload } from './interface-payload';
+import type { CustomDraft } from './sql-query';
+import type { ScriptDraft } from './transaction-script';
 import { summarizeInputSchema, describeRequirement } from './interface-schema-view';
 
 const OP_ORDER: InterfaceOp[] = ['query', 'create', 'update', 'delete'];
@@ -81,8 +85,10 @@ export default function CreateInterfacesModal({ conn, open, onClose, onCreated }
   const [ops, setOps] = useState<InterfaceOp[]>(['query']);
   const [fields, setFields] = useState<FieldState>(EMPTY_FIELDS);
   const [requireMode, setRequireMode] = useState<RequireMode>('none');
-  const [customMode, setCustomMode] = useState(false);
+  /** 三种模式互斥：`none` = 原有表操作流程（016） */
+  const [editorMode, setEditorMode] = useState<InterfaceMode>('none');
   const [customDraft, setCustomDraft] = useState<CustomDraft | null>(null);
+  const [scriptDraft, setScriptDraft] = useState<ScriptDraft | null>(null);
   /** 该连接下已有的接口名：自定义 SQL 的默认名避重 + 重名提示 */
   const [existingNames, setExistingNames] = useState<string[]>([]);
   const [preview, setPreview] = useState<InterfacePreview | null>(null);
@@ -98,8 +104,9 @@ export default function CreateInterfacesModal({ conn, open, onClose, onCreated }
     setOps(['query']);
     setFields(EMPTY_FIELDS);
     setRequireMode('none');
-    setCustomMode(false);
+    setEditorMode('none');
     setCustomDraft(null);
+    setScriptDraft(null);
     setExistingNames([]);
     setPreview(null);
     setPreviewing(false);
@@ -171,31 +178,20 @@ export default function CreateInterfacesModal({ conn, open, onClose, onCreated }
     setPreview(null);
   };
 
-  const buildPayload = (): { payload: InterfaceCreatePayload | null; error: string | null } => {
-    if (customMode) {
-      if (!customDraft) return { payload: null, error: '请填写自定义 SQL' };
-      const { op, error } = buildCustomOp(customDraft);
-      if (!op) return { payload: null, error };
-      return { payload: { ops: [op], overwrite: (preview?.conflicts.length ?? 0) > 0 }, error: null };
-    }
-    if (!schema) return { payload: null, error: '请先选择数据表' };
-    if (ops.length === 0) return { payload: null, error: '请至少选择一个操作' };
+  /** 切换模式时清空另一模式的草稿：避免「切走再切回」拿到上一次的残留 */
+  const handleModeChange = (mode: InterfaceMode) => {
+    setEditorMode(mode);
+    setPreview(null);
+    if (mode !== 'custom') setCustomDraft(null);
+    if (mode !== 'script') setScriptDraft(null);
+  };
 
-    const list: OpInput[] = ops.map(op => {
-      const item: OpInput = { op };
-      const picked = fields[op];
-      if (picked.params.length > 0) item.params = picked.params;
-      if (picked.output.length > 0) item.output_fields = picked.output;
-      // 查询入参必填方式：只在选了过滤字段且非「全部可选」时下发（缺省即全可选）
-      if (op === 'query' && requireMode !== 'none' && picked.params.length > 0) {
-        item.require = { mode: requireMode };
-      }
-      return item;
-    });
-    return {
-      payload: { table: schema.table, ops: list, overwrite: (preview?.conflicts.length ?? 0) > 0 },
-      error: null,
-    };
+  const buildPayload = (): { payload: InterfaceCreatePayload | null; error: string | null } => {
+    // 覆盖与否由预览冲突决定，三种模式同口径
+    const overwrite = (preview?.conflicts.length ?? 0) > 0;
+    if (editorMode === 'custom') return buildCustomPayload({ draft: customDraft, overwrite });
+    if (editorMode === 'script') return buildScriptPayload({ draft: scriptDraft, overwrite });
+    return buildTablePayload({ schemaTable: schema?.table ?? null, ops, fields, requireMode, overwrite });
   };
 
   const handlePreview = async () => {
@@ -247,13 +243,16 @@ export default function CreateInterfacesModal({ conn, open, onClose, onCreated }
       return;
     }
     // 写操作二次确认（章程 V：破坏性操作必须二次确认）；自定义 SQL 只读，不打扰
-    const writeOps = customMode ? [] : ops.filter(op => op !== 'query');
-    if (writeOps.length > 0) {
+    const writeOps = editorMode === 'none' ? ops.filter(op => op !== 'query') : [];
+    const destructive = editorMode === 'script' || writeOps.length > 0;
+    if (destructive) {
       Modal.confirm({
         title: <span style={{ color: '#fff' }}>确认生成写接口？</span>,
         content: (
           <span style={{ color: '#fff' }}>
-            将生成会写入业务数据的接口（{writeOps.map(op => OP_LABELS[op]).join('、')}），
+            {editorMode === 'script'
+              ? '该事务接口按步骤顺序执行写操作，任一步失败（含期望行数不符）整体回滚。'
+              : `将生成会写入业务数据的接口（${writeOps.map(op => OP_LABELS[op]).join('、')}），`}
             发布后经映射即可被 Agent 调用。
           </span>
         ),
@@ -268,7 +267,9 @@ export default function CreateInterfacesModal({ conn, open, onClose, onCreated }
   };
 
   const { payload: built, error: buildError } = buildPayload();
-  const reason = customMode ? null : (!schema ? '请先选择数据表' : (ops.length === 0 ? '请至少选择一个操作' : null));
+  const reason = editorMode === 'none'
+    ? (!schema ? '请先选择数据表' : (ops.length === 0 ? '请至少选择一个操作' : null))
+    : null;
 
   return (
     <Modal
@@ -289,23 +290,28 @@ export default function CreateInterfacesModal({ conn, open, onClose, onCreated }
       forceRender
     >
       <div className="space-y-3">
-        {conn?.allow_custom_sql && (
-          <Checkbox
-            checked={customMode}
-            style={{ fontSize: 12, color: '#64748b' }}
-            onChange={e => { setCustomMode(e.target.checked); setPreview(null); }}
-          >
-            使用自定义 SQL 查询（不走表字段生成）
-          </Checkbox>
-        )}
+        <InterfaceModeSelector
+          allowCustomSql={Boolean(conn?.allow_custom_sql)}
+          value={editorMode}
+          onChange={handleModeChange}
+        />
 
-        {customMode ? (
+        {editorMode === 'custom' ? (
           conn && (
             <SqlQueryEditor
               connection={conn}
               tables={tables}
               existingNames={existingNames}
-              onChange={setCustomDraft}
+              // 改内容即失效预览：否则「预览时无冲突 → 改成已存在的名字 → 保存」会按 overwrite=false 撞 409
+              onChange={draft => { setCustomDraft(draft); setPreview(null); }}
+            />
+          )
+        ) : editorMode === 'script' ? (
+          conn && (
+            <TransactionScriptEditor
+              tables={tables}
+              existingNames={existingNames}
+              onChange={draft => { setScriptDraft(draft); setPreview(null); }}
             />
           )
         ) : (

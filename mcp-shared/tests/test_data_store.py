@@ -153,3 +153,42 @@ def test_identity辅助函数口径一致(market):
     assert data_store.ontology_identity("s", "a") == {
         "scenario_name": "s", "scenario_id": "5", "ontology_name": "a", "ontology_id": "1"}
     assert data_store.ontology_identity("s", "不存在") is None
+
+
+def test_pending_publication_is_not_read_even_on_cache_hit(market):
+    base = make_ontology(market, "s", "o")
+    data_store.load_ontology_data("s", "o")
+    (base / ".publication.json").write_text(json.dumps({"pending": True, "id": "1"}))
+    with pytest.raises(RuntimeError, match="发布"):
+        data_store.load_ontology_data("s", "o")
+
+
+def test_read_crossing_publication_does_not_cache_mixed_data(market, monkeypatch):
+    base = make_ontology(market, "s", "o")
+    read = data_store._read_yaml
+
+    def publish_after_first_read(path):
+        result = read(path)
+        if path.name == "ontology.yaml":
+            (base / ".publication.json").write_text(json.dumps({"pending": False, "id": "2"}))
+        return result
+
+    monkeypatch.setattr(data_store, "_read_yaml", publish_after_first_read)
+    with pytest.raises(RuntimeError, match="发布"):
+        data_store.load_ontology_data("s", "o")
+    assert ("s", "o") not in data_store._ontology_cache
+
+
+def test_fingerprint_tracks_each_active_bundle_not_archive_times(market):
+    base = make_ontology(market, "s", "o")
+    path = base / "securities.yaml"
+    path.write_text("securities: []")
+    os.utime(path, (100, 100))
+    first = data_store.ontology_market_fingerprint()
+    os.utime(path, (101, 101))
+    second = data_store.ontology_market_fingerprint()
+    assert first != second
+    archive = base / "ontology_versions" / "1"
+    archive.mkdir(parents=True)
+    (archive / "ontology.yaml").write_text("metadata: {}")
+    assert data_store.ontology_market_fingerprint() == second

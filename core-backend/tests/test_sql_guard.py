@@ -230,5 +230,102 @@ class DeclaredCase(unittest.TestCase):
             sql_guard.check_declared([], [{"name": "1bad", "type": "string"}])
 
 
+class ScriptStepCase(unittest.TestCase):
+    """事务步骤校验 ``validate_script_step``：按 ``op`` 放行 DML，其余口径与只读守卫一致。
+
+    与 ``validate`` 的差别只有「允许 INSERT/UPDATE/DELETE」；单语句、表白名单、``:name`` 参数、
+    禁 DDL/REPLACE/危险函数这些边界必须同口径，否则事务接口会成为绕过守卫的旁路。
+    """
+
+    def check(self, statement: str, op: str = "update", tables=None) -> dict:
+        return sql_guard.validate_script_step(statement, op, TABLES if tables is None else tables)
+
+    def assert_rejected(self, statement: str, op: str = "update", tables=None, keyword: str = ""):
+        with self.assertRaises(InvalidInputError) as ctx:
+            self.check(statement, op, tables)
+        if keyword:
+            self.assertIn(keyword, str(ctx.exception.detail))
+        return str(ctx.exception.detail)
+
+    # ─── 四类 op 的正常路径 ────────────────────────────────────────────────
+
+    def test_four_ops_accepted(self):
+        cases = (
+            ("insert", "INSERT INTO purchase_record (purchaseOrderId) VALUES (:orderId)", ["orderId"]),
+            ("update", "UPDATE purchase_record SET arrivalQuantity = :qty "
+                       "WHERE purchaseOrderId = :orderId", ["qty", "orderId"]),
+            ("delete", "DELETE FROM purchase_record WHERE purchaseOrderId = :orderId", ["orderId"]),
+            ("query", "SELECT purchaseOrderId FROM purchase_record "
+                      "WHERE purchaseOrderId = :orderId", ["orderId"]),
+        )
+        for op, statement, params in cases:
+            with self.subTest(op=op):
+                checked = self.check(statement, op)
+                self.assertTrue(checked["ok"])
+                self.assertEqual(checked["tables"], ["purchase_record"])
+                self.assertEqual(checked["params"], params)
+
+    def test_write_statement_has_no_limit_warning(self):
+        """LIMIT 提示只对守卫查询有意义：写步骤本来就不该带 LIMIT。"""
+        self.assertEqual(self.check(
+            "UPDATE purchase_record SET arrivalQuantity = 1 WHERE purchaseOrderId = :id", "update")["warnings"], [])
+
+    def test_query_without_limit_warns(self):
+        checked = self.check("SELECT purchaseOrderId FROM purchase_record", "query")
+        self.assertTrue(any("LIMIT" in item for item in checked["warnings"]))
+
+    def test_trailing_semicolon_normalized(self):
+        checked = self.check("DELETE FROM purchase_record WHERE purchaseOrderId = :id;", "delete")
+        self.assertEqual(checked["statement"], "DELETE FROM purchase_record WHERE purchaseOrderId = :id")
+
+    # ─── 拒绝路径 ─────────────────────────────────────────────────────────
+
+    def test_ddl_rejected(self):
+        for statement in ("DROP TABLE purchase_record", "ALTER TABLE purchase_record ADD c int",
+                          "CREATE TABLE x (a int)", "TRUNCATE TABLE purchase_record"):
+            with self.subTest(statement=statement):
+                self.assert_rejected(statement, "delete")
+
+    def test_replace_rejected(self):
+        """REPLACE INTO 在 sqlglot 里被解析成 Insert，必须按首关键字单独拦一道。"""
+        self.assert_rejected("REPLACE INTO purchase_record (a) VALUES (1)", "insert", keyword="REPLACE")
+
+    def test_multiple_statements_rejected(self):
+        self.assert_rejected("DELETE FROM purchase_record; DROP TABLE purchase_record", "delete", keyword="单条")
+
+    def test_op_mismatch_rejected(self):
+        """语句类型必须与声明的 op 一致：UPDATE 冒充 insert 会绕开执行侧的期望行数语义。"""
+        self.assert_rejected("UPDATE purchase_record SET a = 1", "insert", keyword="不一致")
+        self.assert_rejected("SELECT a FROM purchase_record", "delete", keyword="不一致")
+
+    def test_table_outside_whitelist_rejected(self):
+        self.assert_rejected("DELETE FROM secret_table WHERE id = :id", "delete",
+                             keyword="不在本次选中的表内")
+
+    def test_subquery_table_outside_whitelist_rejected(self):
+        self.assert_rejected(
+            "UPDATE purchase_record SET a = (SELECT a FROM secret_table LIMIT 1)", "update",
+            keyword="secret_table")
+
+    def test_pseudo_param_inside_string_literal_rejected(self):
+        self.assert_rejected("UPDATE purchase_record SET a = ':x'", "update", keyword="字符串常量")
+
+    def test_forbidden_function_rejected(self):
+        self.assert_rejected("DELETE FROM purchase_record WHERE SLEEP(1)", "delete", keyword="SLEEP")
+
+    def test_too_long_statement_rejected(self):
+        self.assert_rejected("UPDATE purchase_record SET a = " + "1" * sql_guard.MAX_SQL_LEN,
+                             "update", keyword="超过")
+
+    def test_empty_statement_rejected(self):
+        self.assert_rejected("   ", "update", keyword="请填写")
+
+    def test_empty_whitelist_rejected(self):
+        self.assert_rejected("DELETE FROM purchase_record", "delete", tables=[], keyword="至少勾选")
+
+    def test_unknown_op_rejected(self):
+        self.assert_rejected("DELETE FROM purchase_record", "truncate", keyword="不支持的操作")
+
+
 if __name__ == "__main__":
     unittest.main()

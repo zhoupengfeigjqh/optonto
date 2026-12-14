@@ -117,3 +117,15 @@ def test_协议outputSchema剥回data结构():
 def test_未包装的schema剥不出data():
     assert envelope_data_schema(DATA_SCHEMA) is None, "第三方裸 schema 交回调用方兜底"
     assert envelope_data_schema(None) is None
+
+
+def test_tool_payload_retains_transaction_failure_fields():
+    from types import SimpleNamespace
+    from envelope import tool_payload
+    import json
+
+    failure = {"success": False, "data": None,
+               "error": {"step": 2, "reason": "conflict", "retryable": False, "rolled_back": True}}
+    for text in ("  ", json.dumps(failure)):
+        result = SimpleNamespace(content=[SimpleNamespace(text=text)], structuredContent=failure)
+        assert tool_payload(result) == failure

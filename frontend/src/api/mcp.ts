@@ -82,11 +82,11 @@ export interface MCPToolInfo {
   /** 协议 Tool.title（中文名）；老服务缺省，前端从 description 去括号兜底 */
   title?: string | null;
   description: string;
-  inputSchema: Record<string, any>;
+  inputSchema: Record<string, unknown>;
   /** 输出 schema（可空；业务系统强制声明，第三方远程通常没有 → 走试调/手工降级链） */
-  outputSchema?: Record<string, any> | null;
+  outputSchema?: Record<string, unknown> | null;
   /** 剥掉 {success,data,error} 后的 data 结构（映射与展示只认这一层；无信封时等于 outputSchema） */
-  dataSchema?: Record<string, any> | null;
+  dataSchema?: Record<string, unknown> | null;
 }
 
 export interface MCPTestResult {

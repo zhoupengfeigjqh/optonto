@@ -8,12 +8,13 @@
  *   仅「关联概念属性」可修改（其余字段只读）；
  * - 用户可新增的只有 EquivalentClass / DisjointWith，二者对称，反向重复由后端拒绝。
  */
+import { errorMessage } from '@/lib/values';
 import { useEffect, useState } from 'react';
 import { Button, Input, Select, Modal, message, Space } from 'antd';
 import { PlusOutlined, DeleteOutlined, EditOutlined, CheckOutlined, CloseOutlined } from '@ant-design/icons';
 import {
   getConceptRelations, createConceptRelation, updateConceptRelation, deleteConceptRelation,
-  getConcepts, effectiveAttributes, relationKey, Concept, ConceptRelation, ConceptRelationType,
+  getConcepts, effectiveAttributes, relationKey, Concept, ConceptRelation,
 } from '@/api/client';
 import ResizableTable from '@/components/ResizableTable';
 import { useTablePagination } from '@/lib/table-pagination';
@@ -38,7 +39,7 @@ export default function ConceptRelationTable({ ontologyId, activeTab }: Props) {
   const [concepts, setConcepts] = useState<Concept[]>([]);
   const [loading, setLoading] = useState(false);
   const [editingKey, setEditingKey] = useState('');
-  const [editData, setEditData] = useState<Record<string, any>>({});
+  const [editData, setEditData] = useState<Partial<ConceptRelation>>({});
   const { pagination, goToRow } = useTablePagination();
 
   const load = async () => {
@@ -46,7 +47,7 @@ export default function ConceptRelationTable({ ontologyId, activeTab }: Props) {
     try {
       const [relList, conList] = await Promise.all([getConceptRelations(ontologyId), getConcepts(ontologyId)]);
       setRelations(relList); setConcepts(conList);
-    } catch (e: any) { message.error('加载失败: ' + e.message); } finally { setLoading(false); }
+    } catch (e) { message.error('加载失败: ' + errorMessage(e)); } finally { setLoading(false); }
   };
 
   useEffect(() => { if (activeTab === 'relations') load(); }, [ontologyId, activeTab]);
@@ -88,6 +89,7 @@ export default function ConceptRelationTable({ ontologyId, activeTab }: Props) {
       if (!editData.name?.trim()) { message.warning('请输入概念关系名称'); return false; }
       if (editData.relation_type === 'SubClassOf') { message.warning('SubClassOf 由概念设计同步，不能手工新增'); return false; }
     }
+    if (!editData.relation_type) { message.warning('请选择关系类型'); return false; }
     if (!editData.source?.trim() || !editData.target?.trim()) { message.warning('请选择源概念和目标概念'); return false; }
     if (editData.source === editData.target) { message.warning('概念关系不能指向概念自身'); return false; }
     if (!!editData.source_attr !== !!editData.target_attr) {
@@ -118,13 +120,13 @@ export default function ConceptRelationTable({ ontologyId, activeTab }: Props) {
   };
 
   const handleSave = async (record: ConceptRelation) => {
-    if (!validateSave(record)) return;
+    if (!validateSave(record) || !editData.source || !editData.target || !editData.relation_type) return;
     const derived = isSubClass(record);
     const payload: ConceptRelation = {
       // SubClassOf 的名称/端点/类型由后端派生，这里原样回传仅作占位
       name: derived ? record.name : (editData.name || '').trim(),
       title: derived ? (record.title || '') : (editData.title?.trim() || ''),
-      relation_type: (derived ? 'SubClassOf' : editData.relation_type) as ConceptRelationType,
+      relation_type: derived ? 'SubClassOf' : editData.relation_type,
       source: editData.source,
       target: editData.target,
       source_attr: editData.source_attr || '',
@@ -146,7 +148,7 @@ export default function ConceptRelationTable({ ontologyId, activeTab }: Props) {
         message.success(derived ? '关联概念属性已更新' : '概念关系已更新');
       }
       setEditingKey(''); setEditData({}); await load();
-    } catch (e: any) { message.error(e.message); }
+    } catch (e) { message.error(errorMessage(e)); }
   };
 
   const handleDelete = (record: ConceptRelation) => {
@@ -160,7 +162,7 @@ export default function ConceptRelationTable({ ontologyId, activeTab }: Props) {
             ontologyId, { name: record.name, source: record.source, target: record.target },
           );
           message.success('概念关系已删除'); await load();
-        } catch (e: any) { message.error(e.message); }
+        } catch (e) { message.error(errorMessage(e)); }
       },
     });
   };
@@ -175,7 +177,7 @@ export default function ConceptRelationTable({ ontologyId, activeTab }: Props) {
     return `${conceptName(r.source)}.${attrName(r.source, r.source_attr)} = ${conceptName(r.target)}.${attrName(r.target, r.target_attr)}`;
   };
 
-  const renderCell = (val: any, record: ConceptRelation, dataIndex: string, render?: (v: any) => any) => {
+  const renderCell = <V extends React.ReactNode,>(val: V, record: ConceptRelation, dataIndex: string, render?: (v: V) => React.ReactNode) => {
     const derived = isSubClass(record);
     const editing = isEditing(record);
     const isNew = editingKey === '__new__' && record.name === '__new__';
@@ -209,20 +211,20 @@ export default function ConceptRelationTable({ ontologyId, activeTab }: Props) {
       _key: '__new__',
       name: '__new__', title: '', relation_type: 'EquivalentClass',
       source: '', target: '', source_attr: '', target_attr: '', description: '',
-    } as any);
+    });
   }
 
   const columns = [
-    { title: '英文名称', dataIndex: 'name', key: 'name', width: 200, ellipsis: true, render: (v: any, r: ConceptRelation) => renderCell(v, r, 'name') },
-    { title: '中文名称', dataIndex: 'title', key: 'title', width: 120, ellipsis: true, render: (v: any, r: ConceptRelation) => renderCell(v, r, 'title', (v2: string) => v2 || '-') },
-    { title: '源概念', dataIndex: 'source', key: 'source', width: 110, render: (v: any, r: ConceptRelation) => renderCell(v, r, 'source', (v2: string) => concepts.find(c => c.name === v2)?.title || v2 || '-') },
-    { title: '目标概念', dataIndex: 'target', key: 'target', width: 110, render: (v: any, r: ConceptRelation) => renderCell(v, r, 'target', (v2: string) => concepts.find(c => c.name === v2)?.title || v2 || '-') },
-    { title: '关系类型', dataIndex: 'relation_type', key: 'relation_type', width: 140, render: (v: any, r: ConceptRelation) => renderCell(v, r, 'relation_type', (v2: string) => TYPE_LABELS[v2] || v2 || '-') },
-    { title: '关联概念属性', dataIndex: 'link_attr', key: 'link_attr', width: 220, ellipsis: true, render: (v: any, r: ConceptRelation) => renderCell(v, r, 'link_attr', () => linkAttrText(r)) },
-    { title: '描述', dataIndex: 'description', key: 'description', width: 220, ellipsis: true, render: (v: any, r: ConceptRelation) => renderCell(v, r, 'description') },
+    { title: '英文名称', dataIndex: 'name', key: 'name', width: 200, ellipsis: true, render: (v: string, r: ConceptRelation) => renderCell(v, r, 'name') },
+    { title: '中文名称', dataIndex: 'title', key: 'title', width: 120, ellipsis: true, render: (v: string, r: ConceptRelation) => renderCell(v, r, 'title', (v2: string) => v2 || '-') },
+    { title: '源概念', dataIndex: 'source', key: 'source', width: 110, render: (v: string, r: ConceptRelation) => renderCell(v, r, 'source', (v2: string) => concepts.find(c => c.name === v2)?.title || v2 || '-') },
+    { title: '目标概念', dataIndex: 'target', key: 'target', width: 110, render: (v: string, r: ConceptRelation) => renderCell(v, r, 'target', (v2: string) => concepts.find(c => c.name === v2)?.title || v2 || '-') },
+    { title: '关系类型', dataIndex: 'relation_type', key: 'relation_type', width: 140, render: (v: string, r: ConceptRelation) => renderCell(v, r, 'relation_type', (v2: string) => TYPE_LABELS[v2] || v2 || '-') },
+    { title: '关联概念属性', dataIndex: 'link_attr', key: 'link_attr', width: 220, ellipsis: true, render: (v: string, r: ConceptRelation) => renderCell(v, r, 'link_attr', () => linkAttrText(r)) },
+    { title: '描述', dataIndex: 'description', key: 'description', width: 220, ellipsis: true, render: (v: string, r: ConceptRelation) => renderCell(v, r, 'description') },
     {
       title: '操作', key: 'actions', width: 100,
-      render: (_: any, record: ConceptRelation) => {
+      render: (_: unknown, record: ConceptRelation) => {
         if (isEditing(record) || (editingKey === '__new__' && record.name === '__new__')) {
           return <Space><Button type="link" size="small" icon={<CheckOutlined />} onClick={() => handleSave(record)} /><Button type="link" size="small" icon={<CloseOutlined />} onClick={handleCancel} /></Space>;
         }
@@ -251,7 +253,7 @@ export default function ConceptRelationTable({ ontologyId, activeTab }: Props) {
         rowKey="_key"
         loading={loading}
         pagination={pagination}
-        rowClassName={(r: any) => (r.relation_type === 'SubClassOf' ? 'opacity-60' : '')}
+        rowClassName={(r: ConceptRelation) => (r.relation_type === 'SubClassOf' ? 'opacity-60' : '')}
       />
     </div>
   );

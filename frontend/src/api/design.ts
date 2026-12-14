@@ -203,8 +203,12 @@ export interface Function {
 export const getFunctions = (ontologyId: string) =>
   request<Function[]>(`/api/ontologies/${ontologyId}/functions`);
 
-export const getCommonFunctions = () =>
-  request<any[]>('/api/common-functions');
+export interface CommonFunction extends Pick<Function, 'name' | 'title' | 'description'> {
+  inputSchema?: { properties?: Record<string, unknown> };
+  outputSchema?: Record<string, unknown>;
+}
+
+export const getCommonFunctions = () => request<CommonFunction[]>('/api/common-functions');
 
 
 export const createFunction = (ontologyId: string, data: Function) =>
@@ -222,8 +226,8 @@ export const saveFunctionCode = (ontologyId: string, name: string, code: string)
 export const generateFunctionCode = (ontologyId: string, name: string) =>
   request<{ code: string; code_file: string }>(`/api/ontologies/${ontologyId}/functions/${encodeURIComponent(name)}/generate-code`, { method: 'POST' });
 
-export const executeFunction = (ontologyId: string, name: string, params: any) =>
-  request<{ success: boolean; data: any; error: any }>(`/api/ontologies/${ontologyId}/functions/${encodeURIComponent(name)}/execute`, { method: 'POST', body: JSON.stringify({ params }) });
+export const executeFunction = (ontologyId: string, name: string, params: Record<string, unknown>) =>
+  request<{ success: boolean; data: unknown; error: string | { message: string } | null }>(`/api/ontologies/${ontologyId}/functions/${encodeURIComponent(name)}/execute`, { method: 'POST', body: JSON.stringify({ params }) });
 
 export const updateFunction = (ontologyId: string, name: string, data: Function) =>
   request<Function>(`/api/ontologies/${ontologyId}/functions/${encodeURIComponent(name)}`, { method: 'PUT', body: JSON.stringify(data) });

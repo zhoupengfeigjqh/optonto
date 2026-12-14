@@ -444,6 +444,147 @@ class CustomSqlInterfaceApiCase(ApiCase):
         self.assertIn("请先选择数据表", r.json()["message"])
 
 
+class TransactionScriptApiCase(ApiCase):
+    """事务接口（``mode: script``）的端点契约（016 T017）。
+
+    与自定义 SQL 同一口径：**不传 ``table``**，也不读单表结构；创建期校验全部落在
+    400 文案里，失败不得落盘。
+    """
+
+    def op(self, **over):
+        base = {
+            "op": "query", "mode": "script", "tables": ["purchase_record"],
+            "sql_params": [{"name": "orderId", "type": "string", "required": True}],
+            "steps": [{
+                "op": "update",
+                "statement": "UPDATE purchase_record SET arrivalQuantity = 1 "
+                             "WHERE purchaseOrderId = :orderId",
+                "expect_affected": 1,
+            }],
+            "tool_name": "tx_confirm_arrival",
+        }
+        base.update(over)
+        return base
+
+    def test_preview_script_only_does_not_read_table_schema(self):
+        get_schema = AsyncMock(return_value=SCHEMA)
+        with patch.object(database_connections, "get_table_schema", new=get_schema):
+            r = self.client.post("/api/database-connections/onto_material/interfaces/preview",
+                                 json={"ops": [self.op()]})
+        self.assertEqual(r.status_code, 200, r.text)
+        tool = r.json()["tools"][0]
+        self.assertEqual(tool["name"], "tx_confirm_arrival")
+        self.assertEqual(tool["sql"]["mode"], "script")
+        self.assertEqual(tool["sql"]["steps"][0]["expect_affected"], 1)
+        get_schema.assert_not_awaited()
+
+    def test_create_script_only_without_table(self):
+        r = self.client.post("/api/database-connections/onto_material/interfaces",
+                             json={"ops": [self.op()]})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["created"], ["tx_confirm_arrival"])
+        self.assertEqual(len(service.read_all()), 1)
+
+    def test_create_validation_error_400_with_step_index(self):
+        r = self.client.post("/api/database-connections/onto_material/interfaces", json={
+            "ops": [self.op(steps=[{"op": "update",
+                                    "statement": "UPDATE purchase_record SET arrivalQuantity = 1"}])]})
+        self.assertEqual(r.status_code, 400, r.text)
+        self.assertIn("第 1 步", r.json()["message"])
+        self.assertIn("期望影响行数", r.json()["message"])
+        self.assertFalse(Path(service.INTERFACES_FILE).exists())
+
+    def test_create_script_conflict_409(self):
+        self.create([self.op()])
+        r = self.create([self.op()])
+        self.assertEqual(r.status_code, 409)
+        self.assertIn("overwrite=true", r.json()["message"])
+
+    def test_create_script_allow_switch_off_400(self):
+        with patch.object(database_connections, "find_connection",
+                         return_value=make_conn(allow_custom_sql=False)):
+            r = self.create([self.op()])
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("允许自定义 SQL", r.json()["message"])
+
+    def test_create_script_unknown_connection_404(self):
+        with patch.object(database_connections, "find_connection",
+                         side_effect=NotFoundError("数据库连接不存在：nope")):
+            r = self.client.post("/api/database-connections/nope/interfaces",
+                                 json={"ops": [self.op()]})
+        self.assertEqual(r.status_code, 404)
+
+    def test_list_exposes_mode_and_steps(self):
+        self.create([self.op()])
+        item = self.client.get(
+            "/api/database-connections/onto_material/interfaces").json()["interfaces"][0]
+        self.assertEqual(item["mode"], "script")
+        self.assertEqual(item["steps"][0]["op"], "update")
+        self.assertEqual(item["output_count"], 1)
+
+    def test_list_omits_steps_for_table_and_custom(self):
+        self.create([{"op": "query", "tool_name": "query_a"}, self.op()])
+        items = {item["name"]: item for item in self.client.get(
+            "/api/database-connections/onto_material/interfaces").json()["interfaces"]}
+        self.assertEqual(items["query_a"]["mode"], "table")
+        self.assertNotIn("steps", items["query_a"])
+        self.assertEqual(items["tx_confirm_arrival"]["mode"], "script")
+
+    def test_summary_by_mode_and_total_identity(self):
+        self.create([{"op": "query", "tool_name": "query_a"}, self.op()])
+        item = self.client.get("/api/database-interfaces/summary").json()["connections"][0]
+        self.assertEqual(item["total"], 2)
+        self.assertEqual(item["by_mode"], {"table": 1, "custom": 0, "script": 1})
+        self.assertEqual(sum(item["by_mode"].values()), item["total"])
+        self.assertEqual(item["by_op"]["query"], 1)
+
+    def test_delete_script_keeps_other_modes_intact(self):
+        """删除事务接口不影响同连接的表/自定义接口与计数口径（US5）。"""
+        custom = {
+            "op": "query", "mode": "custom", "tables": ["purchase_record"],
+            "statement": "SELECT purchaseOrderId FROM purchase_record LIMIT 10",
+            "output_columns": [{"name": "purchaseOrderId", "type": "string"}],
+            "tool_name": "query_summary",
+        }
+        self.create([{"op": "query", "tool_name": "query_a"}, custom, self.op()])
+        self.assertEqual(self.summary()["by_mode"], {"table": 1, "custom": 1, "script": 1})
+
+        r = self.client.delete(
+            "/api/database-connections/onto_material/interfaces/tx_confirm_arrival")
+        self.assertEqual(r.status_code, 200, r.text)
+
+        after = self.summary()
+        self.assertEqual(after["total"], 2)
+        self.assertEqual(after["by_mode"], {"table": 1, "custom": 1, "script": 0})
+        self.assertEqual(after["by_op"], {"query": 1, "create": 0, "update": 0, "delete": 0})
+        self.assertEqual(sorted(item["name"] for item in self.client.get(
+            "/api/database-connections/onto_material/interfaces").json()["interfaces"]),
+            ["query_a", "query_summary"])
+
+    def test_write_failure_returns_500_and_keeps_old_file(self):
+        """落盘失败（磁盘/权限）→ 500，旧清单保持原样（原子替换失败不产生半写）。"""
+        self.create([{"op": "query", "tool_name": "query_a"}])
+        path = Path(service.INTERFACES_FILE)
+        before = path.read_text(encoding="utf-8")
+
+        with patch.object(service.fs_store, "write_yaml", side_effect=OSError("disk full")):
+            r = self.client.post("/api/database-connections/onto_material/interfaces",
+                                 json={"ops": [self.op()]})
+
+        self.assertEqual(r.status_code, 500, r.text)
+        self.assertEqual(path.read_text(encoding="utf-8"), before)
+
+    def summary(self) -> dict:
+        return self.client.get("/api/database-interfaces/summary").json()["connections"][0]
+
+    def test_regenerate_script_400(self):
+        self.create([self.op()])
+        r = self.client.post(
+            "/api/database-connections/onto_material/interfaces/tx_confirm_arrival/regenerate")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("不支持重新生成", r.json()["message"])
+
+
 class ConnectionCascadeCase(unittest.TestCase):
     """连接改名/删除的级联（FR-011）：走真实 service 路径，只把两个清单文件重定向。"""
 

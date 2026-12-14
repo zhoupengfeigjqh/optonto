@@ -9,7 +9,7 @@
  * `anyOf[].required` = 至少传一个（OR，只支持一组）；`limit` / `offset` 是生成器追加的
  * 分页参数，不算业务入参（列表页的 `param_count` 也是这么排除的）。
  */
-import type { JsonSchemaNode } from '@/api/database-connections';
+import type { JsonSchemaNode, OpMode, ScriptStepInput } from '@/api/database-connections';
 
 /** 生成器追加的分页参数：不是业务入参，摘要里直接排除（列表页 param_count 同口径） */
 const PAGING_KEYS = ['limit', 'offset'];
@@ -65,4 +65,49 @@ export function describeRequirement(summary: SchemaSummary): string {
     if (group.length > 1) parts.push(`至少传一个：${group.join('/')}`);
   }
   return parts.length > 0 ? parts.join('；') : '全部可选';
+}
+
+// ─── 三种模式的展示口径（016）────────────────────────────────────────────────
+
+export const MODE_LABELS: Record<OpMode, string> = {
+  table: '表',
+  custom: '自定义',
+  script: '事务',
+};
+
+export const STEP_OP_LABELS: Record<ScriptStepInput['op'], string> = {
+  insert: '新增',
+  update: '修改',
+  delete: '删除',
+  query: '守卫查询',
+};
+
+export interface ScriptStepSummary {
+  /** 1 起的步骤序号（与后端错误文案里的「第 N 步」同口径） */
+  index: number;
+  op: ScriptStepInput['op'];
+  opLabel: string;
+  statement: string;
+  /** `影响 1 行` / `返回 1 行（0=必须不存在）`；缺失时给「未声明」 */
+  expectation: string;
+}
+
+/** 事务详情投影：列表只给 `{op, statement, expect_*}`，这里补序号与中文口径 */
+export function summarizeScriptSteps(steps?: ScriptStepInput[] | null): ScriptStepSummary[] {
+  return (steps ?? []).map((step, position) => {
+    const write = step.op !== 'query';
+    const value = write ? step.expect_affected : step.expect_rows;
+    const expectation = value === undefined || value === null
+      ? '未声明'
+      : write
+        ? `影响 ${value} 行`
+        : `返回 ${value} 行${value === 0 ? '（必须不存在）' : ''}`;
+    return {
+      index: position + 1,
+      op: step.op,
+      opLabel: STEP_OP_LABELS[step.op] ?? step.op,
+      statement: step.statement,
+      expectation,
+    };
+  });
 }

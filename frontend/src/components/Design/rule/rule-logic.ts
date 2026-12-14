@@ -17,8 +17,8 @@ import { resolveOpType } from '../behavior-op-type';
 export function deriveDataSupplements(opts: {
   behavior: string;
   relatedFunctions: string[];
-  funcs: any[];
-  behaviors: any[];
+  funcs: { name: string; related_concepts?: string[] }[];
+  behaviors: { name: string; op_type?: string; related_concept?: string }[];
 }): string[] {
   const { behavior, relatedFunctions, funcs, behaviors } = opts;
   const usedConcepts = new Set<string>();

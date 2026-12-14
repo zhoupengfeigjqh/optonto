@@ -62,6 +62,7 @@
   仅用于标注，不阻断列表；连接/数据库不可达时**省略该字段**（缺省=未知，前端不得渲染成"已删除"），
   列表仍须正常返回，不得因表检查失败而整体报错；
 - 读文件失败（损坏）→ 500 错误体，`detail` 含解析原因；文件缺失 → `interfaces: []`。
+- **016 扩展（向后兼容）**：条目追加 `mode`（`table` / `custom` / `script`，恒返回）与 `steps`（**仅 script**），供详情展示与模式区分；`output_count` 对 script 只统计 `result.items.properties`。见 `specs/016-transactional-interface/contracts/rest-api.md` §7.1。
 
 ---
 
@@ -214,6 +215,7 @@
 {
   "connections": [
     { "connection": "onto_material", "total": 4,
+      "by_mode": { "table": 4, "custom": 0, "script": 0 },
       "by_op": { "query": 1, "create": 1, "update": 1, "delete": 1 } }
   ]
 }
@@ -221,7 +223,10 @@
 
 - 一次请求覆盖全部连接，供卡片计数（FR-009）；不得按连接逐个请求；
 - 无接口的连接可不返回，前端按 0 处理；
-- 文件损坏 → 500；文件缺失 → `connections: []`。
+- 文件损坏 → 500；文件缺失 → `connections: []`；
+- **016 扩展（向后兼容）**：追加 `by_mode {table,custom,script}`；`by_op` **只统计 `table` 模式**，
+  `total = table + custom + script`（否则 `mode=script` 会以 `op: query` 混进「查」的计数）。
+  见 `specs/016-transactional-interface/contracts/rest-api.md` §7.2。
 
 ### 7.2 POST `/api/database-connections/{name}/interfaces/{tool}/regenerate`
 

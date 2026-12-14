@@ -32,6 +32,7 @@ from decls import load_interface_decls
 from timeouts import MCP_CALL_TIMEOUT_S
 
 import sql_exec
+import tx_exec
 
 # 接口清单目录：compose 挂载 ./.data 只读进来（plan D2）
 CONFIG_DIR = Path(os.environ.get("BUSINESS_CONFIG_DIR") or Path(__file__).resolve().parent)
@@ -68,14 +69,31 @@ async def handle_call_tool(name: str, arguments: dict) -> list[TextContent]:
     return await _call_sql(decl, dict(arguments or {}))
 
 
+def _executor_of(decl: dict):
+    """按 ``sql.mode`` 选执行器：事务接口走 ``tx_exec``，其余仍是 ``sql_exec``（行为不变）。"""
+    mode = str((decl.get("sql") or {}).get("mode") or "table").strip().lower()
+    return tx_exec.execute if mode == "script" else sql_exec.execute
+
+
 async def _call_sql(decl: dict, args: dict):
-    """执行数据库接口：整段（含回读）在线程池里跑，外层 60s 兜底（spec FR-028）。"""
+    """执行数据库接口：整段（含回读/多步事务）在线程池里跑，外层 60s 兜底（spec FR-028）。"""
+    executor = _executor_of(decl)
+    deadline = tx_exec.TransactionDeadline(SQL_TIMEOUT) if executor is tx_exec.execute else None
+    options = {"deadline": deadline} if deadline else {}
     try:
         payload = await asyncio.wait_for(
-            asyncio.to_thread(sql_exec.execute, decl, args, CONFIG_DIR),
+            asyncio.to_thread(executor, decl, args, CONFIG_DIR, **options),
             timeout=SQL_TIMEOUT,
         )
+    except asyncio.CancelledError:
+        if deadline:
+            deadline.cancel()
+        raise
     except asyncio.TimeoutError:
+        if deadline and deadline.cancel():
+            raise RuntimeError(f"事务提交超时，结果不确定，请核对数据后再操作：{decl.get('name')}") from None
+        if deadline:
+            raise RuntimeError(f"事务执行超时（{SQL_TIMEOUT}s），已取消提交：{decl.get('name')}") from None
         raise RuntimeError(f"业务查询超时（{SQL_TIMEOUT}s）: {decl.get('name')}") from None
     return _respond(payload)
 

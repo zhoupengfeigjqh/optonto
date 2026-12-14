@@ -7,6 +7,7 @@
  * - `archived_rounds` → 刷新「前 N 轮已归档」徽标
  * 因此测试手段是「喂一段可控的 SSE 事件流，断言界面落到正确状态」。
  */
+import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
@@ -150,4 +151,19 @@ describe('ConversationChat 压缩相关 SSE 事件', () => {
 
     expect(await screen.findByText(/前 31 轮已归档/)).toBeTruthy();
   });
+});
+
+it('可以用空格选中、用回车取消助手回复并同步导出状态', async () => {
+  const user = userEvent.setup();
+  vi.mocked(api.getThread).mockResolvedValue(thread({ messages: [{ role: 'assistant', content: '库存分析' }] }));
+  setup();
+  const reply = await screen.findByRole('button', { name: /助手回复/ });
+  const exportButton = screen.getByRole('button', { name: /导出需求/ });
+  reply.focus();
+  await user.keyboard(' ');
+  expect(reply).toHaveAttribute('aria-pressed', 'true');
+  expect(exportButton).toBeEnabled();
+  await user.keyboard('{Enter}');
+  expect(reply).toHaveAttribute('aria-pressed', 'false');
+  expect(exportButton).toBeDisabled();
 });

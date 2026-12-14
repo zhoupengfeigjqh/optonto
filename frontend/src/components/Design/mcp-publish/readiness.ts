@@ -9,6 +9,8 @@
  * 在 MCPPublish.tsx 内联为 `e?.target?.server_url && e?.target?.tool_name`（仅真值判断，
  * 未 trim）——空白串会被前端判为就绪、后端判为未就绪，出现「能勾选、创建时 400」的漂移。
  */
+import { restrictedBehaviors } from '@/lib/behavior-scope';
+
 export interface EngineLike {
   behavior_name?: string;
   engine_type?: string;
@@ -20,17 +22,29 @@ export function isEngineReady(engine: EngineLike | null | undefined): boolean {
   if (!engine || typeof engine !== 'object') return false;
   const et = engine.engine_type;
   if (et && et !== 'MCP') return false;
-  const target = engine.target || {};
-  return Boolean(String(target.server_url ?? '').trim() && String(target.tool_name ?? '').trim());
+  const target = engine.target;
+  return typeof target?.server_url === 'string' && !!target.server_url.trim()
+    && typeof target.tool_name === 'string' && !!target.tool_name.trim();
 }
 
-/** 就绪行为名集合（可发布为工具的行为）。 */
-export function readyBehaviorNames(engines: EngineLike[] | null | undefined): Set<string> {
+export function groupEngines<T extends EngineLike>(engines: T[]): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
+  for (const engine of engines) {
+    const name = engine?.behavior_name;
+    if (!name?.trim()) continue;
+    const group = groups.get(name) ?? [];
+    group.push(engine);
+    groups.set(name, group);
+  }
+  return groups;
+}
+
+/** 与服务端 ready_behavior_names 一致，重复绑定无论先后均不发布。 */
+export function readyBehaviorNames(engines: EngineLike[] | null | undefined, entries: Parameters<typeof restrictedBehaviors>[0] = []): Set<string> {
+  const restricted = restrictedBehaviors(entries);
   const ready = new Set<string>();
-  for (const engine of engines || []) {
-    if (!isEngineReady(engine)) continue;
-    const name = engine.behavior_name;
-    if (name) ready.add(String(name));
+  for (const [name, matches] of groupEngines(engines ?? [])) {
+    if (matches.length === 1 && !restricted.has(name) && isEngineReady(matches[0])) ready.add(name);
   }
   return ready;
 }

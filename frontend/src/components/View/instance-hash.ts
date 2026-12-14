@@ -1,3 +1,5 @@
+import { isRecord } from '@/lib/values';
+
 /**
  * 实例身份哈希 —— 实例视图去重合并的唯一依据。
  *
@@ -22,19 +24,19 @@ export function cyrb53(str: string, seed = 0): string {
   return (h2 >>> 0).toString(16).padStart(8, '0') + (h1 >>> 0).toString(16).padStart(8, '0');
 }
 
-function normalizeValue(v: any): any {
+function normalizeValue(v: unknown): unknown {
   if (v === null || v === undefined) return undefined;
   if (Array.isArray(v)) {
     const arr = v.map(normalizeValue).filter(x => x !== undefined);
     return arr;
   }
-  if (typeof v === 'object') return normalizeRow(v);
+  if (isRecord(v)) return normalizeRow(v);
   return v;
 }
 
 /** 归一化一行：键排序 + 剔除空值键（递归）。 */
-export function normalizeRow(row: Record<string, any>): Record<string, any> {
-  const out: Record<string, any> = {};
+export function normalizeRow(row: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
   for (const k of Object.keys(row).sort()) {
     const nv = normalizeValue(row[k]);
     if (nv !== undefined) out[k] = nv;
@@ -46,7 +48,7 @@ export function normalizeRow(row: Record<string, any>): Record<string, any> {
  * 实例键 = 概念名:哈希。概念前缀保证不同概念同形行不合并。
  * 空行（归一化后无字段）返回 null —— 调用方丢弃，不入图。
  */
-export function instanceKey(conceptName: string, row: Record<string, any>): string | null {
+export function instanceKey(conceptName: string, row: Record<string, unknown>): string | null {
   const norm = normalizeRow(row);
   if (Object.keys(norm).length === 0) return null;
   return `${conceptName}:${cyrb53(JSON.stringify(norm))}`;

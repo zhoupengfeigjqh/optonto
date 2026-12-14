@@ -15,14 +15,43 @@
 """
 
 import uuid
+from functools import wraps
+from contextlib import contextmanager
+from threading import RLock
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
 from repositories import fs_store
+from services.ontology_publication import DEPLOY_FILES, publish_files, recover_publication
 
-# 部署单元的三个文件：版本存档 ↔ 部署目录 ↔ 备份 共用同一组，避免漏一个
-DEPLOY_FILES = ("ontology.yaml", "securities.yaml", "data_engines.yaml")
+# 分组锁固定内存用量，同一本体的核心进程读写共享同一把锁。
+_locks = tuple(RLock() for _ in range(64))
+
+
+@contextmanager
+def ontology_io(scenario_name: str, ontology_name: str, *, create: bool = False):
+    """同一本体的同步操作共享可重入文件锁，不跨 await。"""
+    with _locks[hash((scenario_name, ontology_name)) % len(_locks)]:
+        base = _ontology_dir(scenario_name, ontology_name)
+        if create:
+            fs_store.ensure_dir(base)
+        elif not fs_store.exists(base):
+            yield
+            return
+        with fs_store.publication_lock(base):
+            recover_publication(base)
+            yield
+
+
+def serialized_ontology_io(operation=None, *, create=False):
+    def decorate(fn):
+        @wraps(fn)
+        def run(scenario_name, ontology_name, *args, **kwargs):
+            with ontology_io(scenario_name, ontology_name, create=create):
+                return fn(scenario_name, ontology_name, *args, **kwargs)
+        return run
+    return decorate if operation is None else decorate(operation)
 
 
 def _ontology_dir(scenario_name: str, ontology_name: str) -> Path:
@@ -39,7 +68,9 @@ def versions_dir(scenario_name: str, ontology_name: str) -> Path:
 
 def version_dir(scenario_name: str, ontology_name: str, version: str) -> Path:
     """指定版本的存档目录。"""
-    return versions_dir(scenario_name, ontology_name) / version
+    directory = versions_dir(scenario_name, ontology_name) / version
+    recover_publication(directory)
+    return directory
 
 
 def backup_root(scenario_name: str, ontology_name: str) -> Path:
@@ -47,6 +78,7 @@ def backup_root(scenario_name: str, ontology_name: str) -> Path:
     return _ontology_dir(scenario_name, ontology_name) / "_backups"
 
 
+@serialized_ontology_io
 def version_exists(scenario_name: str, ontology_name: str, version: str) -> bool:
     """指定版本是否已完整存档（三个文件均存在才算）。"""
     vdir = version_dir(scenario_name, ontology_name, version)
@@ -69,6 +101,7 @@ def _human_span(seconds: int) -> str:
     return f"{seconds} 秒"
 
 
+@serialized_ontology_io
 def version_health(scenario_name: str, ontology_name: str, version: str) -> dict:
     """版本存档的健康状况：是否齐全、是否像「一次完整合并写出」。
 
@@ -101,12 +134,12 @@ def version_health(scenario_name: str, ontology_name: str, version: str) -> dict
     return {"exists": True, "stale": False, "reason": "", "spread_seconds": spread}
 
 
+@serialized_ontology_io
 def copy_ontology_to_deploy(scenario_name: str, ontology_name: str, version: str) -> None:
-    """把版本目录的三个文件原子换到部署目录，并把 ``deployed_version`` 一并写进 ontology.yaml。
+    """把版本目录的三个文件发布到部署目录，并把 ``deployed_version`` 一并写进 ontology.yaml。
 
     做法：先在部署目录下的临时目录里组装最终产物（复制三文件 → 回刷身份四元组 →
-    写 deployed_version），最后逐个 ``os.replace`` 落地。失败时部署目录保持原样，
-    不会出现「文件是新版、版本号是旧版」的半成品现场。
+    写 deployed_version），最后逐文件替换，遇到异常时从快照恢复。
 
     身份回刷放在这里而不是部署后的独立步骤：单独再写一次 yaml 会破坏原子性，
     且会与刚写入的 deployed_version 产生第二次写盘。
@@ -119,7 +152,8 @@ def copy_ontology_to_deploy(scenario_name: str, ontology_name: str, version: str
     staging = fs_store.ensure_dir(deploy_dir / f".staging-{uuid.uuid4().hex[:8]}")
     try:
         for fname in DEPLOY_FILES:
-            fs_store.copy_file(vdir / fname, staging / fname)
+            if not fs_store.copy_file(vdir / fname, staging / fname):
+                raise FileNotFoundError(vdir / fname)
 
         raw = fs_store.read_yaml(staging / "ontology.yaml")
         raw = raw if isinstance(raw, dict) else {}
@@ -139,12 +173,12 @@ def copy_ontology_to_deploy(scenario_name: str, ontology_name: str, version: str
         raw["metadata"] = meta
         fs_store.write_yaml(staging / "ontology.yaml", raw)
 
-        for fname in DEPLOY_FILES:
-            fs_store.replace_file(staging / fname, deploy_dir / fname)
+        publish_files(staging, deploy_dir)
     finally:
         fs_store.delete_tree(staging)
 
 
+@serialized_ontology_io
 def backup_deploy_to_version(
     scenario_name: str, ontology_name: str, version: str
 ) -> Optional[Path]:

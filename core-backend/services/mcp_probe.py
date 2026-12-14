@@ -13,11 +13,10 @@ target）仍是 SSE 端点。每次探询建连即关、不缓存会话：anyio 
 """
 
 import asyncio
-import json
 import logging
 from urllib.parse import urlparse
 
-from services.mcp_contract_bridge import MCP_CALL_TIMEOUT_S, envelope_data_schema
+from services.mcp_contract_bridge import MCP_CALL_TIMEOUT_S, envelope_data_schema, tool_payload
 
 logger = logging.getLogger(__name__)
 
@@ -83,10 +82,6 @@ async def _with_session(url: str, headers: dict | None, fn, timeout_s: float = M
             return await fn(session)
 
 
-def _text_content(result) -> str:
-    return "".join(getattr(c, "text", "") or "" for c in (getattr(result, "content", None) or []))
-
-
 def shape_tool(tool) -> dict:
     """工具整形：中文名权威源是协议 Tool.title，老 SDK 只投影了 ``inputSchema['x-title']``。"""
     schema = getattr(tool, "inputSchema", None) or {}
@@ -127,18 +122,7 @@ async def call_tool(url: str, tool_name: str, arguments: dict | None = None,
             session.call_tool(tool_name, arguments or {}), timeout=timeout_s)
 
     result = await _with_session(url, headers, _do, timeout_s)
-    if getattr(result, "isError", False):
-        detail = _text_content(result)[:300]
-        raise RuntimeError(f"工具报错: {detail or '未知错误'}")
-
-    text = _text_content(result)
-    if not text:
-        structured = getattr(result, "structuredContent", None)
-        return structured if structured is not None else text
-    try:
-        return json.loads(text)
-    except (ValueError, TypeError):
-        return text
+    return tool_payload(result)
 
 
 # ─── 对外语义层（路由薄壳只做 HTTP 映射，逻辑留在这里以便脱离 FastAPI 测试）──────

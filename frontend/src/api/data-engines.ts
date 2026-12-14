@@ -36,8 +36,23 @@ export const getDataEngines = (ontologyId: string) =>
 export const createDataEngine = (ontologyId: string, data: DataEngine) =>
   request<DataEngine>(`/api/ontologies/${ontologyId}/data-engines`, { method: 'POST', body: JSON.stringify(data) });
 
+export const deleteDataEngine = (ontologyId: string, name: string) =>
+  request<{ message: string }>(`/api/ontologies/${ontologyId}/data-engines/${encodeURIComponent(name)}`, { method: 'DELETE' });
+
 export const updateDataEngine = (ontologyId: string, name: string, data: DataEngine) =>
   request<DataEngine>(`/api/ontologies/${ontologyId}/data-engines/${encodeURIComponent(name)}`, { method: 'PUT', body: JSON.stringify(data) });
+
+export interface MappingAnalysis {
+  status: string;
+  message: string;
+  issues: string[];
+}
+
+export interface BehaviorResult {
+  success: boolean;
+  data: unknown;
+  error: { code: string; message: string } | null;
+}
 
 export const analyzeMapping = (ontologyId: string, name: string, body?: {
   onto_input_fields: string[];
@@ -45,14 +60,14 @@ export const analyzeMapping = (ontologyId: string, name: string, body?: {
   onto_output_fields: string[];
   target_output_fields: string[];
 }) =>
-  request<{ input_mapping: Record<string,string>; output_mapping: Record<string,string>; status: string; message: string; issues: string[] }>(
+  request<MappingAnalysis & { input_mapping: Record<string, string>; output_mapping: Record<string, string> }>(
     `/api/ontologies/${ontologyId}/data-engines/${encodeURIComponent(name)}/analyze-mapping`,
     { method: 'POST', body: body ? JSON.stringify(body) : undefined }
   );
 
-export const callBehavior = (ontologyId: string, name: string, params: Record<string, any>) =>
+export const callBehavior = (ontologyId: string, name: string, params: Record<string, unknown>) =>
   // 统一信封（2026-12-04）：失败是 success=false + error，不再有 status_code/headers
-  request<{ success: boolean; data: any; error: { code: string; message: string } | null }>(
+  request<BehaviorResult>(
     `/api/ontologies/${ontologyId}/behaviors/${encodeURIComponent(name)}/call`,
     { method: 'POST', body: JSON.stringify({ params }) }
   );

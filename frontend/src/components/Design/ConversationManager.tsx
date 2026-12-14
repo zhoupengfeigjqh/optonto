@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { errorMessage } from '@/lib/values';
+import { useId, useEffect, useMemo, useState } from 'react';
 import { Button, Table, Modal, message, Space, Tag, Input, Spin, Select, Alert } from 'antd';
 import { PlusOutlined, DeleteOutlined, MessageOutlined, EditOutlined, CheckOutlined, CloseOutlined } from '@ant-design/icons';
 import {
@@ -17,6 +18,7 @@ import {
 interface Props { activeTab?: string; initialThreadId?: string | null; scenarioName?: string; ontologyName?: string; }
 
 export default function ConversationManager({ activeTab, initialThreadId, scenarioName, ontologyName }: Props) {
+  const formId = useId();
   const [threads, setThreads] = useState<ThreadSummary[]>([]);
   const [loading, setLoading] = useState(false);
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
@@ -44,7 +46,7 @@ export default function ConversationManager({ activeTab, initialThreadId, scenar
       if (ontologyName) params.set('ontology', ontologyName);
       const list = await getThreads(params.toString());
       setThreads(list);
-    } catch (e: any) { message.error('加载对话列表失败: ' + e.message); } finally { setLoading(false); }
+    } catch (e) { message.error('加载对话列表失败: ' + errorMessage(e)); } finally { setLoading(false); }
   };
 
   useEffect(() => { if (activeTab === 'requirements') load(); }, [activeTab, scenarioName, ontologyName]);
@@ -69,11 +71,11 @@ export default function ConversationManager({ activeTab, initialThreadId, scenar
         setRefOptions(toSelectOptions(res.candidates, excluded));
         setMaxRefCount(res.max_count || 20);
       })
-      .catch((e: any) => {
+      .catch((e: unknown) => {
         if (cancelled) return;
         setRefOptions([]);
         setRefLoadFailed(true);
-        message.error(`${REF_LOAD_FAILED_TEXT}: ${e.message}`);
+        message.error(`${REF_LOAD_FAILED_TEXT}: ${errorMessage(e)}`);
       })
       .finally(() => { if (!cancelled) setRefLoading(false); });
     return () => { cancelled = true; };
@@ -98,7 +100,7 @@ export default function ConversationManager({ activeTab, initialThreadId, scenar
         refs.length ? refs : undefined,
       );
       setActiveThreadId(thread.id);
-    } catch (e: any) { message.error('创建失败: ' + e.message); } finally { setCreating(false); }
+    } catch (e) { message.error('创建失败: ' + errorMessage(e)); } finally { setCreating(false); }
   };
 
   /**
@@ -125,9 +127,9 @@ export default function ConversationManager({ activeTab, initialThreadId, scenar
         return;
       }
       await doCreate();
-    } catch (e: any) {
+    } catch (e) {
       // 预检失败不自动创建：否则会绕过冲突与超限校验
-      message.error('预检失败: ' + e.message);
+      message.error('预检失败: ' + errorMessage(e));
     } finally {
       setPrechecking(false);
     }
@@ -139,7 +141,7 @@ export default function ConversationManager({ activeTab, initialThreadId, scenar
       content: <span style={{color:'#ef4444'}}>删除后不可恢复，确定要删除吗？</span>,
       okText: '确认删除', cancelText: '取消', okButtonProps: { danger: true },
       onOk: async () => {
-        try { await deleteThread(id); message.success('已删除'); await load(); } catch (e: any) { message.error(e.message); }
+        try { await deleteThread(id); message.success('已删除'); await load(); } catch (e) { message.error(errorMessage(e)); }
       },
     });
   };
@@ -156,7 +158,7 @@ export default function ConversationManager({ activeTab, initialThreadId, scenar
       message.success('已重命名');
       setEditingTitle(null);
       await load();
-    } catch (e: any) { message.error(e.message); }
+    } catch (e) { message.error(errorMessage(e)); }
   };
 
   const selectOptions = useMemo(
@@ -175,21 +177,21 @@ export default function ConversationManager({ activeTab, initialThreadId, scenar
         if (editingTitle === r.id) {
           return (
             <Space.Compact style={{ width: '100%' }}>
-              <Input size="small" value={editValue} onChange={e => setEditValue(e.target.value)}
+              <Input aria-label="对话标题" size="small" value={editValue} onChange={e => setEditValue(e.target.value)}
                 onPressEnter={() => handleRename(r.id)}
                 className="bg-dark-bg border-dark-border text-text-primary" autoFocus />
-              <Button type="link" size="small" icon={<CheckOutlined />} onClick={() => handleRename(r.id)}
+              <Button type="link" size="small" aria-label="保存对话标题" icon={<CheckOutlined />} onClick={() => handleRename(r.id)}
                 style={{ color: '#10b981', height: 24, width: 24 }} />
-              <Button type="link" size="small" icon={<CloseOutlined />} onClick={handleCancelEdit}
+              <Button type="link" size="small" aria-label="取消编辑标题" icon={<CloseOutlined />} onClick={handleCancelEdit}
                 style={{ color: '#ef4444', height: 24, width: 24 }} />
             </Space.Compact>
           );
         }
         return (
-          <span className="text-text-primary cursor-pointer hover:text-accent-blue"
+          <button type="button" className="text-left text-text-primary hover:text-accent-blue focus-visible:ring-2 focus-visible:ring-blue-400"
             onClick={() => setActiveThreadId(r.id)}>
             {v || '未命名对话'}
-          </span>
+          </button>
         );
       },
     },
@@ -201,12 +203,12 @@ export default function ConversationManager({ activeTab, initialThreadId, scenar
       render: (v: string) => <Tag color={v === 'documented' ? 'green' : 'blue'}>{v === 'documented' ? '已生成文档' : '探索中'}</Tag> },
     {
       title: '操作', key: 'actions', width: 180,
-      render: (_: any, r: ThreadSummary) => (
+      render: (_: unknown, r: ThreadSummary) => (
         <Space>
           <Button type="link" size="small" icon={<MessageOutlined />} onClick={() => setActiveThreadId(r.id)}>对话</Button>
           <Button type="link" size="small" icon={<EditOutlined />}
             onClick={() => { setEditingTitle(r.id); setEditValue(r.title); }}>编辑</Button>
-          <Button type="link" size="small" danger icon={<DeleteOutlined />} onClick={() => handleDelete(r.id)} />
+          <Button type="link" size="small" danger aria-label="删除对话" icon={<DeleteOutlined />} onClick={() => handleDelete(r.id)} />
         </Space>
       ),
     },
@@ -242,8 +244,9 @@ export default function ConversationManager({ activeTab, initialThreadId, scenar
         cancelButtonProps={{ disabled: prechecking }}
       >
         <div className="py-3">
-          <label className="text-text-secondary text-sm block mb-2">版本号</label>
+          <label htmlFor={formId + "-version"} className="text-text-secondary text-sm block mb-2">版本号</label>
           <Input
+            id={formId + "-version"}
             placeholder="例如：v1.0"
             value={newVersion}
             onChange={e => setNewVersion(e.target.value)}
@@ -256,12 +259,13 @@ export default function ConversationManager({ activeTab, initialThreadId, scenar
 
         <div className="pb-1">
           <div className="flex items-center justify-between mb-2">
-            <label className="text-text-secondary text-sm">引用存量本体（可选）</label>
+            <label htmlFor={formId + "-refs"} className="text-text-secondary text-sm">引用存量本体（可选）</label>
             {selectedRefs.length > 0 && (
               <span className="text-text-muted text-xs">已选 {selectedRefs.length} / {maxRefCount}</span>
             )}
           </div>
           <Select
+            id={formId + "-refs"}
             mode="multiple"
             allowClear
             style={{ width: '100%' }}

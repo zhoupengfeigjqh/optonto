@@ -1,5 +1,6 @@
 'use client';
 
+import { errorMessage } from '@/lib/values';
 import { useEffect, useMemo, useState } from 'react';
 import { Button, Table, Modal, message, Tag, Space, Tooltip, Select } from 'antd';
 import { EyeOutlined, DeleteOutlined } from '@ant-design/icons';
@@ -31,7 +32,7 @@ export default function RequirementSummary({ ontologyId: _oid, activeTab, scenar
     try {
       const list = await listRequirements(scenarioName, ontologyName);
       setItems(list);
-    } catch (e: any) { message.error('加载失败: ' + e.message); } finally { setLoading(false); }
+    } catch (e) { message.error('加载失败: ' + errorMessage(e)); } finally { setLoading(false); }
   };
 
   // 切换场景/本体时重新加载，并把筛选重置为「全部」（旧上下文的版本号在此无意义）
@@ -69,7 +70,7 @@ export default function RequirementSummary({ ontologyId: _oid, activeTab, scenar
       okText: '确认删除', cancelText: '取消', okButtonProps: { danger: true },
       onOk: async () => {
         try { await deleteRequirementFile(threadId, filename); message.success('已删除'); await load(); }
-        catch (e: any) { message.error(e.message); }
+        catch (e) { message.error(errorMessage(e)); }
       },
     });
   };
@@ -103,7 +104,7 @@ export default function RequirementSummary({ ontologyId: _oid, activeTab, scenar
       ) },
     {
       title: '操作', key: 'actions', width: 140,
-      render: (_: any, r: RequirementItem) => (
+      render: (_: unknown, r: RequirementItem) => (
         <Space>
           <Button type="link" size="small" icon={<EyeOutlined />} onClick={() => setViewing({ threadId: r.thread_id, filename: r.filename, scenarioName: r.scenario_name, ontologyName: r.ontology_name })}>查看</Button>
           <Button type="link" size="small" danger icon={<DeleteOutlined />} onClick={() => handleDelete(r.thread_id, r.filename)} />

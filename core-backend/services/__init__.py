@@ -5,12 +5,15 @@
 """
 
 import hashlib
+import uuid
 import re
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
 from config import ONTO_MARKET_DIR
+from services.ontology_publication import STATE, publish_files as _publish_files
+from services.ontology_versions import serialized_ontology_io
 from errors import InternalError
 from repositories import fs_store
 from schemas import DataEngineItem, OntologyData, SecurityItem
@@ -199,9 +202,10 @@ def _mtime_ns(path: Path) -> int:
 # 按 (scenario, ontology) 缓存解析结果，ontology.yaml + data_engines.yaml + securities.yaml 三 mtime 失效。
 # 与 agent-backend OntologyGateway 的缓存语义一致；本进程保存时主动失效（见 save/write_yaml_raw），
 # mtime 同时兜底进程外编辑（手动改文件、git pull）。
-_ontology_cache: dict[tuple[str, str], tuple[int, int, int, OntologyData]] = {}
+_ontology_cache: dict[tuple[str, str], tuple[int, int, int, int, OntologyData]] = {}
 
 
+@serialized_ontology_io
 def load_ontology_data(scenario_name: str, ontology_name: str) -> OntologyData:
     """Load ontology data from YAML file. Returns empty data if file doesn't exist.
 
@@ -212,11 +216,13 @@ def load_ontology_data(scenario_name: str, ontology_name: str) -> OntologyData:
     yaml_mtime = _mtime_ns(get_yaml_path(scenario_name, ontology_name))
     engines_mtime = _mtime_ns(_get_data_engines_path(scenario_name, ontology_name))
     securities_mtime = _mtime_ns(_get_securities_path(scenario_name, ontology_name))
+    publication_mtime = _mtime_ns(get_ontology_dir(scenario_name, ontology_name) / STATE)
+    fingerprint = (yaml_mtime, engines_mtime, securities_mtime, publication_mtime)
     hit = _ontology_cache.get(key)
-    if hit and hit[0] == yaml_mtime and hit[1] == engines_mtime and hit[2] == securities_mtime:
-        return hit[3].model_copy(deep=True)
+    if hit and hit[:4] == fingerprint:
+        return hit[4].model_copy(deep=True)
     data = _load_ontology_data_uncached(scenario_name, ontology_name)
-    _ontology_cache[key] = (yaml_mtime, engines_mtime, securities_mtime, data)
+    _ontology_cache[key] = (*fingerprint, data)
     return data.model_copy(deep=True)
 
 
@@ -291,19 +297,21 @@ def _write_split_files(directory: Path, ontology_dict: dict, engines: list, secu
     )
 
 
+@serialized_ontology_io(create=True)
 def save_ontology_data(scenario_name: str, ontology_name: str, data: OntologyData) -> None:
     """Save ontology data to YAML file."""
-    ensure_ontology_dir(scenario_name, ontology_name)
-    ontology_dict, engines, securities = _prepare_split_output(data, scenario_name, ontology_name)
-    _write_split_files(get_ontology_dir(scenario_name, ontology_name), ontology_dict, engines, securities)
+    directory = ensure_ontology_dir(scenario_name, ontology_name)
+    _save_bundle(directory, scenario_name, ontology_name, data)
     _invalidate_ontology_cache(scenario_name, ontology_name)
 
 
+@serialized_ontology_io
 def read_yaml_raw(scenario_name: str, ontology_name: str) -> Optional[str]:
     """Read YAML file content as raw string."""
     return fs_store.read_text_if_exists(get_yaml_path(scenario_name, ontology_name))
 
 
+@serialized_ontology_io(create=True)
 def write_yaml_raw(scenario_name: str, ontology_name: str, content: str) -> None:
     """Write raw YAML string to file, then parse and return the structured data."""
     ensure_ontology_dir(scenario_name, ontology_name)
@@ -315,7 +323,6 @@ def write_yaml_raw(scenario_name: str, ontology_name: str, content: str) -> None
 # 三种写盘语义各自独立，实现见 services.ontology_versions（部署绝不改写版本存档）。
 # 本模块只保留需要「本体数据组装」的两步（写入存档、读取存档），对外符号在此转发。
 from services.ontology_versions import (  # noqa: E402  （包内转发，避开初始化顺序）
-    DEPLOY_FILES as _DEPLOY_FILES,
     backup_deploy_to_version,
     copy_ontology_to_deploy,
     version_dir as _get_version_dir,
@@ -324,6 +331,7 @@ from services.ontology_versions import (  # noqa: E402  （包内转发，避开
 )
 
 
+@serialized_ontology_io(create=True)
 def save_ontology_version(scenario_name: str, ontology_name: str, version: str, data: OntologyData) -> None:
     """将合并后的本体数据保存到 ontology_versions/{version}/ 三个 yaml 文件。
 
@@ -333,16 +341,21 @@ def save_ontology_version(scenario_name: str, ontology_name: str, version: str, 
     的版本目录（``version_exists`` 要求三文件齐全，半成品会被判成不存在，进而被反复覆盖）。
     """
     vdir = fs_store.ensure_dir(_get_version_dir(scenario_name, ontology_name, version))
-    staging = fs_store.ensure_dir(vdir / ".staging")
+    _save_bundle(vdir, scenario_name, ontology_name, data)
+
+
+def _save_bundle(directory: Path, scenario_name: str, ontology_name: str, data: OntologyData) -> None:
+    """编辑保存与版本存档使用相同的快照和失败恢复逻辑。"""
+    staging = fs_store.ensure_dir(directory / f".staging-{uuid.uuid4().hex}")
     try:
         ontology_dict, engines, securities = _prepare_split_output(data, scenario_name, ontology_name)
         _write_split_files(staging, ontology_dict, engines, securities)
-        for fname in _DEPLOY_FILES:
-            fs_store.replace_file(staging / fname, vdir / fname)
+        _publish_files(staging, directory)
     finally:
         fs_store.delete_tree(staging)
 
 
+@serialized_ontology_io
 def load_ontology_version(scenario_name: str, ontology_name: str, version: str) -> OntologyData:
     """从 ontology_versions/{version}/ 读取三个 yaml 文件，合并为 OntologyData。
 
@@ -374,11 +387,13 @@ def list_ontology_yaml_files(scenario_name: str, ontology_name: str) -> list[dic
 # ─── 接口层可用的本体文件原语（本模块 = 本体领域存储出口；router MUST NOT 直连 repositories）───
 
 
+@serialized_ontology_io
 def ontology_yaml_text(scenario_name: str, ontology_name: str) -> Optional[str]:
     """部署 ontology.yaml 的原始文本；文件不存在返回 None。"""
     return fs_store.read_text_if_exists(get_yaml_path(scenario_name, ontology_name))
 
 
+@serialized_ontology_io
 def read_ontology_yaml_dict(scenario_name: str, ontology_name: str) -> dict:
     """部署 ontology.yaml 解析为 dict（不存在 / 非映射 → 空 dict）。"""
     path = get_yaml_path(scenario_name, ontology_name)
@@ -388,6 +403,7 @@ def read_ontology_yaml_dict(scenario_name: str, ontology_name: str) -> dict:
     return raw if isinstance(raw, dict) else {}
 
 
+@serialized_ontology_io(create=True)
 def write_ontology_yaml_dict(scenario_name: str, ontology_name: str, raw: dict) -> None:
     """写回部署 ontology.yaml（仅用于 metadata 级改动，如 deployed_version）。
 
@@ -397,6 +413,7 @@ def write_ontology_yaml_dict(scenario_name: str, ontology_name: str, raw: dict) 
     _invalidate_ontology_cache(scenario_name, ontology_name)
 
 
+@serialized_ontology_io
 def deployed_version_of(scenario_name: str, ontology_name: str) -> str:
     """当前部署版本（``ontology.yaml.metadata.deployed_version``）；无则空串。
 

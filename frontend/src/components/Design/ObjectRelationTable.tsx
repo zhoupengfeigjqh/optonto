@@ -6,6 +6,7 @@
  * 与概念关系表的区别：对象关系有基数（cardinality），关系类型为 5 值可多选
  * （大驼峰，2026-10-19 起）；概念关系见 `ConceptRelationTable.tsx`。
  */
+import { errorMessage } from '@/lib/values';
 import { useEffect, useState } from 'react';
 import { Button, Input, Select, Modal, message, Space } from 'antd';
 import { PlusOutlined, DeleteOutlined, EditOutlined, CheckOutlined, CloseOutlined } from '@ant-design/icons';
@@ -36,7 +37,7 @@ export default function ObjectRelationTable({ ontologyId, activeTab }: Props) {
   const [concepts, setConcepts] = useState<Concept[]>([]);
   const [loading, setLoading] = useState(false);
   const [editingKey, setEditingKey] = useState('');
-  const [editData, setEditData] = useState<Record<string, any>>({});
+  const [editData, setEditData] = useState<Partial<ObjectRelation>>({});
   const { pagination, goToRow } = useTablePagination();
 
   const load = async () => {
@@ -44,7 +45,7 @@ export default function ObjectRelationTable({ ontologyId, activeTab }: Props) {
     try {
       const [relList, conList] = await Promise.all([getObjectRelations(ontologyId), getConcepts(ontologyId)]);
       setObjectRelations(relList); setConcepts(conList);
-    } catch (e: any) { message.error('加载失败: ' + e.message); } finally { setLoading(false); }
+    } catch (e) { message.error('加载失败: ' + errorMessage(e)); } finally { setLoading(false); }
   };
 
   useEffect(() => { if (activeTab === 'relations') load(); }, [ontologyId, activeTab]);
@@ -90,7 +91,7 @@ export default function ObjectRelationTable({ ontologyId, activeTab }: Props) {
       return;
     }
     try {
-      const data = { name: editData.name.trim(), title: editData.title?.trim() || '', source: editData.source, target: editData.target, cardinality: editData.cardinality, relation_type: editData.relation_type || [], source_attr: editData.source_attr, target_attr: editData.target_attr, description: editData.description?.trim() || '' };
+      const data = { name: editData.name.trim(), title: editData.title?.trim() || '', source: editData.source, target: editData.target, cardinality: editData.cardinality || '1:N', relation_type: editData.relation_type || [], source_attr: editData.source_attr, target_attr: editData.target_attr, description: editData.description?.trim() || '' };
       const isNew = editingKey === '__new__';
       if (isNew) {
         // 判重以三元组为准：关系名允许重复，但「源 + 名 + 目标」必须唯一
@@ -103,7 +104,7 @@ export default function ObjectRelationTable({ ontologyId, activeTab }: Props) {
         message.success('对象关系已更新');
       }
       setEditingKey(''); setEditData({}); await load();
-    } catch (e: any) { message.error(e.message); }
+    } catch (e) { message.error(errorMessage(e)); }
   };
 
   const handleDelete = (record: ObjectRelation) => {
@@ -114,12 +115,12 @@ export default function ObjectRelationTable({ ontologyId, activeTab }: Props) {
         try {
           await deleteObjectRelation(ontologyId, { name: record.name, source: record.source, target: record.target });
           message.success('对象关系已删除'); await load();
-        } catch (e: any) { message.error(e.message); }
+        } catch (e) { message.error(errorMessage(e)); }
       },
     });
   };
 
-  const renderCell = (val: any, record: ObjectRelation, dataIndex: string, render?: (v: any) => any) => {
+  const renderCell = <V extends React.ReactNode,>(val: V, record: ObjectRelation, dataIndex: string, render?: (v: V) => React.ReactNode) => {
     const editing = isEditing(record);
     const isNew = editingKey === '__new__' && record.name === '__new__';
     if (!editing && !isNew) return render ? render(val) : (val || '-');
@@ -174,7 +175,7 @@ export default function ObjectRelationTable({ ontologyId, activeTab }: Props) {
   };
 
   const dataSource = objectRelations.map(r => ({ ...r, _key: relationKey(r) }));
-  if (editingKey === '__new__') dataSource.push({ _key: '__new__', name: '__new__', title: '', source: '', target: '', cardinality: '1:N', relation_type: [], source_attr: '', target_attr: '', description: '' } as any);
+  if (editingKey === '__new__') dataSource.push({ _key: '__new__', name: '__new__', title: '', source: '', target: '', cardinality: '1:N', relation_type: [], source_attr: '', target_attr: '', description: '' });
 
   // 展示：源.源属性 = 目标.目标属性（中文展示名，yaml 仍存英文名）
   const linkAttrText = (r: ObjectRelation) => {
@@ -188,17 +189,17 @@ export default function ObjectRelationTable({ ontologyId, activeTab }: Props) {
   };
 
   const columns = [
-    { title: '英文名称', dataIndex: 'name', key: 'name', width: 100, render: (v: any, r: ObjectRelation) => renderCell(v, r, 'name') },
-    { title: '中文名称', dataIndex: 'title', key: 'title', width: 100, render: (v: any, r: ObjectRelation) => renderCell(v, r, 'title', (v2: string) => v2 || '-') },
-    { title: '源概念', dataIndex: 'source', key: 'source', width: 100, render: (v: any, r: ObjectRelation) => renderCell(v, r, 'source', (v2: string) => concepts.find(c => c.name === v2)?.title || v2 || '-') },
-    { title: '目标概念', dataIndex: 'target', key: 'target', width: 100, render: (v: any, r: ObjectRelation) => renderCell(v, r, 'target', (v2: string) => concepts.find(c => c.name === v2)?.title || v2 || '-') },
-    { title: '基数', dataIndex: 'cardinality', key: 'cardinality', width: 65, render: (v: any, r: ObjectRelation) => renderCell(v, r, 'cardinality', (v2: string) => <span className="text-accent-blue">{v2}</span>) },
-    { title: '关系类型', dataIndex: 'relation_type', key: 'relation_type', width: 150, ellipsis: true, render: (v: any, r: ObjectRelation) => renderCell(v, r, 'relation_type', (list: string[]) => list?.length ? list.join(', ') : '-') },
-    { title: '关联概念属性', dataIndex: 'link_attr', key: 'link_attr', width: 220, ellipsis: true, render: (v: any, r: ObjectRelation) => renderCell(v, r, 'link_attr', () => linkAttrText(r)) },
-    { title: '描述', dataIndex: 'description', key: 'description', width: 200, ellipsis: true, render: (v: any, r: ObjectRelation) => renderCell(v, r, 'description') },
+    { title: '英文名称', dataIndex: 'name', key: 'name', width: 100, render: (v: string, r: ObjectRelation) => renderCell(v, r, 'name') },
+    { title: '中文名称', dataIndex: 'title', key: 'title', width: 100, render: (v: string, r: ObjectRelation) => renderCell(v, r, 'title', (v2: string) => v2 || '-') },
+    { title: '源概念', dataIndex: 'source', key: 'source', width: 100, render: (v: string, r: ObjectRelation) => renderCell(v, r, 'source', (v2: string) => concepts.find(c => c.name === v2)?.title || v2 || '-') },
+    { title: '目标概念', dataIndex: 'target', key: 'target', width: 100, render: (v: string, r: ObjectRelation) => renderCell(v, r, 'target', (v2: string) => concepts.find(c => c.name === v2)?.title || v2 || '-') },
+    { title: '基数', dataIndex: 'cardinality', key: 'cardinality', width: 65, render: (v: string, r: ObjectRelation) => renderCell(v, r, 'cardinality', (v2: string) => <span className="text-accent-blue">{v2}</span>) },
+    { title: '关系类型', dataIndex: 'relation_type', key: 'relation_type', width: 150, ellipsis: true, render: (v: string[], r: ObjectRelation) => renderCell(v, r, 'relation_type', (list: string[]) => list?.length ? list.join(', ') : '-') },
+    { title: '关联概念属性', dataIndex: 'link_attr', key: 'link_attr', width: 220, ellipsis: true, render: (v: string, r: ObjectRelation) => renderCell(v, r, 'link_attr', () => linkAttrText(r)) },
+    { title: '描述', dataIndex: 'description', key: 'description', width: 200, ellipsis: true, render: (v: string, r: ObjectRelation) => renderCell(v, r, 'description') },
     {
       title: '操作', key: 'actions', width: 100,
-      render: (_: any, record: ObjectRelation) => {
+      render: (_: unknown, record: ObjectRelation) => {
         if (editingKey === relationKey(record) || (editingKey === '__new__' && record.name === '__new__')) {
           return <Space><Button type="link" size="small" icon={<CheckOutlined />} onClick={() => handleSave(record)} /><Button type="link" size="small" icon={<CloseOutlined />} onClick={handleCancel} /></Space>;
         }

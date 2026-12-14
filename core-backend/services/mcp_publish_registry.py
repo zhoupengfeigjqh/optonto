@@ -209,8 +209,8 @@ def compile_tools(ontology_id: str, kind: str, items: list[str]) -> tuple[str, l
         unready = [n for n in items if n not in ready]
         if unready:
             raise InvalidInputError(
-                f"行为未就绪（未完成数据引擎映射、无法调达下游，不能发布为工具）: {'、'.join(unready)}；"
-                f"请先在「数据引擎 → 接口映射」完成映射")
+                f"行为未就绪（映射缺失、重复或权限范围受限，不能发布为工具）: {'、'.join(unready)}；"
+                f"请检查「数据引擎 → API映射」和「权限控制」")
         category, note, concepts_of = CATEGORY_BEHAVIOR, _BEHAVIOR_ENVELOPE_NOTE, behavior_concept_names
     else:
         # ── 本体函数分支：取本体 functions 段，**编译**入参 schema（params → JSON Schema，

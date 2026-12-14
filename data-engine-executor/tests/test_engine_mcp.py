@@ -193,3 +193,29 @@ def test_envelope为success_data_error但形状不符报错(monkeypatch):
     de = _de(target={"server_url": "http://x/mcp", "tool_name": "t", "envelope": "success_data_error"})
     with pytest.raises(ValueError, match="target.envelope"):
         asyncio.run(executor._call_engine_mcp(de, {}))
+
+
+def test_duplicate_binding_never_dispatches_first_engine(monkeypatch):
+    data = {"behaviors": [{"name": "queryRawMaterial"}], "data_engines": [_de(), _de(name="second")]}
+    monkeypatch.setattr(executor.data_store, "load_ontology_data_by_id", lambda _: (data, "s", "o"))
+    monkeypatch.setattr(executor, "_mcp_call_tool", lambda *_a, **_kw: pytest.fail("unexpected dispatch"))
+    with pytest.raises(ValueError, match="多个数据引擎"):
+        asyncio.run(executor.execute_behavior("1", "queryRawMaterial", {}))
+
+
+def test_whitespace_target_is_not_callable(monkeypatch):
+    monkeypatch.setattr(executor, "_mcp_call_tool", lambda *_a, **_kw: pytest.fail("unexpected dispatch"))
+    with pytest.raises(ValueError, match="server_url"):
+        asyncio.run(executor._call_engine_mcp(_de(target={"server_url": " ", "tool_name": "tool"}), {}))
+
+
+@pytest.mark.parametrize("scope", ["disable", ["disable"], ["team"]])
+def test_behavior_scope_applies_to_engine_and_behavior_calls(monkeypatch, scope):
+    data = {"behaviors": [{"name": "queryRawMaterial"}], "data_engines": [_de()],
+            "securities": [{"action_name": "queryRawMaterial", "scope": scope}]}
+    monkeypatch.setattr(executor.data_store, "load_ontology_data_by_id", lambda _: (data, "s", "o"))
+    monkeypatch.setattr(executor, "_mcp_call_tool", lambda *_a, **_kw: pytest.fail("unexpected dispatch"))
+    with pytest.raises(ValueError, match="权限范围"):
+        asyncio.run(executor.execute_behavior("1", "queryRawMaterial", {}))
+    with pytest.raises(ValueError, match="权限范围"):
+        asyncio.run(executor.execute_engine("1", _de()["name"], {}))

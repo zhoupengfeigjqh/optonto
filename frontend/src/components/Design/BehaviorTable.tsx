@@ -1,5 +1,7 @@
 'use client';
 
+import { parseFieldMap, schemaFields } from './schema-field';
+import { errorMessage } from '@/lib/values';
 import { useEffect, useState } from 'react';
 import { Button, Input, Select, Modal, message, Space, Tag, Tooltip } from 'antd';
 import { PlusOutlined, DeleteOutlined, EditOutlined, CheckOutlined, CloseOutlined, CodeOutlined } from '@ant-design/icons';
@@ -11,12 +13,14 @@ import { validateBehaviorResponse } from './behavior-response';
 
 interface Props { ontologyId: string; activeTab?: string; }
 
+type BehaviorDraft = Partial<Omit<Behavior, 'params' | 'response'> & { params: string; response: string }>;
+
 export default function BehaviorTable({ ontologyId, activeTab }: Props) {
   const [behaviors, setBehaviors] = useState<Behavior[]>([]);
   const [concepts, setConcepts] = useState<Concept[]>([]);
   const [loading, setLoading] = useState(false);
   const [editingKey, setEditingKey] = useState('');
-  const [editData, setEditData] = useState<Record<string, any>>({});
+  const [editData, setEditData] = useState<BehaviorDraft>({});
   const [paramsEditorOpen, setParamsEditorOpen] = useState(false);
   const [responseEditorOpen, setResponseEditorOpen] = useState(false);
   const { pagination, goToRow } = useTablePagination();
@@ -26,7 +30,7 @@ export default function BehaviorTable({ ontologyId, activeTab }: Props) {
     try {
       const [behList, conList] = await Promise.all([getBehaviors(ontologyId), getConcepts(ontologyId)]);
       setBehaviors(behList); setConcepts(conList);
-    } catch (e: any) { message.error('加载失败: ' + e.message); } finally { setLoading(false); }
+    } catch (e) { message.error('加载失败: ' + errorMessage(e)); } finally { setLoading(false); }
   };
 
   useEffect(() => { if (activeTab === 'behaviors') load(); }, [ontologyId, activeTab]);
@@ -84,9 +88,9 @@ export default function BehaviorTable({ ontologyId, activeTab }: Props) {
     if (!editData.name?.trim()) { message.warning('请输入行为名称'); return; }
     let parsedParams: Record<string, unknown> = {};
     let parsedResponse: Record<string, unknown> = {};
-    try { parsedParams = JSON.parse(editData.params || '{}'); }
+    try { parsedParams = parseFieldMap(editData.params || '{}'); }
     catch { message.warning('接口参数 JSON 格式错误'); return; }
-    try { parsedResponse = JSON.parse(editData.response || '{}'); }
+    try { parsedResponse = parseFieldMap(editData.response || '{}'); }
     catch { message.warning('返回结构 JSON 格式错误'); return; }
     // 返回结构契约：result / affected_rows 按操作语义二选一（与后端同口径）
     const responseError = validateBehaviorResponse({
@@ -108,48 +112,48 @@ export default function BehaviorTable({ ontologyId, activeTab }: Props) {
         await updateBehavior(ontologyId, record.name, data); message.success('行为已更新');
       }
       setEditingKey(''); setEditData({}); await load();
-    } catch (e: any) { message.error(e.message); }
+    } catch (e) { message.error(errorMessage(e)); }
   };
 
   const handleDelete = (name: string) => {
     Modal.confirm({
       title: <span style={{color:'#fff'}}>确认删除</span>, content: <span style={{color:'#ef4444'}}>删除行为「<strong>{name}</strong>」后不可恢复，确定要删除吗？</span>,
       okText: '确认删除', cancelText: '取消', okButtonProps: { danger: true },
-      onOk: async () => { try { await deleteBehavior(ontologyId, name); message.success('行为已删除'); await load(); } catch (e: any) { message.error(e.message); } },
+      onOk: async () => { try { await deleteBehavior(ontologyId, name); message.success('行为已删除'); await load(); } catch (e) { message.error(errorMessage(e)); } },
     });
   };
 
-  const renderCell = (val: any, record: Behavior, dataIndex: string, render?: (v: any) => any) => {
+  const renderCell = <V extends React.ReactNode,>(val: V, record: Behavior, dataIndex: string, render?: (v: V) => React.ReactNode) => {
     const editing = isEditing(record) || isNewRow(record);
     if (!editing) return render ? render(val) : (val || '-');
 
-    const setF = (field: string) => (eOrVal: any) => {
-      const v = eOrVal?.target?.value !== undefined ? eOrVal.target.value : eOrVal;
-      setEditData((p: any) => ({ ...p, [field]: v }));
+    const setText = (field: 'name' | 'title' | 'description') => (event: React.ChangeEvent<HTMLInputElement>) => {
+      const value = event.target.value;
+      setEditData(previous => ({ ...previous, [field]: value }));
     };
 
-    if (dataIndex === 'name') return <Input size="small" value={editData.name || ''} onChange={setF('name')} className="bg-dark-bg border-dark-border text-text-primary" />;
-    if (dataIndex === 'title') return <Input size="small" value={editData.title || ''} onChange={setF('title')} className="bg-dark-bg border-dark-border text-text-primary" />;
-    if (dataIndex === 'description') return <Input size="small" value={editData.description || ''} onChange={setF('description')} className="bg-dark-bg border-dark-border text-text-primary" />;
+    if (dataIndex === 'name') return <Input size="small" value={editData.name || ''} onChange={setText('name')} className="bg-dark-bg border-dark-border text-text-primary" />;
+    if (dataIndex === 'title') return <Input size="small" value={editData.title || ''} onChange={setText('title')} className="bg-dark-bg border-dark-border text-text-primary" />;
+    if (dataIndex === 'description') return <Input size="small" value={editData.description || ''} onChange={setText('description')} className="bg-dark-bg border-dark-border text-text-primary" />;
     if (dataIndex === 'params') return <Button size="small" icon={<CodeOutlined />} onClick={openParamsEditor}>编辑</Button>;
     if (dataIndex === 'response') return <Button size="small" icon={<CodeOutlined />} onClick={openResponseEditor}>编辑</Button>;
     if (dataIndex === 'related_concept') {
       // 行为关联概念唯一（标量）：切换概念时清空状态跃迁（旧状态枚举已失效）
       return <Select size="small" allowClear placeholder="选" value={editData.related_concept || undefined}
-        onChange={v => setEditData((p: any) => ({ ...p, related_concept: v || '', from_status: '', to_status: '' }))}
+        onChange={v => setEditData(p => ({ ...p, related_concept: v || '', from_status: '', to_status: '' }))}
         options={conceptOptions} style={{width:'100%'}} popupClassName="!bg-dark-card" />;
     }
     if (dataIndex === 'status_transition') {
-      const opts = statusOptionsOf(editData.related_concept);
+      const opts = statusOptionsOf(editData.related_concept || '');
       // 仅 command 行为有状态语义；概念无 status 属性时无可选值
       const disabled = editData.op_type !== 'command' || !editData.related_concept || opts.length === 0;
       return (
         <Space.Compact block>
           <Select size="small" allowClear placeholder="源状态" value={editData.from_status || undefined}
-            onChange={v => setEditData((p: any) => ({ ...p, from_status: v || '' }))}
+            onChange={v => setEditData(p => ({ ...p, from_status: v || '' }))}
             options={opts} disabled={disabled} style={{width:'50%'}} popupClassName="!bg-dark-card" />
           <Select size="small" allowClear placeholder="目标状态" value={editData.to_status || undefined}
-            onChange={v => setEditData((p: any) => ({ ...p, to_status: v || '' }))}
+            onChange={v => setEditData(p => ({ ...p, to_status: v || '' }))}
             options={opts} disabled={disabled} style={{width:'50%'}} popupClassName="!bg-dark-card" />
         </Space.Compact>
       );
@@ -158,31 +162,25 @@ export default function BehaviorTable({ ontologyId, activeTab }: Props) {
   };
 
   const dataSource = behaviors.map(b => ({ ...b, _key: b.name }));
-  if (editingKey === '__new__') dataSource.push({ name: '__new__', title: '', description: '', params: {}, response: {}, related_concept: '', from_status: '', to_status: '' } as any);
+  if (editingKey === '__new__') dataSource.push({ _key: '__new__', name: '__new__', title: '', description: '', params: {}, response: {}, related_concept: '', from_status: '', to_status: '' });
 
   const columns = [
-    { title: '英文名称', dataIndex: 'name', key: 'name', width: 80, render: (v: any, r: Behavior) => renderCell(v, r, 'name') },
-    { title: '中文名称', dataIndex: 'title', key: 'title', width: 80, render: (v: any, r: Behavior) => renderCell(v, r, 'title', (v2: string) => v2 || '-') },
-    { title: '操作类型', dataIndex: 'op_type', key: 'op_type', width: 70, render: (v: any, r: Behavior) => {
-      if (isEditing(r) || isNewRow(r)) return <Select size="small" value={editData.op_type || ''} onChange={v => setEditData((p: any) => ({...p, op_type: v}))} options={[{label:'command（命令）',value:'command'},{label:'query（查询）',value:'query'}]} style={{width:'100%'}} popupClassName="!bg-dark-card" />;
+    { title: '英文名称', dataIndex: 'name', key: 'name', width: 80, render: (v: string, r: Behavior) => renderCell(v, r, 'name') },
+    { title: '中文名称', dataIndex: 'title', key: 'title', width: 80, render: (v: string, r: Behavior) => renderCell(v, r, 'title', (v2: string) => v2 || '-') },
+    { title: '操作类型', dataIndex: 'op_type', key: 'op_type', width: 70, render: (v: string, r: Behavior) => {
+      if (isEditing(r) || isNewRow(r)) return <Select size="small" value={editData.op_type || ''} onChange={v => setEditData(p => ({...p, op_type: v}))} options={[{label:'command（命令）',value:'command'},{label:'query（查询）',value:'query'}]} style={{width:'100%'}} popupClassName="!bg-dark-card" />;
       return v ? <Tag color={v === 'command' ? 'orange' : 'cyan'}>{v}</Tag> : '-';
     }},
-    { title: '描述', dataIndex: 'description', key: 'description', width: 200, ellipsis: true, render: (v: any, r: Behavior) => renderCell(v, r, 'description') },
-    { title: '关联概念', dataIndex: 'related_concept', key: 'related_concept', width: 140, ellipsis: true, render: (v: any, r: Behavior) => renderCell(v, r, 'related_concept', (v2: string) => concepts.find(c => c.name === v2)?.title || v2 || '-') },
-    { title: '状态跃迁', key: 'status_transition', width: 190, ellipsis: true, render: (_: any, r: Behavior) => renderCell(null, r, 'status_transition', () => {
+    { title: '描述', dataIndex: 'description', key: 'description', width: 200, ellipsis: true, render: (v: string, r: Behavior) => renderCell(v, r, 'description') },
+    { title: '关联概念', dataIndex: 'related_concept', key: 'related_concept', width: 140, ellipsis: true, render: (v: string, r: Behavior) => renderCell(v, r, 'related_concept', (v2: string) => concepts.find(c => c.name === v2)?.title || v2 || '-') },
+    { title: '状态跃迁', key: 'status_transition', width: 190, ellipsis: true, render: (_: unknown, r: Behavior) => renderCell(null, r, 'status_transition', () => {
       if (r.op_type !== 'command') return <span className="text-text-muted">-</span>;
       if (!r.from_status && !r.to_status) return <span className="text-text-muted">未声明</span>;
       return <span className="text-accent-blue">{r.from_status || '∅'} → {r.to_status || '∅'}</span>;
     }) },
-    { title: '输入参数', key: 'params', width: 200, ellipsis: true, render: (_: any, r: Behavior) => {
+    { title: '输入参数', key: 'params', width: 200, ellipsis: true, render: (_: unknown, r: Behavior) => {
       if (isEditing(r) || isNewRow(r)) return <Button size="small" icon={<CodeOutlined />} onClick={openParamsEditor}>编辑</Button>;
-      const raw = r.params || {};
-      const items: { name: string; type: string; required: boolean; title: string; description: string; example: string }[] = [];
-      for (const [k, v] of Object.entries(raw)) {
-        if (typeof v === 'string') items.push({ name: k, type: v, required: true, title: '', description: '', example: '' });
-        else if (typeof v === 'object' && v !== null) items.push({ name: k, type: (v as any).type || 'string', required: (v as any).required !== false, title: (v as any).title || '', description: (v as any).description || '', example: (v as any).example || '' });
-        else items.push({ name: k, type: String(v), required: true, title: '', description: '', example: '' });
-      }
+      const items = schemaFields(r.params || {});
       return items.length > 0 ? items.map((p, i) => {
         const tip = [];
         if (p.title) tip.push(`中文名: ${p.title}`);
@@ -194,15 +192,9 @@ export default function BehaviorTable({ ontologyId, activeTab }: Props) {
         return tip.length > 0 ? <Tooltip key={i} title={<div>{tip.map((t, j) => <div key={j}>{t}</div>)}</div>}>{tag}</Tooltip> : tag;
       }) : '-';
     } },
-    { title: '返回结构', key: 'response', width: 200, ellipsis: true, render: (_: any, r: Behavior) => {
+    { title: '返回结构', key: 'response', width: 200, ellipsis: true, render: (_: unknown, r: Behavior) => {
       if (isEditing(r) || isNewRow(r)) return <Button size="small" icon={<CodeOutlined />} onClick={openResponseEditor}>编辑</Button>;
-      const raw = r.response || {};
-      const items: { name: string; type: string; required: boolean; title: string; description: string; example: string }[] = [];
-      for (const [k, v] of Object.entries(raw)) {
-        if (typeof v === 'string') items.push({ name: k, type: v, required: true, title: '', description: '', example: '' });
-        else if (typeof v === 'object' && v !== null) items.push({ name: k, type: (v as any).type || 'string', required: (v as any).required !== false, title: (v as any).title || '', description: (v as any).description || '', example: (v as any).example || '' });
-        else items.push({ name: k, type: String(v), required: true, title: '', description: '', example: '' });
-      }
+      const items = schemaFields(r.response || {});
       return items.length > 0 ? items.map((p, i) => {
         const tip = [];
         if (p.title) tip.push(`中文名: ${p.title}`);
@@ -216,7 +208,7 @@ export default function BehaviorTable({ ontologyId, activeTab }: Props) {
     } },
     {
       title: '操作', key: 'actions', width: 80,
-      render: (_: any, record: Behavior) => {
+      render: (_: unknown, record: Behavior) => {
         if (editingKey === record.name || isNewRow(record)) {
           return <Space><Button type="link" size="small" icon={<CheckOutlined />} onClick={() => handleSave(record)} /><Button type="link" size="small" icon={<CloseOutlined />} onClick={handleCancel} /></Space>;
         }
@@ -234,24 +226,24 @@ export default function BehaviorTable({ ontologyId, activeTab }: Props) {
       <p className="text-text-muted text-xs mb-3">定义业务原子操作及其接口参数，该参数需要在数据引擎处与外部业务系统接口进行映射配置</p>
       <ResizableTable dataSource={dataSource} columns={columns} rowKey="_key" loading={loading} pagination={pagination} />
 
-      <Modal title="编辑接口参数" open={paramsEditorOpen} onOk={() => { try { const parsed = JSON.parse(editData.params || '{}');
-        for (const [k, v] of Object.entries(parsed)) { if (typeof v === 'object' && v !== null) { if (!('type' in (v as any))) throw new Error(`${k} 缺少 type`); } else if (typeof v !== 'string') throw new Error(`${k} 格式无效`); }
-        setParamsEditorOpen(false); } catch (e: any) { message.warning('JSON 格式无效: ' + e.message); } }} onCancel={() => setParamsEditorOpen(false)} okText="确认" cancelText="取消" width={700}>
+      <Modal title="编辑接口参数" open={paramsEditorOpen} onOk={() => { try { const parsed = parseFieldMap(editData.params || '{}');
+        for (const [k, v] of Object.entries(parsed)) { if (typeof v === 'object' && v !== null) { if (!('type' in v)) throw new Error(`${k} 缺少 type`); } else if (typeof v !== 'string') throw new Error(`${k} 格式无效`); }
+        setParamsEditorOpen(false); } catch (e) { message.warning('JSON 格式无效: ' + errorMessage(e)); } }} onCancel={() => setParamsEditorOpen(false)} okText="确认" cancelText="取消" width={700}>
         <div className="border border-dark-border rounded overflow-hidden" style={{ minHeight: 350 }}>
-          <JsonEditor value={editData.params || '{}'} onChange={v => setEditData((p: any) => ({ ...p, params: v }))} />
+          <JsonEditor value={editData.params || '{}'} onChange={v => setEditData(p => ({ ...p, params: v }))} />
         </div>
       </Modal>
 
-      <Modal title="编辑返回结构" open={responseEditorOpen} onOk={() => { try { const parsed = JSON.parse(editData.response || '{}');
-        for (const [k, v] of Object.entries(parsed)) { if (typeof v === 'object' && v !== null) { if (!('type' in (v as any))) throw new Error(`${k} 缺少 type`); } else if (typeof v !== 'string') throw new Error(`${k} 格式无效`); }
+      <Modal title="编辑返回结构" open={responseEditorOpen} onOk={() => { try { const parsed = parseFieldMap(editData.response || '{}');
+        for (const [k, v] of Object.entries(parsed)) { if (typeof v === 'object' && v !== null) { if (!('type' in v)) throw new Error(`${k} 缺少 type`); } else if (typeof v !== 'string') throw new Error(`${k} 格式无效`); }
         // 契约校验与保存同口径：不合法就停在弹窗里，避免保存时才被后端 400 打回
         const responseError = validateBehaviorResponse({
-          name: (editData.name || '').trim(), op_type: editData.op_type || '', response: parsed as Record<string, unknown>,
+          name: (editData.name || '').trim(), op_type: editData.op_type || '', response: parsed,
         });
         if (responseError) { message.warning(responseError); return; }
-        setResponseEditorOpen(false); } catch (e: any) { message.warning('JSON 格式无效: ' + e.message); } }} onCancel={() => setResponseEditorOpen(false)} okText="确认" cancelText="取消" width={700}>
+        setResponseEditorOpen(false); } catch (e) { message.warning('JSON 格式无效: ' + errorMessage(e)); } }} onCancel={() => setResponseEditorOpen(false)} okText="确认" cancelText="取消" width={700}>
         <div className="border border-dark-border rounded overflow-hidden" style={{ minHeight: 350 }}>
-          <JsonEditor value={editData.response || '{}'} onChange={v => setEditData((p: any) => ({ ...p, response: v }))} />
+          <JsonEditor value={editData.response || '{}'} onChange={v => setEditData(p => ({ ...p, response: v }))} />
         </div>
       </Modal>
     </div>

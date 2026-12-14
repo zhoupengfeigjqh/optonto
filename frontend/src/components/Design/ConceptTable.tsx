@@ -1,5 +1,6 @@
 'use client';
 
+import { errorMessage } from '@/lib/values';
 import { useEffect, useMemo, useState } from 'react';
 import { Button, Input, Modal, message, Tag, Space, Select } from 'antd';
 import { PlusOutlined, DeleteOutlined, SettingOutlined, EditOutlined, CheckOutlined, CloseOutlined } from '@ant-design/icons';
@@ -18,7 +19,7 @@ export default function ConceptTable({ ontologyId, activeTab }: Props) {
   const [concepts, setConcepts] = useState<Concept[]>([]);
   const [loading, setLoading] = useState(false);
   const [editingKey, setEditingKey] = useState<string>('');
-  const [editData, setEditData] = useState<Record<string, any>>({});
+  const [editData, setEditData] = useState<Partial<Concept>>({});
   const [attrConcept, setAttrConcept] = useState<Concept | null>(null);
   const { pagination, goToRow } = useTablePagination();
 
@@ -27,7 +28,7 @@ export default function ConceptTable({ ontologyId, activeTab }: Props) {
     try {
       const list = await getConcepts(ontologyId);
       setConcepts(list);
-    } catch (e: any) { message.error('加载概念失败: ' + e.message); } finally { setLoading(false); }
+    } catch (e) { message.error('加载概念失败: ' + errorMessage(e)); } finally { setLoading(false); }
   };
 
   useEffect(() => { if (activeTab === 'concepts') load(); }, [ontologyId, activeTab]);
@@ -64,7 +65,7 @@ export default function ConceptTable({ ontologyId, activeTab }: Props) {
   ) => {
     const isNew = editingKey === '__new__';
     const data: Concept = {
-      name: editData.name.trim(),
+      name: editData.name?.trim() || '',
       title: editData.title?.trim() || '',
       description: editData.description?.trim() || '',
       instance_label: editData.instance_label || '',
@@ -85,7 +86,7 @@ export default function ConceptTable({ ontologyId, activeTab }: Props) {
       setEditingKey('');
       setEditData({});
       await load();
-    } catch (e: any) { message.error(e.message); }
+    } catch (e) { message.error(errorMessage(e)); }
   };
 
   const handleSave = async (record: Concept) => {
@@ -130,7 +131,7 @@ export default function ConceptTable({ ontologyId, activeTab }: Props) {
       content: <span style={{color:'#ef4444'}}>删除概念「<strong>{name}</strong>」后不可恢复，确定要删除吗？</span>,
       okText: '确认删除', cancelText: '取消', okButtonProps: { danger: true },
       onOk: async () => {
-        try { await deleteConcept(ontologyId, name); message.success('概念已删除'); await load(); } catch (e: any) { message.error(e.message); }
+        try { await deleteConcept(ontologyId, name); message.success('概念已删除'); await load(); } catch (e) { message.error(errorMessage(e)); }
       },
     });
   };
@@ -141,7 +142,7 @@ export default function ConceptTable({ ontologyId, activeTab }: Props) {
     return effectiveAttributes(parent);
   }, [concepts, attrConcept]);
 
-  const renderCell = (val: any, record: Concept, dataIndex: string, render?: (v: any) => any) => {
+  const renderCell = <V extends React.ReactNode,>(val: V, record: Concept, dataIndex: string, render?: (v: V) => React.ReactNode) => {
     const editing = isEditing(record);
     const isNew = editingKey === '__new__' && record.name === '__new__';
     if (!editing && !isNew) return render ? render(val) : (val || '-');
@@ -187,16 +188,16 @@ export default function ConceptTable({ ontologyId, activeTab }: Props) {
 
   const dataSource = concepts.map(c => ({ ...c, _key: c.name }));
   if (editingKey === '__new__') {
-    dataSource.push({ name: '__new__', description: '', title: '', instance_label: '', terms: [], attributes: [], sub_class_of: null } as any);
+    dataSource.push({ _key: '__new__', name: '__new__', description: '', title: '', instance_label: '', terms: [], attributes: [], sub_class_of: null });
   }
 
   const columns = [
     { title: '英文名称', dataIndex: 'name', key: 'name', width: 120,
-      render: (v: any, r: Concept) => renderCell(v, r, 'name') },
+      render: (v: string, r: Concept) => renderCell(v, r, 'name') },
     { title: '中文名称', dataIndex: 'title', key: 'title', width: 120,
-      render: (v: any, r: Concept) => renderCell(v, r, 'title', (v2: string) => v2 || '-') },
+      render: (v: string, r: Concept) => renderCell(v, r, 'title', (v2: string) => v2 || '-') },
     { title: '父概念', dataIndex: 'sub_class_of', key: 'sub_class_of', width: 140,
-      render: (v: any, r: Concept) => {
+      render: (v: string, r: Concept) => {
         if (isEditing(r) || (editingKey === '__new__' && r.name === '__new__')) {
           return renderCell(v, r, 'sub_class_of');
         }
@@ -205,15 +206,15 @@ export default function ConceptTable({ ontologyId, activeTab }: Props) {
           : <span className="text-text-muted">-</span>;
       } },
     { title: '描述', dataIndex: 'description', key: 'description', ellipsis: true,
-      render: (v: any, r: Concept) => renderCell(v, r, 'description') },
+      render: (v: string, r: Concept) => renderCell(v, r, 'description') },
     { title: '实例标签', dataIndex: 'instance_label', key: 'instance_label', width: 130,
-      render: (v: any, r: Concept) => {
+      render: (v: string, r: Concept) => {
         if (isEditing(r) || (editingKey === '__new__' && r.name === '__new__')) {
           return renderCell(v, r, 'instance_label');
         }
         return v ? <Tag color="purple">{v}</Tag> : <span className="text-text-muted">-</span>;
       } },
-    { title: '术语集', dataIndex: 'terms', key: 'terms', width: 180, render: (v: any, r: Concept) => {
+    { title: '术语集', dataIndex: 'terms', key: 'terms', width: 180, render: (v: string[], r: Concept) => {
         if (isEditing(r) || (editingKey === '__new__' && r.name === '__new__')) {
           return renderCell(v, r, 'terms');
         }
@@ -223,7 +224,7 @@ export default function ConceptTable({ ontologyId, activeTab }: Props) {
           : <span className="text-text-muted">-</span>;
       } },
     { title: '属性数', key: 'attr_count', width: 90,
-      render: (_: any, r: Concept) => {
+      render: (_: unknown, r: Concept) => {
         const own = r.attributes?.length || 0;
         const inherited = r.inherited_attributes?.length || 0;
         return (
@@ -235,7 +236,7 @@ export default function ConceptTable({ ontologyId, activeTab }: Props) {
       } },
     {
       title: '操作', key: 'actions', width: 160,
-      render: (_: any, record: Concept) => {
+      render: (_: unknown, record: Concept) => {
         const editing = isEditing(record);
         if (editing || (editingKey === '__new__' && record.name === '__new__')) {
           return (

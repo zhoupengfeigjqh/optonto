@@ -297,3 +297,18 @@ def test_行为关联概念_更旧数组兼容():
 def test_行为关联概念_全空():
     assert behavior_concept_names({}) == []
     assert behavior_concept_names({"related_concept": ""}) == []
+
+
+def test_duplicate_binding_is_not_publishable_even_if_one_target_is_ready():
+    first, second = _engine("B"), _engine("B", tool="")
+    for engines in ([first, second], [second, first], [first, first]):
+        assert ready_behavior_names({"data_engines": engines}) == set()
+    assert not is_engine_ready({"target": "invalid"})
+
+
+def test_publish_scope_supports_legacy_and_current_settings():
+    names = ["default", "legacy", "open", "off", "limited"]
+    data = {"data_engines": [_engine(n) for n in names],
+            "securities": [{"action_name": n, "scope": v} for n, v in zip(
+                names[1:], ["everyone", ["everyone"], ["disable"], ["team"]])]}
+    assert ready_behavior_names(data) == {"default", "legacy", "open"}

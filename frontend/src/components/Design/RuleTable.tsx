@@ -1,5 +1,6 @@
 'use client';
 
+import { errorMessage } from '@/lib/values';
 import { useEffect, useState } from 'react';
 import { Button, Input, Select, Modal, message, Space, Tooltip } from 'antd';
 import { PlusOutlined, DeleteOutlined, EditOutlined, CheckOutlined, CloseOutlined, ReloadOutlined, WarningOutlined } from '@ant-design/icons';
@@ -34,10 +35,10 @@ interface DesignTarget {
 export default function RuleTable({ ontologyId, activeTab }: Props) {
   const [rules, setRules] = useState<Rule[]>([]);
   const [behaviors, setBehaviors] = useState<Behavior[]>([]);
-  const [funcs, setFuncs] = useState<Function[]>([]);
+  const [funcs, setFuncs] = useState<(Function & { origin: 'common' | 'ontology' })[]>([]);
   const [loading, setLoading] = useState(false);
   const [editingKey, setEditingKey] = useState('');
-  const [editData, setEditData] = useState<Record<string, any>>({});
+  const [editData, setEditData] = useState<Partial<Rule>>({});
   const { pagination, goToRow } = useTablePagination();
 
   // 规则设计弹窗（spec 007）：弹窗只改 editData，仍由行尾 ✓ 统一落盘
@@ -49,11 +50,11 @@ export default function RuleTable({ ontologyId, activeTab }: Props) {
     try {
       const [ruleList, behList, fnList, commonFnList] = await Promise.all([getRules(ontologyId), getBehaviors(ontologyId), getFunctions(ontologyId), getCommonFunctions()]);
       const allFuncs = [
-        ...fnList.map((f: any) => ({ ...f, origin: 'ontology' as const })),
-        ...commonFnList.map((f: any) => ({ ...f, related_concepts: [] as string[], type: '', origin: 'common' as const })),
+        ...fnList.map(f => ({ ...f, origin: 'ontology' as const })),
+        ...commonFnList.map(f => ({ ...f, related_concepts: [] as string[], type: '', origin: 'common' as const })),
       ];
       setRules(ruleList); setBehaviors(behList); setFuncs(allFuncs);
-    } catch (e: any) { message.error('加载失败: ' + e.message); } finally { setLoading(false); }
+    } catch (e) { message.error('加载失败: ' + errorMessage(e)); } finally { setLoading(false); }
   };
 
   useEffect(() => { if (activeTab === 'rules') load(); }, [ontologyId, activeTab]);
@@ -61,8 +62,8 @@ export default function RuleTable({ ontologyId, activeTab }: Props) {
   const isEditing = (record: Rule) => record.name === editingKey;
   const behaviorOptions = behaviors.map(b => ({ label: b.title || b.name, value: b.name }));
   // 关联函数展示口径（2026-09-30 统一）：`中文名-类型`（口径与单测见 rule/function-label.ts）
-  const funcLabel = (name: string) => functionLabelParts(funcs.find(x => x.name === name) as any, name);
-  const functionOptions = funcs.map(f => ({ label: functionLabel(f as any, f.name), value: f.name }));
+  const funcLabel = (name: string) => functionLabelParts(funcs.find(x => x.name === name), name);
+  const functionOptions = funcs.map(f => ({ label: functionLabel(f, f.name), value: f.name }));
 
   // 编辑态自动推导 data_supplements（关联函数声明的关联概念 → query 行为；用户可手工增减）
   useEffect(() => {
@@ -88,7 +89,7 @@ export default function RuleTable({ ontologyId, activeTab }: Props) {
   const handleSave = async (record: Rule) => {
     if (!editData.name?.trim()) { message.warning('请输入规则名称'); return; }
     try {
-      const data: any = {
+      const data: Rule = {
         name: editData.name.trim(), title: editData.title?.trim() || '', description: editData.description?.trim() || '',
         position: editData.position || '',
         behavior: editData.behavior || '', related_functions: editData.related_functions || [],
@@ -103,14 +104,14 @@ export default function RuleTable({ ontologyId, activeTab }: Props) {
         await updateRule(ontologyId, record.name, data); message.success('规则已更新');
       }
       setEditingKey(''); setEditData({}); await load();
-    } catch (e: any) { message.error(e.message); }
+    } catch (e) { message.error(errorMessage(e)); }
   };
 
   const handleDelete = (name: string) => {
     Modal.confirm({
       title: <span style={{color:'#fff'}}>确认删除</span>, content: <span style={{color:'#ef4444'}}>删除规则「<strong>{name}</strong>」后不可恢复，确定要删除吗？</span>,
       okText: '确认删除', cancelText: '取消', okButtonProps: { danger: true },
-      onOk: async () => { try { await deleteRule(ontologyId, name); message.success('规则已删除'); await load(); } catch (e: any) { message.error(e.message); } },
+      onOk: async () => { try { await deleteRule(ontologyId, name); message.success('规则已删除'); await load(); } catch (e) { message.error(errorMessage(e)); } },
     });
   };
 
@@ -142,15 +143,15 @@ export default function RuleTable({ ontologyId, activeTab }: Props) {
           name: f.name,
           title: f.title,
           type: f.type,
-          origin: (f as any).origin,
-          response: (f as any).response,
+          origin: (f).origin,
+          response: (f).response,
         })),
       value: (editing ? (editData.rule_design ?? null) : (record.rule_design ?? null)) as RuleDesign | null,
     });
     setDesignOpen(true);
   };
 
-  const renderCell = (val: any, record: Rule, dataIndex: string, render?: (v: any) => any) => {
+  const renderCell = <V extends React.ReactNode,>(val: V, record: Rule, dataIndex: string, render?: (v: V) => React.ReactNode) => {
     const editing = isEditing(record);
     const isNew = editingKey === '__new__' && record.name === '__new__';
     if (!editing && !isNew) return render ? render(val) : (val || '-');
@@ -209,10 +210,10 @@ export default function RuleTable({ ontologyId, activeTab }: Props) {
   };
 
   const dataSource = rules.map(r => ({ ...r, _key: r.name }));
-  if (editingKey === '__new__') dataSource.push({ ...emptyEdit, name: '__new__' } as any);
+  if (editingKey === '__new__') dataSource.push({ _key: '__new__', ...emptyEdit, name: '__new__' });
 
   const columns = [
-    { title: '名称', dataIndex: 'name', key: 'name', width: 90, render: (v: any, r: Rule) => {
+    { title: '名称', dataIndex: 'name', key: 'name', width: 90, render: (v: string, r: Rule) => {
       // 未关联任何函数的规则在名称旁加叹号警示：无函数调用痕迹，运行期无法审计
       const editing = isEditing(r) || (editingKey === '__new__' && r.name === '__new__');
       if (editing || (r.related_functions || []).length > 0) return renderCell(v, r, 'name');
@@ -222,11 +223,11 @@ export default function RuleTable({ ontologyId, activeTab }: Props) {
         </Tooltip>
       );
     }},
-    { title: '中文名称', dataIndex: 'title', key: 'title', width: 90, render: (v: any, r: Rule) => renderCell(v, r, 'title', (v2: string) => v2 || '-') },
-    { title: '介入位置', dataIndex: 'position', key: 'position', width: 55, render: (v: any, r: Rule) => renderCell(v, r, 'position', (v2: string) => v2 || '-') },
-    { title: '描述', dataIndex: 'description', key: 'description', width: 180, ellipsis: true, render: (v: any, r: Rule) => renderCell(v, r, 'description') },
-    { title: '绑定行为', dataIndex: 'behavior', key: 'behavior', width: 120, ellipsis: true, render: (v: any, r: Rule) => renderCell(v, r, 'behavior', (v2: string) => behaviors.find(b => b.name === v2)?.title || v2 || '-') },
-    { title: '关联函数', dataIndex: 'related_functions', key: 'related_functions', width: 220, ellipsis: true, render: (v: any, r: Rule) => renderCell(v, r, 'related_functions', (list: string[]) => {
+    { title: '中文名称', dataIndex: 'title', key: 'title', width: 90, render: (v: string, r: Rule) => renderCell(v, r, 'title', (v2: string) => v2 || '-') },
+    { title: '介入位置', dataIndex: 'position', key: 'position', width: 55, render: (v: string, r: Rule) => renderCell(v, r, 'position', (v2: string) => v2 || '-') },
+    { title: '描述', dataIndex: 'description', key: 'description', width: 180, ellipsis: true, render: (v: string, r: Rule) => renderCell(v, r, 'description') },
+    { title: '绑定行为', dataIndex: 'behavior', key: 'behavior', width: 120, ellipsis: true, render: (v: string, r: Rule) => renderCell(v, r, 'behavior', (v2: string) => behaviors.find(b => b.name === v2)?.title || v2 || '-') },
+    { title: '关联函数', dataIndex: 'related_functions', key: 'related_functions', width: 220, ellipsis: true, render: (v: string[], r: Rule) => renderCell(v, r, 'related_functions', (list: string[]) => {
       if (!list || list.length === 0) return '-';
       return list.map(name => {
         const { base, typeLabel, isJudge } = funcLabel(name);
@@ -237,9 +238,9 @@ export default function RuleTable({ ontologyId, activeTab }: Props) {
         return <span key={name} className="mr-1">{text}</span>;
       });
     }) },
-    { title: '数据补充', dataIndex: 'data_supplements', key: 'data_supplements', width: 140, ellipsis: true, render: (v: any, r: Rule) => renderCell(v, r, 'data_supplements', (list: string[]) => list?.map(name => behaviors.find(b => b.name === name)?.title || name).join(', ') || '-') },
+    { title: '数据补充', dataIndex: 'data_supplements', key: 'data_supplements', width: 140, ellipsis: true, render: (v: string[], r: Rule) => renderCell(v, r, 'data_supplements', (list: string[]) => list?.map(name => behaviors.find(b => b.name === name)?.title || name).join(', ') || '-') },
     { title: '规则设计', dataIndex: 'rule_design', key: 'rule_design', width: 118,
-      render: (_: any, r: Rule) => {
+      render: (_: unknown, r: Rule) => {
         const rowEditing = isEditing(r) || (editingKey === '__new__' && r.name === '__new__');
         const design = (rowEditing ? editData.rule_design : r.rule_design) as RuleDesign | null | undefined;
         const summary = designSummary(design);
@@ -261,7 +262,7 @@ export default function RuleTable({ ontologyId, activeTab }: Props) {
       } },
     {
       title: '操作', key: 'actions', width: 80,
-      render: (_: any, record: Rule) => {
+      render: (_: unknown, record: Rule) => {
         if (editingKey === record.name || (editingKey === '__new__' && record.name === '__new__')) {
           return <Space><Button type="link" size="small" icon={<CheckOutlined />} onClick={() => handleSave(record)} /><Button type="link" size="small" icon={<CloseOutlined />} onClick={handleCancel} /></Space>;
         }

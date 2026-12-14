@@ -12,7 +12,9 @@ import { render, screen, waitFor, fireEvent, within } from '@testing-library/rea
 
 vi.mock('@/api/client', () => ({
   getDataEngines: vi.fn(),
+  getSecurities: vi.fn(async () => []),
   createDataEngine: vi.fn(),
+  deleteDataEngine: vi.fn(),
   updateDataEngine: vi.fn(),
   analyzeMapping: vi.fn(),
   callBehavior: vi.fn(),
@@ -195,9 +197,9 @@ describe('DataEngineTable — 智能映射', () => {
     expect(screen.getByText('可映射')).toBeInTheDocument();
   });
 
-  it('智能映射失败时把错误作为结论展示（不抛错）', async () => {
+  it.each([new Error('模型不可用'), '模型不可用', { message: '模型不可用' }])('智能映射失败时展示结论（%#）', async failure => {
     mockLoaded();
-    vi.mocked(api.analyzeMapping).mockRejectedValue(new Error('模型不可用'));
+    vi.mocked(api.analyzeMapping).mockRejectedValue(failure);
     render(<DataEngineTable ontologyId="1" activeTab="api-mapping" />);
     await screen.findByText('查询库存');
 
@@ -230,7 +232,9 @@ describe('DataEngineTable — 映射保存 / 连接测试 / 行为编辑', () =>
     // 用索引猜会点错，必须限定在行内取第 3 个（输出映射）
     const buttons = within(row).getAllByRole('button').filter(b => (b.textContent || '').includes('编辑'));
     fireEvent.click(buttons[2]);
-    fireEvent.click(await screen.findByRole('button', { name: '保 存' }));
+    const save = await screen.findByRole('button', { name: '保 存' });
+    expect(api.createDataEngine).not.toHaveBeenCalled();
+    fireEvent.click(save);
     await waitFor(() => expect(vi.mocked(api.createDataEngine)).toHaveBeenCalledWith('1', expect.objectContaining({
       behavior_name: 'CreatePurchaseRecord',
       title: '创建原材料采购单',
@@ -283,4 +287,37 @@ describe('DataEngineTable — 映射保存 / 连接测试 / 行为编辑', () =>
     expect(await screen.findByText(/参数 JSON 格式错误/)).toBeInTheDocument();
     expect(vi.mocked(api.updateBehavior)).not.toHaveBeenCalled();
   });
+});
+
+
+it('重复绑定不默认使用第一条，用户确认移除后重新加载映射', async () => {
+  mockLoaded();
+  vi.mocked(api.getDataEngines).mockResolvedValueOnce([...engines, { ...engines[0], name: 'other' }] as any);
+  vi.mocked(api.deleteDataEngine).mockResolvedValue({ message: '成功' });
+  render(<DataEngineTable ontologyId="1" activeTab="api-mapping" />);
+  const conflict = await screen.findByRole('alert');
+  expect(conflict).toHaveTextContent('QueryInventory');
+  expect(screen.queryByText('已映射2')).toBeNull();
+  fireEvent.click(within(conflict).getAllByText('移除绑定')[1]);
+  expect(api.deleteDataEngine).not.toHaveBeenCalled();
+  fireEvent.click(await screen.findByText('确认移除'));
+  await waitFor(() => expect(api.deleteDataEngine).toHaveBeenCalledWith('1', 'other'));
+  expect(await screen.findByText('已映射2')).toBeInTheDocument();
+});
+
+it('保存失败时保留映射弹窗，重试成功后才关闭', async () => {
+  mockLoaded();
+  vi.mocked(api.updateDataEngine).mockRejectedValueOnce(new Error('保存被拒绝'))
+    .mockResolvedValueOnce(engines[0] as any);
+  render(<DataEngineTable ontologyId="1" activeTab="api-mapping" />);
+  fireEvent.click(await screen.findByText('已映射2'));
+  const save = await screen.findByRole('button', { name: '保 存' });
+  fireEvent.click(save);
+  await screen.findByText(/保存被拒绝/);
+  const dialog = await screen.findByRole('dialog', { name: /输入映射/ });
+  fireEvent.click(within(dialog).getByRole('button', { name: '保 存' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(api.updateDataEngine).toHaveBeenCalledTimes(2);
+  const calls = vi.mocked(api.updateDataEngine).mock.calls;
+  expect(calls[1]).toEqual(calls[0]);
 });

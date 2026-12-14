@@ -26,7 +26,7 @@ export interface GraphNode {
   title: string;
   category: number;
   symbolSize: number;
-  itemStyle?: any;
+  itemStyle?: { color?: string };
   description?: string;
   attributes?: { name: string; type: string; title?: string }[];
 }
@@ -35,7 +35,7 @@ export interface GraphEdge {
   source: string;
   target: string;
   label?: { show: boolean; formatter: string; color?: string; fontSize?: number; fontWeight?: string };
-  lineStyle?: any;
+  lineStyle?: { color?: string; width?: number; curveness?: number; type?: 'solid' | 'dashed' | 'dotted' };
 }
 
 export interface GraphCategory {

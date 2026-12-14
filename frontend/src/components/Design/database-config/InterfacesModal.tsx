@@ -18,6 +18,7 @@ import type { ColumnsType } from 'antd/es/table';
 import type { DatabaseConnection, DatabaseInterface } from '@/api/database-connections';
 import { deleteInterface, listInterfaces, regenerateInterface } from '@/api/database-connections';
 import { errorText } from './connection-form';
+import { summarizeScriptSteps } from './interface-schema-view';
 
 const OP_LABELS: Record<DatabaseInterface['op'], string> = {
   query: '查询',
@@ -153,7 +154,12 @@ export default function InterfacesModal({ conn, onClose, onChanged }: Props) {
       title: '操作',
       dataIndex: 'op',
       width: 80,
-      render: (op: DatabaseInterface['op']) => <Tag color={OP_COLORS[op]}>{OP_LABELS[op]}</Tag>,
+      // 事务接口落盘的 op 固定是 query，直接渲染会显示成「查询」——按 mode 单独标注
+      render: (op: DatabaseInterface['op'], item) => (
+        item.mode === 'script'
+          ? <Tag color="purple">事务</Tag>
+          : <Tag color={OP_COLORS[op]}>{OP_LABELS[op]}</Tag>
+      ),
     },
     {
       title: '表',
@@ -192,7 +198,13 @@ export default function InterfacesModal({ conn, onClose, onChanged }: Props) {
       width: 150,
       render: (_, item) => (
         <div className="flex gap-2">
-          <Button size="small" loading={busy === item.name} onClick={() => handleRegenerate(item)}>
+          <Button
+            size="small"
+            loading={busy === item.name}
+            disabled={item.mode === 'script'}
+            title={item.mode === 'script' ? '事务接口不支持重新生成：请编辑步骤后覆盖保存' : undefined}
+            onClick={() => handleRegenerate(item)}
+          >
             同步表结构
           </Button>
           <Button size="small" danger loading={busy === item.name} onClick={() => handleDelete(item)}>
@@ -225,6 +237,23 @@ export default function InterfacesModal({ conn, onClose, onChanged }: Props) {
           columns={columns}
           dataSource={items}
           pagination={false}
+          // 事务接口展开看步骤：列表只回 {op, statement, expect_*}，序号在这里补
+          expandable={{
+            rowExpandable: item => item.mode === 'script' && (item.steps?.length ?? 0) > 0,
+            expandedRowRender: item => (
+              <div className="space-y-1">
+                {summarizeScriptSteps(item.steps).map(step => (
+                  <div key={step.index} className="flex gap-2">
+                    {/* 标题抬到 text-secondary、语句用 text-primary：既拉开层级，也避开 text-muted 的低对比 */}
+                    <span className="text-text-secondary text-xs shrink-0">
+                      第 {step.index} 步 · {step.opLabel} · {step.expectation}
+                    </span>
+                    <code className="text-xs text-text-primary break-all">{step.statement}</code>
+                  </div>
+                ))}
+              </div>
+            ),
+          }}
           locale={{
             emptyText: (
               <Empty

@@ -1,5 +1,6 @@
 'use client';
 
+import { errorMessage } from '@/lib/values';
 import { useEffect, useMemo, useState, useCallback } from 'react';
 import { Button, Modal, Select, Spin, message } from 'antd';
 import { CloudUploadOutlined, MergeCellsOutlined } from '@ant-design/icons';
@@ -49,7 +50,8 @@ export default function OntologyDeployer({ ontologyId, activeTab }: Props) {
     () => versions.find(v => v.version === version)?.health,
     [versions, version],
   );
-  const archived = !!currentHealth?.exists;
+  // 存档不一致时重新预览原始分片，允许合并修复。
+  const archived = !!currentHealth?.exists && !currentHealth.stale;
 
   // ── 加载版本列表 ──
   const loadVersions = useCallback(async () => {
@@ -61,18 +63,17 @@ export default function OntologyDeployer({ ontologyId, activeTab }: Props) {
       ]);
       setVersions(verRes.versions);
       setDeployedVersion(depRes.deployed_version || '');
-      if (verRes.versions.length && !verRes.versions.some(v => v.version === version)) {
-        setVersion(verRes.versions[0].version);
-      }
-    } catch (e: any) {
-      message.error('加载版本失败: ' + e.message);
+      setVersion(current => verRes.versions.some(v => v.version === current)
+        ? current : (verRes.versions[0]?.version ?? ''));
+    } catch (e) {
+      message.error('加载版本失败: ' + errorMessage(e));
     } finally {
       setLoadingVersions(false);
     }
-  }, [ontologyId, version]);
+  }, [ontologyId]);
 
   // ── 加载预览（根据情况选择来源） ──
-  const loadPreview = useCallback(async (v: string, isArchived: boolean) => {
+  const loadPreview = useCallback(async (v: string, isArchived: boolean, cancelled: () => boolean) => {
     if (!v) return;
     setLoadingPreview(true);
     setPreview(null);
@@ -81,6 +82,7 @@ export default function OntologyDeployer({ ontologyId, activeTab }: Props) {
       // 情况 1：选中版本 = 当前部署版本 → 直接展示部署目录下的原始 yaml
       if (v === deployedVersion) {
         const res = await getDeployedOntology(ontologyId);
+        if (cancelled()) return;
         setPreview({ content: res.content, stats: {} });
         setPreviewSource('deployed');
         return;
@@ -89,6 +91,7 @@ export default function OntologyDeployer({ ontologyId, activeTab }: Props) {
       // 情况 2：版本已存档 → 从版本目录读取已合并好的产物
       if (isArchived) {
         const res = await getVersionPreview(ontologyId, v);
+        if (cancelled()) return;
         const content = dumpYaml(res.merged, { noRefs: true, lineWidth: -1 });
         setPreview({ content, stats: res.stats, skipped: res.merged?.metadata?.merge_skipped });
         setPreviewSource('version-dir');
@@ -97,26 +100,30 @@ export default function OntologyDeployer({ ontologyId, activeTab }: Props) {
 
       // 情况 3：版本未存档 → 从 thread 分片现场合并
       const res = await getDeployPreview(ontologyId, v);
+      if (cancelled()) return;
       const content = dumpYaml(res.merged, { noRefs: true, lineWidth: -1 });
       setPreview({ content, stats: res.stats, skipped: res.merged?.metadata?.merge_skipped });
       setPreviewSource('thread');
-    } catch (e: any) {
-      message.error('加载预览失败: ' + e.message);
+    } catch (e) {
+      if (cancelled()) return;
+      message.error('加载预览失败: ' + errorMessage(e));
       setPreview(null);
     } finally {
-      setLoadingPreview(false);
+      if (!cancelled()) setLoadingPreview(false);
     }
   }, [ontologyId, deployedVersion]);
 
   // 版本（或其存档状态）变化时重新加载
   useEffect(() => {
-    if (version) loadPreview(version, archived);
+    let cancelled = false;
+    if (version) loadPreview(version, archived, () => cancelled);
+    return () => { cancelled = true; };
   }, [version, ontologyId, deployedVersion, archived, loadPreview]);
 
   // 首次加载
   useEffect(() => {
     if (activeTab === 'deployment') loadVersions();
-  }, [ontologyId, activeTab]);
+  }, [loadVersions, activeTab]);
 
   const currentDocs = useMemo(
     () => versions.find(v => v.version === version)?.docs ?? [],
@@ -134,10 +141,9 @@ export default function OntologyDeployer({ ontologyId, activeTab }: Props) {
 
   // ── 按钮状态 ──
   const isCurrentDeployed = version === deployedVersion && !!deployedVersion;
-  const canMerge = !isCurrentDeployed && !archived && !!preview;
-  // 存档由不同批次拼接而成（stale）时禁止部署：先把不可信内容推到线上没有任何好处，
-  // 重新执行一次「本体合并」即可覆盖它。
-  const canDeploy = !isCurrentDeployed && archived && !!preview && !currentHealth?.stale;
+  const ready = !!version && !!preview && !loadingPreview && !loadingVersions && !merging && !deploying && !isCurrentDeployed;
+  const canMerge = ready && !archived && previewSource === 'thread';
+  const canDeploy = ready && archived && previewSource === 'version-dir';
 
   // ── 本体合并 ──
   const handleMerge = async () => {
@@ -161,20 +167,8 @@ export default function OntologyDeployer({ ontologyId, activeTab }: Props) {
           message.success(res.message);
           // 刷新版本列表：存档状态（archived）与健康标志都来自这里
           await loadVersions();
-          // 重新从 version 目录加载预览
-          setLoadingPreview(true);
-          try {
-            const vp = await getVersionPreview(ontologyId, version);
-            const content = dumpYaml(vp.merged, { noRefs: true, lineWidth: -1 });
-            setPreview({ content, stats: vp.stats });
-            setPreviewSource('version-dir');
-          } catch (e2: any) {
-            message.error('加载版本预览失败: ' + e2.message);
-          } finally {
-            setLoadingPreview(false);
-          }
-        } catch (e: any) {
-          message.error('合并失败: ' + e.message);
+        } catch (e) {
+          message.error('合并失败: ' + errorMessage(e));
         } finally {
           setMerging(false);
         }
@@ -190,9 +184,9 @@ export default function OntologyDeployer({ ontologyId, activeTab }: Props) {
       content: (
         <div className="text-text-secondary text-sm space-y-1">
           <p>将把版本 <strong className="text-accent-blue">{version}</strong> 的本体部署到：</p>
-          <p className="font-mono text-xs bg-dark-card border border-dark-border rounded px-2 py-1">onto_market/…/ontology.yaml</p>
+          <p className="font-mono text-xs bg-dark-card border border-dark-border rounded px-2 py-1">onto_market/…/（本体、权限、数据引擎）</p>
           <p className="text-amber-400">
-            部署前会自动备份当前部署到版本目录。此操作会覆盖本体文件。
+            已有部署会先备份到独立备份目录。此操作会覆盖当前本体、权限及数据引擎文件。
           </p>
         </div>
       ),
@@ -203,19 +197,8 @@ export default function OntologyDeployer({ ontologyId, activeTab }: Props) {
           const res = await deployOntology(ontologyId, version);
           message.success(res.message);
           setDeployedVersion(version);
-          // 以 deployed 来源重新加载预览
-          setLoadingPreview(true);
-          try {
-            const depRes = await getDeployedOntology(ontologyId);
-            setPreview({ content: depRes.content, stats: res.stats || {} });
-            setPreviewSource('deployed');
-          } catch (e2: any) {
-            message.error('重新加载部署内容失败: ' + e2.message);
-          } finally {
-            setLoadingPreview(false);
-          }
-        } catch (e: any) {
-          message.error('部署失败: ' + e.message);
+        } catch (e) {
+          message.error('部署失败: ' + errorMessage(e));
         } finally {
           setDeploying(false);
         }
@@ -226,7 +209,7 @@ export default function OntologyDeployer({ ontologyId, activeTab }: Props) {
   // ── 渲染提示文本 ──
   const renderHint = () => {
     if (!version) return '';
-    if (currentHealth?.stale) {
+    if (currentHealth?.stale && !isCurrentDeployed && currentHealth.exists) {
       return `⚠ 版本「${version}」的存档不可信：${currentHealth.reason}。请重新执行「本体合并」覆盖它。`;
     }
     if (isCurrentDeployed) {
@@ -247,7 +230,8 @@ export default function OntologyDeployer({ ontologyId, activeTab }: Props) {
             style={{ minWidth: 260 }}
             placeholder="选择版本"
             value={version || undefined}
-            onChange={setVersion}
+            disabled={merging || deploying}
+            onChange={v => { if (v !== version) { setPreview(null); setVersion(v); } }}
             loading={loadingVersions}
             options={versions.map(v => ({
               value: v.version,
@@ -309,24 +293,18 @@ export default function OntologyDeployer({ ontologyId, activeTab }: Props) {
             <div className="w-28 shrink-0 border-r border-dark-border flex flex-col bg-dark-card">
               <div className="px-3 py-2 text-xs text-text-muted border-b border-dark-border">一级目录</div>
               <div className="flex-1 overflow-y-auto p-1">
-                <div
-                  className={`px-2 py-1.5 rounded cursor-pointer text-sm mb-0.5 transition-colors ${
-                    activeKey === ALL ? 'bg-accent-blue/15 text-accent-blue' : 'text-text-secondary hover:bg-dark-hover'
-                  }`}
-                  onClick={() => setActiveKey(ALL)}
-                >
-                  全部
-                </div>
-                {(yamlDoc?.segs ?? []).map(s => (
-                  <div
-                    key={s.key}
-                    className={`px-2 py-1.5 rounded cursor-pointer text-sm mb-0.5 transition-colors ${
-                      activeKey === s.key ? 'bg-accent-blue/15 text-accent-blue' : 'text-text-secondary hover:bg-dark-hover'
+                {[ALL, ...(yamlDoc?.segs ?? []).map(segment => segment.key)].map(key => (
+                  <button
+                    type="button"
+                    key={key}
+                    aria-pressed={activeKey === key}
+                    className={`block w-full text-left px-2 py-1.5 rounded text-sm mb-0.5 transition-colors focus-visible:ring-2 focus-visible:ring-blue-400 ${
+                      activeKey === key ? 'bg-accent-blue/15 text-accent-blue' : 'text-text-secondary hover:bg-dark-hover'
                     }`}
-                    onClick={() => setActiveKey(s.key)}
+                    onClick={() => setActiveKey(key)}
                   >
-                    {KEY_LABELS[s.key] ?? s.key}
-                  </div>
+                    {key === ALL ? '全部' : KEY_LABELS[key] ?? key}
+                  </button>
                 ))}
               </div>
             </div>

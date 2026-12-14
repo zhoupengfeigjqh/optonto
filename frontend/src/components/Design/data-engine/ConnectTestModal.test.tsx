@@ -6,7 +6,7 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
-import ConnectTestModal from './ConnectTestModal';
+import ConnectTestModal, { failureNote } from './ConnectTestModal';
 import type { DataEngine } from '@/api/client';
 
 const mcpEngine = {
@@ -143,5 +143,57 @@ describe('ConnectTestModal — 边界条件', () => {
   it('target 缺失时同样按未配置展示（防御空 target）', () => {
     setup({ engine: { ...mcpEngine, target: undefined } });
     expect(screen.getByText('(未配置)')).toBeInTheDocument();
+  });
+});
+
+describe('failureNote（016 事务失败的结构化补充）', () => {
+  it('普通失败（字符串/无扩展字段）不产生补充文案', () => {
+    expect(failureNote(undefined)).toBe('');
+    expect(failureNote(null)).toBe('');
+    expect(failureNote('网络错误')).toBe('');
+    expect(failureNote({ message: '调用失败' })).toBe('');
+  });
+
+  it('断言失败：第几步 + 原因 + 已回滚 + 不可重试', () => {
+    expect(failureNote({ reason: 'assert_failed', step: 2, rolled_back: true, retryable: false }))
+      .toBe('第 2 步 · 原因：assert_failed · 已回滚 · 不可重试');
+  });
+
+  it('参数非法：零执行（rolled_back=false）且不显示步骤', () => {
+    expect(failureNote({ reason: 'param_invalid', rolled_back: false, retryable: false }))
+      .toBe('原因：param_invalid · 未执行写入 · 不可重试');
+  });
+
+  it('锁等待超时可重试', () => {
+    expect(failureNote({ reason: 'lock_timeout', step: 1, rolled_back: true, retryable: true }))
+      .toBe('第 1 步 · 原因：lock_timeout · 已回滚 · 可重试');
+  });
+
+  it('提交阶段断连：没有 rolled_back → 提示结果不确定（不得按已回滚展示）', () => {
+    expect(failureNote({ reason: 'upstream_error', retryable: false }))
+      .toBe('原因：upstream_error · 事务结果不确定，请核对数据 · 不可重试');
+  });
+});
+
+describe('ConnectTestModal — 事务失败展示', () => {
+  it('失败信封带扩展字段时，在错误信息下追加第几步/已回滚/可重试', () => {
+    setup({
+      result: {
+        success: false,
+        error: {
+          code: '400', reason: 'assert_failed', step: 2,
+          message: '第 2 步期望影响 1 行，实际 0 行（条件不满足）',
+          rolled_back: true, retryable: false,
+        },
+      },
+    });
+    expect(screen.getByText(/第 2 步期望影响 1 行/)).toBeInTheDocument();
+    expect(screen.getByText('第 2 步 · 原因：assert_failed · 已回滚 · 不可重试')).toBeInTheDocument();
+  });
+
+  it('普通失败（无扩展字段）不出现补充行（不回归）', () => {
+    setup({ result: { success: false, error: { message: '连接超时' } } });
+    expect(screen.getByText('连接超时')).toBeInTheDocument();
+    expect(screen.queryByText(/已回滚/)).toBeNull();
   });
 });

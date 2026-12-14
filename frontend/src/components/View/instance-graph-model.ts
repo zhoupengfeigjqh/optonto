@@ -5,6 +5,7 @@
  * 结果表格列构建、ECharts option 构建。视图组件仅负责状态与交互，
  * 便于对「行提取」「option 构建」等逻辑单独补测。
  */
+import { isRecord } from '@/lib/values';
 import { effectiveAttributes } from '@/api/client';
 import type { Concept } from '@/api/client';
 
@@ -24,14 +25,14 @@ export const CONCEPT_COLORS = [
 export interface Instance {
   key: string;
   concept: string;
-  row: Record<string, any>;
+  row: Record<string, unknown>;
 }
 
 export interface GNode {
   id: string;           // instanceKey
   name: string;         // 展示标签
   concept: string;
-  row: Record<string, any>;
+  row: Record<string, unknown>;
   category: number;
   symbolSize: number;
 }
@@ -41,13 +42,13 @@ export interface GEdge {
   target: string;
   relation: string;     // 关系名（去重用）
   label?: { show: boolean; formatter: string; color?: string; fontSize?: number };
-  lineStyle?: any;
+  lineStyle?: { color?: string; width?: number; curveness?: number };
 }
 
 /** 图数据（BFS 收敛后一次性构建） */
 export interface GraphData {
-  nodes: any[];
-  edges: any[];
+  nodes: GNode[];
+  edges: GEdge[];
   categories: { name: string; itemStyle: { color: string } }[];
 }
 
@@ -57,34 +58,32 @@ export interface ResultColumn {
   dataIndex: string;
   key: string;
   ellipsis: boolean;
-  render: (v: any) => string;
+  render: (v: unknown) => string;
 }
 
 // ─── 行提取：向下找第一个"对象数组"（API 信封层级不定） ─────────────────────
 
-export function extractRows(payload: any): Record<string, any>[] {
-  const seen = new Set<any>();
-  const queue: any[] = [payload];
-  let emptyArr: any[] | null = null;
+export function extractRows(payload: unknown): Record<string, unknown>[] {
+  const seen = new Set<object>();
+  const queue: unknown[] = [payload];
   while (queue.length) {
     const cur = queue.shift();
     if (!cur || typeof cur !== 'object' || seen.has(cur)) continue;
     seen.add(cur);
     if (Array.isArray(cur)) {
-      if (cur.length > 0 && cur.every(i => i && typeof i === 'object' && !Array.isArray(i))) {
-        return cur as Record<string, any>[];
+      if (cur.length > 0 && cur.every(isRecord)) {
+        return cur;
       }
-      if (cur.length === 0 && !emptyArr) emptyArr = cur;
       continue;
     }
     for (const v of Object.values(cur)) queue.push(v);
   }
-  return (emptyArr as Record<string, any>[]) ?? [];
+  return [];
 }
 
 // ─── 节点标签 ────────────────────────────────────────────────────────────
 
-export function nodeLabel(concept: Concept | undefined, row: Record<string, any>, _key: string): string {
+export function nodeLabel(concept: Concept | undefined, row: Record<string, unknown>, _key: string): string {
   const instanceLabelField = concept?.instance_label;
   const prefix = concept?.title || concept?.name || '';
   // 使用 instance_label 指定的属性作为节点标签
@@ -99,7 +98,7 @@ export function nodeLabel(concept: Concept | undefined, row: Record<string, any>
 
 /** 结果列：按概念属性顺序排序并截取前 8 列，列名取属性展示名 */
 export function buildResultColumns(
-  resultRows: Record<string, any>[] | null,
+  resultRows: Record<string, unknown>[] | null,
   conceptName: string | null,
   conceptMap: Map<string, Concept>,
 ): ResultColumn[] {
@@ -118,7 +117,7 @@ export function buildResultColumns(
     dataIndex: k,
     key: k,
     ellipsis: true,
-    render: (v: any) => (v === null || v === undefined ? '-' : typeof v === 'object' ? JSON.stringify(v) : String(v)),
+    render: (v: unknown) => (v === null || v === undefined ? '-' : typeof v === 'object' ? JSON.stringify(v) : String(v)),
   }));
 }
 
@@ -134,9 +133,9 @@ export function buildChartOption(graph: GraphData, conceptMap: Map<string, Conce
   return {
     tooltip: {
       trigger: 'item' as const,
-      formatter: (params: any) => {
+      formatter: (params: { dataType: 'node'; data: GNode } | { dataType: 'edge'; data: GEdge }) => {
         if (params.dataType === 'node') {
-          const node = params.data as GNode;
+          const node = params.data;
           const concept = conceptMap.get(node.concept);
           const conceptAttrs = effectiveAttributes(concept);
           const attrLabel = (k: string) =>

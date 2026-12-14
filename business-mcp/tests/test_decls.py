@@ -242,3 +242,105 @@ def test_rest_decl_rejected_after_retirement(tmp_path):
     }
     with pytest.raises(ValueError, match="必须声明 sql"):
         load_interface_decls(_write(tmp_path, [rest]))
+
+
+# ─── 事务接口（mode: script）───────────────────────────────────────────────
+
+
+def _script(**over):
+    decl = _query(name="tx_a")
+    decl["sql"] = {
+        "connection": "c", "op": "query", "mode": "script", "tables": ["t"],
+        "params": [{"name": "qty", "type": "number", "required": True}],
+        "steps": [
+            {"op": "update", "statement": "UPDATE t SET n = n - :qty", "expect_affected": 1},
+            {"op": "query", "statement": "SELECT n FROM t", "expect_rows": 1},
+        ],
+        "output_step": 2,
+        "output_columns": [{"name": "n", "type": "integer"}],
+    }
+    decl["outputSchema"] = {
+        "type": "object",
+        "properties": {"result": {"type": "array", "items": {
+            "type": "object", "properties": {"n": {"type": "integer"}}}}},
+    }
+    decl.update(over)
+    return decl
+
+
+def test_script_declaration_accepted(tmp_path):
+    assert set(load_interface_decls(_write(tmp_path, [_script()]))) == {"tx_a"}
+
+
+def test_script_requires_a_write_step(tmp_path):
+    bad = _script()
+    bad["sql"] = {**bad["sql"], "steps": [bad["sql"]["steps"][1]], "output_step": 1}
+    with pytest.raises(ValueError, match="至少需要一个写步骤"):
+        load_interface_decls(_write(tmp_path, [bad]))
+
+
+def test_script_requires_non_empty_steps(tmp_path):
+    bad = _script()
+    bad["sql"] = {**bad["sql"], "steps": []}
+    with pytest.raises(ValueError, match="sql.steps"):
+        load_interface_decls(_write(tmp_path, [bad]))
+
+
+def test_script_rejects_more_than_twenty_steps(tmp_path):
+    bad = _script()
+    step = bad["sql"]["steps"][0]
+    bad["sql"] = {**bad["sql"], "steps": [dict(step) for _ in range(21)], "output_step": 21,
+                  "output_columns": [{"name": "affected_rows", "type": "integer"}]}
+    with pytest.raises(ValueError, match="最多 20 个步骤"):
+        load_interface_decls(_write(tmp_path, [bad]))
+
+
+def test_script_write_step_requires_expect_affected(tmp_path):
+    bad = _script()
+    bad["sql"] = {**bad["sql"], "steps": [{"op": "update", "statement": "UPDATE t SET n = 1"}]}
+    with pytest.raises(ValueError, match="expect_affected"):
+        load_interface_decls(_write(tmp_path, [bad]))
+
+
+def test_script_guard_requires_expect_rows(tmp_path):
+    bad = _script()
+    bad["sql"] = {**bad["sql"], "steps": [
+        bad["sql"]["steps"][0], {"op": "query", "statement": "SELECT n FROM t"}]}
+    with pytest.raises(ValueError, match="expect_rows"):
+        load_interface_decls(_write(tmp_path, [bad]))
+
+
+def test_script_rejects_table_mode_keys(tmp_path):
+    bad = _script()
+    bad["sql"] = {**bad["sql"], "table": "t"}
+    with pytest.raises(ValueError, match="不允许出现 table"):
+        load_interface_decls(_write(tmp_path, [bad]))
+
+
+def test_script_query_output_requires_columns(tmp_path):
+    bad = _script()
+    bad["sql"] = {**bad["sql"], "output_columns": []}
+    with pytest.raises(ValueError, match="必须声明 sql.output_columns"):
+        load_interface_decls(_write(tmp_path, [bad]))
+
+
+def test_script_write_output_must_be_affected_rows(tmp_path):
+    bad = _script()
+    bad["sql"] = {**bad["sql"], "output_step": 1,
+                  "output_columns": [{"name": "n", "type": "integer"}]}
+    with pytest.raises(ValueError, match="写步骤只能输出 affected_rows"):
+        load_interface_decls(_write(tmp_path, [bad]))
+
+
+def test_script_output_step_out_of_range(tmp_path):
+    bad = _script()
+    bad["sql"] = {**bad["sql"], "output_step": 9}
+    with pytest.raises(ValueError, match="output_step"):
+        load_interface_decls(_write(tmp_path, [bad]))
+
+
+def test_script_output_schema_result_required(tmp_path):
+    bad = _script()
+    bad["outputSchema"] = {"type": "object", "properties": {"result": {"type": "array"}}}
+    with pytest.raises(ValueError, match="事务接口的 outputSchema"):
+        load_interface_decls(_write(tmp_path, [bad]))

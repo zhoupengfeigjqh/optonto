@@ -11,6 +11,7 @@ const conn: DatabaseConnection = {
 
 const summary: InterfaceSummaryItem = {
   connection: '生产库', total: 3, by_op: { query: 2, create: 0, update: 1, delete: 0 },
+  by_mode: { table: 3, custom: 0, script: 0 },
 };
 
 function renderCard(overrides: Partial<React.ComponentProps<typeof ConnectionCard>> = {}) {
@@ -42,6 +43,35 @@ describe('interfaceCountText', () => {
 
   it('by_op 缺键不抛错（后端新增操作类型时保持向后兼容）', () => {
     expect(interfaceCountText({ connection: 'a', total: 1, by_op: {} as never })).toBe('1 个');
+  });
+
+  it('有事务接口时单独追加「事务 s」（016：事务不计入 by_op）', () => {
+    expect(interfaceCountText({
+      connection: 'a', total: 4,
+      by_op: { query: 1, create: 0, update: 1, delete: 0 },
+      by_mode: { table: 3, custom: 0, script: 1 },
+    })).toBe('4 个（查1 改1；事务1）');
+  });
+
+  it('只有事务接口时也能给出文案（by_op 全 0）', () => {
+    expect(interfaceCountText({
+      connection: 'a', total: 2,
+      by_op: { query: 0, create: 0, update: 0, delete: 0 },
+      by_mode: { table: 0, custom: 0, script: 2 },
+    })).toBe('2 个（事务2）');
+  });
+
+  it('旧 summary（无 by_mode）降级为原文案，不显示事务段', () => {
+    const legacy = { connection: 'a', total: 2, by_op: { query: 1, create: 0, update: 1, delete: 0 } };
+    expect(interfaceCountText(legacy)).toBe('2 个（查1 改1）');
+  });
+
+  it('total 与 by_mode 不一致时不抛错（以 total 为准展示）', () => {
+    expect(interfaceCountText({
+      connection: 'a', total: 5,
+      by_op: { query: 1, create: 0, update: 0, delete: 0 },
+      by_mode: { table: 1, custom: 0, script: 1 },
+    })).toBe('5 个（查1；事务1）');
   });
 });
 

@@ -1,5 +1,6 @@
 'use client';
 
+import { errorMessage } from '@/lib/values';
 import { useEffect, useState } from 'react';
 import { PlusOutlined, FolderOutlined, EditOutlined, DeleteOutlined } from '@ant-design/icons';
 import { message, Button, Empty } from 'antd';
@@ -46,8 +47,8 @@ export default function HomePage() {
       if (list.length > 0 && !selectedScenarioId) {
         setSelectedScenarioId(list[0].id);
       }
-    } catch (e: any) {
-      message.error('加载业务场景失败: ' + e.message);
+    } catch (e) {
+      message.error('加载业务场景失败: ' + errorMessage(e));
     }
   };
 
@@ -73,8 +74,8 @@ export default function HomePage() {
         }
       });
       setOntoCounts(counts);
-    } catch (e: any) {
-      message.error('加载本体列表失败: ' + e.message);
+    } catch (e) {
+      message.error('加载本体列表失败: ' + errorMessage(e));
     }
   };
 
@@ -93,8 +94,8 @@ export default function HomePage() {
       setNewScName('');
       setNewScDesc('');
       await loadScenarios();
-    } catch (e: any) {
-      message.error(e.message);
+    } catch (e) {
+      message.error(errorMessage(e));
     }
   };
 
@@ -109,8 +110,8 @@ export default function HomePage() {
       message.success('业务场景已更新');
       setShowEditScenario(null);
       await loadScenarios();
-    } catch (e: any) {
-      message.error(e.message);
+    } catch (e) {
+      message.error(errorMessage(e));
     }
   };
 
@@ -123,8 +124,8 @@ export default function HomePage() {
       message.success('本体已更新');
       setShowEditOntology(null);
       await loadOntologies();
-    } catch (e: any) {
-      message.error(e.message);
+    } catch (e) {
+      message.error(errorMessage(e));
     }
   };
 
@@ -147,8 +148,8 @@ export default function HomePage() {
       await loadOntologies();
       // Navigate to design page
       window.open(`/design/${onto.id}`, `design_${onto.id}`);
-    } catch (e: any) {
-      message.error(e.message);
+    } catch (e) {
+      message.error(errorMessage(e));
     }
   };
 
@@ -165,8 +166,8 @@ export default function HomePage() {
       setShowDeleteOntology(null);
       setDeleteConfirmText('');
       await loadOntologies();
-    } catch (e: any) {
-      message.error(e.message);
+    } catch (e) {
+      message.error(errorMessage(e));
     }
   };
 
@@ -182,6 +183,7 @@ export default function HomePage() {
               type="primary"
               size="small"
               icon={<PlusOutlined />}
+              aria-label="新建业务场景"
               onClick={() => setShowNewScenario(true)}
             />
           </div>
@@ -192,28 +194,33 @@ export default function HomePage() {
           {scenarios.map(sc => (
             <div
               key={sc.id}
-              className={`group flex items-center justify-between px-3 py-2 rounded-lg cursor-pointer transition-colors ${
+              className={`group flex items-center rounded-lg border transition-colors ${
                 selectedScenarioId === sc.id
-                  ? 'bg-accent-blue/10 text-accent-blue border border-accent-blue/30'
-                  : 'text-text-secondary hover:bg-dark-hover hover:text-text-primary border border-transparent'
+                  ? 'bg-accent-blue/10 text-accent-blue border-accent-blue/30'
+                  : 'text-text-secondary hover:bg-dark-hover hover:text-text-primary border-transparent'
               }`}
-              onClick={() => setSelectedScenarioId(sc.id)}
             >
-              <div className="flex items-center gap-2 min-w-0">
-                <FolderOutlined className="shrink-0" />
+              <button
+                type="button"
+                aria-pressed={selectedScenarioId === sc.id}
+                className="flex flex-1 items-center gap-2 min-w-0 pl-3 py-2 rounded-lg focus-visible:ring-2 focus-visible:ring-blue-400"
+                onClick={() => setSelectedScenarioId(sc.id)}
+              >
+                <FolderOutlined aria-hidden className="shrink-0" />
                 <span className="truncate text-sm">{sc.name}</span>
-              </div>
-              <div className="flex items-center gap-1 shrink-0">
-                <EditOutlined
-                  className="opacity-0 group-hover:opacity-100 text-text-muted hover:text-accent-blue transition-all text-xs"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setEditScName(sc.name);
-                    setEditScDesc(sc.description);
-                    setShowEditScenario(sc);
-                  }}
-                />
-              </div>
+              </button>
+              <button
+                type="button"
+                aria-label={`编辑业务场景 ${sc.name}`}
+                className="p-2 mr-1 rounded text-text-muted hover:text-accent-blue text-xs focus-visible:ring-2 focus-visible:ring-blue-400"
+                onClick={() => {
+                  setEditScName(sc.name);
+                  setEditScDesc(sc.description);
+                  setShowEditScenario(sc);
+                }}
+              >
+                <EditOutlined />
+              </button>
             </div>
           ))}
           {scenarios.length === 0 && (
@@ -267,32 +274,47 @@ export default function HomePage() {
                     <div
                       key={onto.id}
                       className="group bg-dark-card border border-dark-border rounded-xl p-5 hover:border-accent-blue/40 hover:bg-dark-hover transition-all cursor-pointer relative"
-                      onClick={() => window.open(`/design/${onto.id}`, `design_${onto.id}`)}
                     >
                       <div className="flex items-start justify-between mb-3">
                         <div className="flex items-center gap-2 min-w-0">
-                          <h3 className="text-base font-medium text-text-primary truncate">{onto.name}</h3>
-                          <DeployedVersionBadge ontologyId={onto.id} deployedVersion={onto.deployed_version || ''} compact />
+                          <h3 className="text-base font-medium text-text-primary truncate">
+                            <a
+                              href={`/design/${onto.id}`}
+                              target={`design_${onto.id}`}
+                              className="after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-blue-400"
+                            >
+                              {onto.name}<span className="sr-only">（在新窗口打开本体）</span>
+                            </a>
+                          </h3>
+                          <div className="relative shrink-0">
+                            <DeployedVersionBadge ontologyId={onto.id} deployedVersion={onto.deployed_version || ''} compact />
+                          </div>
                         </div>
-                        <div className="flex gap-2 shrink-0">
-                          <EditOutlined
-                            className="opacity-0 group-hover:opacity-100 text-text-muted hover:text-accent-blue transition-all"
-                            onClick={(e) => {
-                              e.stopPropagation();
+                        <div className="relative flex shrink-0">
+                          <button
+                            type="button"
+                            aria-label={`编辑本体 ${onto.name}`}
+                            className="p-1 rounded text-text-muted hover:text-accent-blue focus-visible:ring-2 focus-visible:ring-blue-400"
+                            onClick={() => {
                               setEditOnName(onto.name);
                               setEditOnDesc(onto.description);
                               setEditOnCreator(onto.creator);
                               setShowEditOntology(onto);
                             }}
-                          />
-                          <DeleteOutlined
-                            className="opacity-0 group-hover:opacity-100 text-text-muted hover:text-red-400 transition-all"
-                            onClick={(e) => {
-                              e.stopPropagation();
+                          >
+                            <EditOutlined />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`删除本体 ${onto.name}`}
+                            className="p-1 rounded text-text-muted hover:text-red-400 focus-visible:ring-2 focus-visible:ring-blue-400"
+                            onClick={() => {
                               setShowDeleteOntology(onto);
                               setDeleteConfirmText('');
                             }}
-                          />
+                          >
+                            <DeleteOutlined />
+                          </button>
                         </div>
                       </div>
                       <p className="text-text-muted text-sm mb-4 line-clamp-2 min-h-[2.5rem]">

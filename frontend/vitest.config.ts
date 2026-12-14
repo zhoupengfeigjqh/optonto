@@ -85,6 +85,11 @@ export default defineConfig({
         'src/components/Design/behavior-response.ts',
         // 2026-12-07 接口入参必填方式（and/or）的 schema 预览投影
         'src/components/Design/database-config/interface-schema-view.ts',
+        // 2026-12-13 事务接口（016）：模式入口 / 步骤编辑器 / 预检与载荷纯逻辑，均已配齐单测
+        'src/components/Design/database-config/InterfaceModeSelector.tsx',
+        'src/components/Design/database-config/TransactionScriptEditor.tsx',
+        'src/components/Design/database-config/transaction-script.ts',
+        'src/components/Design/database-config/interface-payload.ts',
         // 2026-12-11 部署合并体检文案（同名丢弃 / 跨字段校验问题），纯函数配齐单测
         'src/components/Design/deploy-merge.ts',
       ],

@@ -8,7 +8,9 @@
  * 实例去重合并纯靠 instanceKey 哈希（见 instance-hash.ts），visited 全程保留（累加式）。
  */
 
-import { useEffect, useState, useRef, useCallback, useMemo, memo } from 'react';
+import { isRecord } from '@/lib/values';
+import { errorMessage } from '@/lib/values';
+import { useState, useRef, useCallback, useMemo, memo } from 'react';
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import * as echarts from 'echarts/core';
 import { TooltipComponent, TitleComponent } from 'echarts/components';
@@ -17,9 +19,11 @@ import { CanvasRenderer } from 'echarts/renderers';
 import { message, Spin, Empty, Select, Button, Table, Input, InputNumber, Tag } from 'antd';
 import { SearchOutlined, PlusOutlined, ClearOutlined } from '@ant-design/icons';
 import {
-  getOntologyData, getConcepts, effectiveAttributes, callBehavior,
+  callBehavior,
   OntologyData, Concept, Behavior, ObjectRelation,
 } from '@/api/client';
+import { useOntologySnapshot } from './use-ontology-snapshot';
+import { restrictedBehaviors } from '@/lib/behavior-scope';
 import { instanceKey } from './instance-hash';
 import {
   MAX_DEPTH, MAX_PER_CONCEPT, MAX_TOTAL, CONCEPT_COLORS,
@@ -31,50 +35,38 @@ echarts.use([TooltipComponent, TitleComponent, GraphChart, CanvasRenderer]);
 
 interface Props {
   ontologyId: string;
+  active?: boolean;
 }
 
 // ─── 组件 ────────────────────────────────────────────────────────────────
 
-export default memo(function InstanceGraph({ ontologyId }: Props) {
-  const [data, setData] = useState<OntologyData | null>(null);
-  // spec 005：/data 是落盘原样（只含自有属性），有效属性取 /concepts 的派生视图
-  const [concepts, setConcepts] = useState<Concept[]>([]);
-  const [loading, setLoading] = useState(true);
+export default memo(function InstanceGraph({ ontologyId, active = true }: Props) {
+  const { snapshot, loading, reload } = useOntologySnapshot(ontologyId, active);
+  if (!snapshot) return loading ? <Spin /> : <Button onClick={reload}>重新加载本体</Button>;
+  return <div className="relative h-full">
+    {loading && <div className="absolute inset-0 z-10 grid place-items-center bg-black/20"><Spin /></div>}
+    <InstanceWorkspace key={snapshot.revision} ontologyId={ontologyId} data={snapshot.data} concepts={snapshot.concepts} />
+  </div>;
+});
 
+function InstanceWorkspace({ ontologyId, data, concepts }: Props & { data: OntologyData; concepts: Concept[] }) {
   // 查询区
   const [conceptName, setConceptName] = useState<string | null>(null);
   const [behaviorName, setBehaviorName] = useState<string | null>(null);
-  const [paramValues, setParamValues] = useState<Record<string, any>>({});
+  const [paramValues, setParamValues] = useState<Record<string, string | number | null>>({});
   const [querying, setQuerying] = useState(false);
-  const [resultRows, setResultRows] = useState<Record<string, any>[] | null>(null);
+  const [resultRows, setResultRows] = useState<Record<string, unknown>[] | null>(null);
   const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
 
   // 图（累加式，refs 是 BFS 期间的权威数据，state 触发渲染）
   const nodesRef = useRef<Map<string, GNode>>(new Map());
   const edgesRef = useRef<Map<string, GEdge>>(new Map());
-  const queriedRef = useRef<Set<string>>(new Set()); // 已发过的查询（behavior+params），避免重查
+  const queriedRef = useRef(new Set<string>()); // 仅缓存成功的查询
   const [graphTick, setGraphTick] = useState(0);     // 图数据版本号
   const [expanding, setExpanding] = useState(false);
   const [skipReasons, setSkipReasons] = useState<string[]>([]);
 
   const chartRef = useRef<ReactEChartsCore>(null);
-
-  // ─── 数据加载 ────────────────────────────────────────────────────────
-
-  useEffect(() => {
-    (async () => {
-      setLoading(true);
-      try {
-        const [ontoData, conceptList] = await Promise.all([getOntologyData(ontologyId), getConcepts(ontologyId)]);
-        setData(ontoData);
-        setConcepts(conceptList);
-      } catch (e: any) {
-        message.error('加载本体数据失败: ' + e.message);
-      } finally {
-        setLoading(false);
-      }
-    })();
-  }, [ontologyId]);
 
   // ─── 派生结构 ────────────────────────────────────────────────────────
 
@@ -83,20 +75,15 @@ export default memo(function InstanceGraph({ ontologyId }: Props) {
     [data, concepts],
   );
 
-  /** 行为权限：securities 全花名册，scope 含 everyone 才放行；disable/白名单（身份未落地）一律拦截 */
-  const isPermitted = useCallback((bName: string): boolean => {
-    const sec = (data?.securities ?? []).find(s => s.action_name === bName);
-    if (!sec) return true; // 花名册外（理论不发生）按默认 everyone
-    return (sec.scope ?? []).includes('everyone');
-  }, [data]);
+  const restricted = useMemo(() => restrictedBehaviors(data.securities), [data]);
 
   /** 概念 → 查询行为（op_type=query）。permittedOnly 区分"无行为"与"无权限"。 */
   const queryBehaviorsOf = useCallback((cName: string, permittedOnly: boolean): Behavior[] => {
     return (data?.behaviors ?? []).filter(b => {
       if (b.op_type !== 'query' || b.related_concept !== cName) return false;
-      return permittedOnly ? isPermitted(b.name) : true;
+      return permittedOnly ? !restricted.has(b.name) : true;
     });
-  }, [data, isPermitted]);
+  }, [data, restricted]);
 
   /** 可作为起点的概念：有 ≥1 个可用（有权限）查询行为 */
   const startConcepts = useMemo(
@@ -117,7 +104,7 @@ export default memo(function InstanceGraph({ ontologyId }: Props) {
     setResultRows(null);
     setSelectedKeys([]);
     try {
-      const params: Record<string, any> = {};
+      const params: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(paramValues)) {
         if (v !== undefined && v !== null && v !== '') params[k] = v;
       }
@@ -129,8 +116,8 @@ export default memo(function InstanceGraph({ ontologyId }: Props) {
         return;
       }
       setResultRows(extractRows(resp.data ?? resp));
-    } catch (e: any) {
-      message.error('查询失败: ' + e.message);
+    } catch (e) {
+      message.error('查询失败: ' + errorMessage(e));
       setResultRows([]);
     } finally {
       setQuerying(false);
@@ -150,6 +137,8 @@ export default memo(function InstanceGraph({ ontologyId }: Props) {
     const edges = edgesRef.current;
     const objectRelations = data?.object_relations ?? [];
 
+    const visited = new Set(seeds.map(s => s.key));
+    const scheduled = new Set(queriedRef.current);
     let frontier = seeds;
     try {
       for (let depth = 1; depth <= MAX_DEPTH && frontier.length > 0; depth++) {
@@ -160,21 +149,22 @@ export default memo(function InstanceGraph({ ontologyId }: Props) {
 
         // 收集本层查询任务
         interface Task {
-          behavior: Behavior; params: Record<string, any>;
+          dedupeKey: string;
+          behavior: Behavior; params: Record<string, unknown>;
           from: Instance; relation: ObjectRelation; neighborConcept: string;
-          joinAttr: string; joinValue: any; fromIsSource: boolean;
+          joinAttr: string; joinValue: unknown; fromIsSource: boolean;
         }
         /** 去重命中的任务：查询别人已发过，但本实例的边仍需补（结果合并后本地匹配） */
         interface DeferredEdge {
           from: Instance; relation: ObjectRelation; neighborConcept: string;
-          joinAttr: string; joinValue: any; fromIsSource: boolean;
+          joinAttr: string; joinValue: unknown; fromIsSource: boolean;
         }
         const tasks: Task[] = [];
         const deferred: DeferredEdge[] = [];
         for (const inst of frontier) {
           for (const rel of objectRelations) {
             // 定方向：实例概念在 source 端 → 查 target；在 target 端 → 查 source
-            let value: any, neighborConcept: string, joinAttr: string, fromIsSource: boolean;
+            let value: unknown, neighborConcept: string, joinAttr: string, fromIsSource: boolean;
             if (rel.source === inst.concept) {
               value = inst.row[rel.source_attr ?? ''];
               neighborConcept = rel.target;
@@ -208,13 +198,13 @@ export default memo(function InstanceGraph({ ontologyId }: Props) {
             }
             const params = { [joinAttr]: value };
             const dedupeKey = `${behavior.name}|${JSON.stringify(params)}`;
-            if (queriedRef.current.has(dedupeKey)) {
+            if (scheduled.has(dedupeKey)) {
               // 查询已发过（或同层双胞胎已登记）→ 不重复发，但边要补
               deferred.push({ from: inst, relation: rel, neighborConcept, joinAttr, joinValue: value, fromIsSource });
               continue;
             }
-            queriedRef.current.add(dedupeKey);
-            tasks.push({ behavior, params, from: inst, relation: rel, neighborConcept, joinAttr, joinValue: value, fromIsSource });
+            scheduled.add(dedupeKey);
+            tasks.push({ dedupeKey, behavior, params, from: inst, relation: rel, neighborConcept, joinAttr, joinValue: value, fromIsSource });
           }
         }
 
@@ -248,6 +238,7 @@ export default memo(function InstanceGraph({ ontologyId }: Props) {
             addReason(reasons, `关系「${relLabel}」查询失败：${res.value.error?.message ?? '业务系统拒绝'}`);
             return;
           }
+          queriedRef.current.add(t.dedupeKey);
           for (const row of extractRows(res.value?.data ?? res.value)) {
             const key = instanceKey(t.neighborConcept, row);
             if (!key) continue; // 空行丢弃
@@ -262,6 +253,9 @@ export default memo(function InstanceGraph({ ontologyId }: Props) {
                 name: nodeLabel(conceptMap.get(t.neighborConcept), row, key),
                 category: 0, symbolSize: 42,
               });
+            }
+            if (!visited.has(key)) {
+              visited.add(key);
               nextFrontier.push({ key, concept: t.neighborConcept, row });
             }
             addEdge(t.from.key, key, t.relation, t.fromIsSource);
@@ -274,6 +268,11 @@ export default memo(function InstanceGraph({ ontologyId }: Props) {
             if (n.concept !== d.neighborConcept) continue;
             if (String(n.row[d.joinAttr] ?? '') !== String(d.joinValue)) continue;
             addEdge(d.from.key, n.id, d.relation, d.fromIsSource);
+            // 重试时沿成功的旧边继续，才能到达曾经失败的深层查询。
+            if (!visited.has(n.id)) {
+              visited.add(n.id);
+              nextFrontier.push({ key: n.id, concept: n.concept, row: n.row });
+            }
           }
         }
 
@@ -284,11 +283,7 @@ export default memo(function InstanceGraph({ ontologyId }: Props) {
       }
     } finally {
       setExpanding(false);
-      setSkipReasons(prev => {
-        const merged = [...prev];
-        reasons.forEach(r => addReason(merged, r));
-        return merged;
-      });
+      setSkipReasons(reasons);
       setGraphTick(t => t + 1);
     }
   };
@@ -360,13 +355,6 @@ export default memo(function InstanceGraph({ ontologyId }: Props) {
 
   // ─── 渲染 ────────────────────────────────────────────────────────────
 
-  if (loading) {
-    return <div className="flex items-center justify-center h-96"><Spin size="large" /></div>;
-  }
-  if (!data) {
-    return <Empty description={<span className="text-text-muted">本体数据为空</span>} />;
-  }
-
   const nodeCount = nodesRef.current.size;
   const usableBehaviors = conceptName ? queryBehaviorsOf(conceptName, true) : [];
 
@@ -389,11 +377,12 @@ export default memo(function InstanceGraph({ ontologyId }: Props) {
           onChange={v => { setBehaviorName(v); setParamValues({}); }}
           options={usableBehaviors.map(b => ({ value: b.name, label: b.title || b.name }))}
         />
-        {currentBehavior && Object.entries(currentBehavior.params ?? {}).map(([pName, spec]: [string, any]) => (
-          spec?.type === 'number' ? (
+        {currentBehavior && Object.entries(currentBehavior.params ?? {}).map(([pName, spec]) => {
+          const title = isRecord(spec) && typeof spec.title === 'string' ? spec.title : '';
+          return isRecord(spec) && spec.type === 'number' ? (
             <InputNumber
               key={pName}
-              placeholder={spec?.title || pName}
+              placeholder={title || pName}
               value={paramValues[pName]}
               onChange={v => setParamValues(prev => ({ ...prev, [pName]: v }))}
               style={{ width: 150 }}
@@ -401,14 +390,14 @@ export default memo(function InstanceGraph({ ontologyId }: Props) {
           ) : (
             <Input
               key={pName}
-              placeholder={spec?.title || pName}
-              value={paramValues[pName]}
+              placeholder={title || pName}
+              value={paramValues[pName] ?? ''}
               onChange={e => setParamValues(prev => ({ ...prev, [pName]: e.target.value }))}
               style={{ width: 150 }}
               allowClear
             />
-          )
-        ))}
+          );
+        })}
         <Button
           type="primary"
           icon={<SearchOutlined />}
@@ -418,7 +407,7 @@ export default memo(function InstanceGraph({ ontologyId }: Props) {
         >
           查询
         </Button>        <div className="flex-1" />
-        <Button size="small" icon={<ClearOutlined />} onClick={clearGraph} disabled={nodeCount === 0}>
+        <Button size="small" icon={<ClearOutlined />} onClick={clearGraph} disabled={nodeCount === 0 || expanding}>
           清空视图
         </Button>
       </div>
@@ -428,7 +417,7 @@ export default memo(function InstanceGraph({ ontologyId }: Props) {
         <div className="shrink-0">
           <Table
             size="small"
-            rowKey={(r: Record<string, any>) => instanceKey(conceptName!, r) ?? JSON.stringify(r)}
+            rowKey={(r: Record<string, unknown>) => instanceKey(conceptName!, r) ?? JSON.stringify(r)}
             columns={resultColumns}
             dataSource={resultRows}
             pagination={false}
@@ -488,4 +477,4 @@ export default memo(function InstanceGraph({ ontologyId }: Props) {
       )}
     </div>
   );
-});
+}

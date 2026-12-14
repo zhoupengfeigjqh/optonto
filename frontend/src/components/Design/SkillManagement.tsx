@@ -1,5 +1,6 @@
 'use client';
 
+import { errorMessage } from '@/lib/values';
 import { useEffect, useState } from 'react';
 import { Button, Input, Modal, message, Space, Tag, Table } from 'antd';
 import { PlusOutlined, DeleteOutlined, EyeOutlined, EditOutlined, ArrowLeftOutlined, DownloadOutlined } from '@ant-design/icons';
@@ -29,7 +30,7 @@ export default function SkillManagement({ ontologyId, activeTab }: Props) {
     try {
       const list = await getSkills(ontologyId);
       setSkills(list);
-    } catch (e: any) { message.error('加载失败: ' + e.message); }
+    } catch (e) { message.error('加载失败: ' + errorMessage(e)); }
     finally { setLoading(false); }
   };
 
@@ -63,7 +64,7 @@ metadata:            # 保存时由系统按当前本体自动写入
           const result = await getSkillContent(ontologyId, name);
           setViewing({ name: result.skill_name, content: result.content, saving: false });
           setPreviewMode(true);
-        } catch (e: any) { message.error('加载失败: ' + e.message); }
+        } catch (e) { message.error('加载失败: ' + errorMessage(e)); }
       },
     });
   };
@@ -75,7 +76,7 @@ metadata:            # 保存时由系统按当前本体自动写入
       await saveSkillContent(ontologyId, viewing.name, viewing.content);
       message.success('技能已保存');
       setViewing(p => p ? { ...p, saving: false } : null);
-    } catch (e: any) { message.error('保存失败: ' + e.message); }
+    } catch (e) { message.error('保存失败: ' + errorMessage(e)); }
     finally { setViewing(p => p ? { ...p, saving: false } : null); }
   };
 
@@ -91,7 +92,7 @@ metadata:            # 保存时由系统按当前本体自动写入
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
-    } catch (e: any) { message.error('下载失败: ' + e.message); }
+    } catch (e) { message.error('下载失败: ' + errorMessage(e)); }
   };
 
   const handleEdit = async () => {
@@ -101,7 +102,7 @@ metadata:            # 保存时由系统按当前本体自动写入
       await load();
       setEditDialogOpen(false);
       message.success('技能已更新');
-    } catch (e: any) { message.error('更新失败: ' + e.message); }
+    } catch (e) { message.error('更新失败: ' + errorMessage(e)); }
     finally { setEditLoading(false); }
   };
 
@@ -110,7 +111,7 @@ metadata:            # 保存时由系统按当前本体自动写入
       title: <span style={{color:'#fff'}}>确认删除</span>,
       content: <span style={{color:'#ef4444'}}>删除技能「<strong>{name}</strong>」后不可恢复，确定要删除吗？</span>,
       okText: '确认删除', cancelText: '取消', okButtonProps: { danger: true },
-      onOk: async () => { try { await deleteSkill(ontologyId, name); message.success('技能已删除'); await load(); } catch (e: any) { message.error(e.message); } },
+      onOk: async () => { try { await deleteSkill(ontologyId, name); message.success('技能已删除'); await load(); } catch (e) { message.error(errorMessage(e)); } },
     });
   };
 
@@ -138,7 +139,7 @@ metadata:            # 保存时由系统按当前本体自动写入
       setViewing({ name: result.skill_name, content: result.content, saving: false });
       setPreviewMode(true);
       message.success('技能已生成');
-    } catch (e: any) { message.error('生成失败: ' + e.message); }
+    } catch (e) { message.error('生成失败: ' + errorMessage(e)); }
     finally { setGenLoading(false); }
   };
 
@@ -176,14 +177,14 @@ metadata:            # 保存时由系统按当前本体自动写入
   const columns = [
     { title: '技能名称', dataIndex: 'name', key: 'name', width: 140, render: (v: string) => <span className="text-text-primary">{v}</span> },
     { title: '技能简介', dataIndex: 'description', key: 'description', width: 200, ellipsis: true, render: (v: string) => <span className="text-text-secondary text-xs">{v || '-'}</span> },
-    { title: '状态', key: 'status', width: 180, render: (_: any, r: SkillSummary) => {
+    { title: '状态', key: 'status', width: 180, render: (_: unknown, r: SkillSummary) => {
       if (!r.has_skill) return <Tag color="default">未生成</Tag>;
       if (!r.format_ok) return <span className="text-red-400 text-xs">{r.format_error || '格式错误'}</span>;
       return <Tag color="green">已输出</Tag>;
     }},
       {
       title: '操作', key: 'actions', width: 180,
-      render: (_: any, r: SkillSummary) => (
+      render: (_: unknown, r: SkillSummary) => (
         <Space>
           <Button type="link" size="small" icon={<EditOutlined />} onClick={() => { setEditSkill({ name: r.name, description: r.description || '' }); setEditDialogOpen(true); }}>编辑</Button>
           {r.has_skill && <Button type="link" size="small" icon={<DownloadOutlined />} onClick={() => handleDownload(r.name)} />}

@@ -33,6 +33,7 @@ const item: DatabaseInterface = {
   title: '查询采购记录',
   description: '查询 purchase_record',
   op: 'query',
+  mode: 'table',
   tables: ['purchase_record'],
   connection: 'onto_material',
   param_count: 2,
@@ -185,5 +186,63 @@ describe('InterfacesModal — 删除与同步表结构', () => {
     await screen.findByText('查询采购记录');
     expect(screen.queryByRole('button', { name: '新建接口' })).toBeNull();
     expect(screen.queryByRole('button', { name: '关 闭' })).toBeNull();
+  });
+});
+
+describe('InterfacesModal — 事务接口（016）', () => {
+  const scriptItem: DatabaseInterface = {
+    ...item,
+    name: 'tx_confirm',
+    title: '确认到货',
+    mode: 'script',
+    op: 'query',
+    missing_tables: [],
+    param_count: 1,
+    output_count: 1,
+    steps: [
+      { op: 'update', statement: 'UPDATE purchase_record SET arrivalQuantity = 1', expect_affected: 1 },
+      { op: 'query', statement: 'SELECT id FROM purchase_record', expect_rows: 0 },
+    ],
+  };
+
+  function setupScript() {
+    vi.mocked(api.listInterfaces).mockResolvedValue({
+      connection: conn.name, database: conn.database, interfaces: [scriptItem],
+    });
+    return setup();
+  }
+
+  it('操作列按 mode 标注「事务」（不把固定的 op=query 渲染成「查询」）', async () => {
+    setupScript();
+    expect(await screen.findByText('事务')).toBeInTheDocument();
+    expect(screen.queryByText('查询')).toBeNull();
+  });
+
+  it('同步表结构对事务禁用（后端 400 的前置提示）', async () => {
+    setupScript();
+    await screen.findByText('确认到货');
+    const button = screen.getByRole('button', { name: '同步表结构' });
+    expect(button).toBeDisabled();
+    expect(button.getAttribute('title')).toContain('不支持重新生成');
+  });
+
+  it('展开行展示步骤：序号 / 操作 / 期望行数 / 语句', async () => {
+    setupScript();
+    await screen.findByText('确认到货');
+    const expander = document.querySelector('.ant-table-row-expand-icon-collapsed');
+    expect(expander).not.toBeNull();
+    fireEvent.click(expander as HTMLElement);
+
+    expect(await screen.findByText('第 1 步 · 修改 · 影响 1 行')).toBeInTheDocument();
+    expect(screen.getByText('第 2 步 · 守卫查询 · 返回 0 行（必须不存在）')).toBeInTheDocument();
+    expect(screen.getByText('UPDATE purchase_record SET arrivalQuantity = 1')).toBeInTheDocument();
+  });
+
+  it('表/自定义条目不出现展开入口（不回归）', async () => {
+    setup();
+    await screen.findByText('查询采购记录');
+    // antd 会给不可展开行渲染占位图标（spaced），真正可点的是 collapsed/expanded
+    expect(document.querySelector('.ant-table-row-expand-icon-collapsed')).toBeNull();
+    expect(document.querySelector('.ant-table-row-expand-icon-expanded')).toBeNull();
   });
 });

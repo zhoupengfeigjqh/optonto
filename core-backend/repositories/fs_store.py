@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 import yaml
+from filelock import FileLock
 
 # ─── 目录与存在性 ─────────────────────────────────────────────────────────────
 
@@ -24,6 +25,11 @@ def ensure_dir(path: Path) -> Path:
     """确保目录存在（含父级），返回该目录。"""
     path.mkdir(parents=True, exist_ok=True)
     return path
+
+
+def publication_lock(directory: Path) -> FileLock:
+    """同目录的核心进程共享系统文件锁，进程退出自动释放。"""
+    return FileLock(directory / ".publication.lock", timeout=10, is_singleton=True)
 
 
 def exists(path: Path) -> bool:
@@ -144,7 +150,7 @@ def replace_file(src: Path, dst: Path) -> bool:
 
     供「先在临时目录组装多次写入的产物、再一次性落地」的场景使用：
     调用方先把半成品写在同目录的临时目录里，最后逐个替换目标文件，
-    中途失败时目标目录保持原样（不会出现只换了一半的目录）。
+    这里只保证单文件替换，批量恢复由调用方负责。
     """
     if not src.exists():
         return False

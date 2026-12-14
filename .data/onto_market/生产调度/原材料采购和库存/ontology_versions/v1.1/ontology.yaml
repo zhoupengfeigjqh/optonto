@@ -4,17 +4,18 @@ metadata:
   source_thread: 原材料采购与库存管理v2
   created_at: '2026-09-02 22:39:53'
   deployed_version: v1.1
-  shard_hash: cdcf5b996e66cdb9
+  shard_hash: 681e410e56c9ed00
   merge_skipped:
     concepts: 6
-    relations: 0
+    concept_relations: 0
+    object_relations: 0
     functions: 0
     behaviors: 0
     rules: 0
   scenario_name: 生产调度
-  scenario_id: 1
+  scenario_id: '1'
   ontology_name: 原材料采购和库存
-  ontology_id: 1
+  ontology_id: '1'
 concepts:
 - name: RawMaterial
   description: 原材料概念，表示生产所需的原材料
@@ -22,23 +23,29 @@ concepts:
   - name: rawMaterialId
     type: string
     title: 原材料ID
+    description: ''
     example: RM001
   - name: rawMaterialName
     type: string
     title: 原材料名称
+    description: ''
     example: 高强度钢板
   title: 原材料
   instance_label: ''
+  terms: []
+  attribute_restrictions: {}
 - name: RawMaterialInventory
   description: 原材料库存快照概念，表示原材料的最新库存状态
   attributes:
   - name: rawMaterialId
     type: string
     title: 原材料ID
+    description: ''
     example: RM001
   - name: stockQuantity
     type: number
     title: 库存数量
+    description: ''
     example: '500'
     constraint:
       unique: false
@@ -48,67 +55,88 @@ concepts:
       min: 0.0
   title: 原材料库存快照
   instance_label: ''
+  terms: []
+  attribute_restrictions: {}
 - name: PurchaseRecord
   description: 采购记录概念，表示一次采购活动的记录
   attributes:
   - name: purchaseRecordId
     type: string
     title: 采购记录ID
+    description: ''
     example: PR001
   - name: rawMaterialId
     type: string
     title: 原材料ID
+    description: ''
     example: RM001
   - name: supplierId
     type: string
     title: 供应商ID
+    description: ''
     example: SUP001
   - name: orderId
     type: string
     title: 客户订单ID
+    description: ''
     example: ORD001
   title: 采购记录
   instance_label: ''
+  terms: []
+  attribute_restrictions: {}
 - name: Supplier
   description: 供应商概念，表示提供原材料的供应商
   attributes:
   - name: supplierId
     type: string
     title: 供应商ID
+    description: ''
     example: SUP001
   - name: supplierName
     type: string
     title: 供应商名称
+    description: ''
     example: 某某钢铁有限公司
   title: 供应商
   instance_label: ''
+  terms: []
+  attribute_restrictions: {}
 - name: CustomerOrder
   description: 客户订单概念，表示客户的订单
   attributes:
   - name: orderId
     type: string
     title: 客户订单ID
+    description: ''
     example: ORD001
   title: 客户订单
   instance_label: ''
+  terms: []
+  attribute_restrictions: {}
 - name: SupplyCapacity
   description: 供货能力概念，表示供应商对某种原材料的供货能力
   attributes:
   - name: supplyCapacityId
     type: string
     title: 供货能力ID
+    description: ''
     example: SC001
   - name: supplierId
     type: string
     title: 供应商ID
+    description: ''
     example: SUP001
   - name: rawMaterialId
     type: string
     title: 原材料ID
+    description: ''
     example: RM001
   title: 供货能力
   instance_label: ''
-relations:
+  terms: []
+  attribute_restrictions: {}
+concept_relations: []
+object_relations:
 - name: hasRawInventory
   source: RawMaterial
   target: RawMaterialInventory
@@ -117,6 +145,7 @@ relations:
   target_attr: rawMaterialId
   description: 每个原材料对应一条最新的库存快照，用于实时反映该原材料的库存状态
   title: 拥有库存快照
+  relation_type: []
 - name: recordsRawMaterial
   source: PurchaseRecord
   target: RawMaterial
@@ -125,6 +154,7 @@ relations:
   target_attr: rawMaterialId
   description: 1条采购记录只采购1种原材料，1种原材料可被多条采购记录采购
   title: 采购记录对应原材料
+  relation_type: []
 - name: orderedFromSupplier
   source: PurchaseRecord
   target: Supplier
@@ -133,6 +163,7 @@ relations:
   target_attr: supplierId
   description: 1条采购记录只向1个供应商采购，1个供应商可被多条采购记录关联
   title: 向供应商采购
+  relation_type: []
 - name: suppliesRawMaterial
   source: Supplier
   target: RawMaterial
@@ -141,6 +172,7 @@ relations:
   target_attr: rawMaterialId
   description: 1个供应商可供应多种原材料，1种原材料可来源于多个供应商
   title: 供应原材料
+  relation_type: []
 - name: containsPurchaseRecord
   source: CustomerOrder
   target: PurchaseRecord
@@ -149,6 +181,7 @@ relations:
   target_attr: orderId
   description: 1个客户订单可关联多条采购记录，1条采购记录最多只关联1个客户订单（orderId可为空表示补充库存）
   title: 包含采购记录
+  relation_type: []
 - name: providedBySupplier
   source: SupplyCapacity
   target: Supplier
@@ -157,6 +190,7 @@ relations:
   target_attr: supplierId
   description: 1条供货能力记录只属于1个供应商，1个供应商可有多条供货能力记录
   title: 由供应商提供
+  relation_type: []
 - name: suppliesMaterial
   source: SupplyCapacity
   target: RawMaterial
@@ -165,6 +199,7 @@ relations:
   target_attr: rawMaterialId
   description: 1条供货能力记录只对应1种原材料，1种原材料可有多条供货能力记录
   title: 对应原材料
+  relation_type: []
 functions:
 - name: checkSafetyStock
   title: 检查安全库存
@@ -224,6 +259,7 @@ functions:
           title: 安全库存阈值
           example: 100
   code_file: functions/checkSafetyStock.py
+  type: ''
 - name: checkArrivalOverdue
   title: 检查采购到位超期
   description: 判断指定采购记录的到位时间是否已超过当前日期，用于触发超期预警
@@ -267,6 +303,7 @@ functions:
           title: 到位时间
           example: '2023-11-10'
   code_file: functions/checkArrivalOverdue.py
+  type: ''
 - name: checkOrderExists
   title: 检查订单存在性
   description: 校验采购记录关联的订单编号是否存在于客户订单表中，用于判断订单是否有效
@@ -318,6 +355,7 @@ functions:
           title: 订单是否存在
           example: true
   code_file: functions/checkOrderExists.py
+  type: ''
 - name: inferPurchasePurpose
   title: 推断采购目的
   description: 根据采购记录关联订单编号是否为空，推断该采购是补充库存还是订单驱动
@@ -353,6 +391,7 @@ functions:
           title: 采购目的
           example: 订单驱动
   code_file: functions/inferPurchasePurpose.py
+  type: ''
 behaviors:
 - name: createPurchaseRecord
   description: 智能体或用户创建原材料采购订单
@@ -413,12 +452,10 @@ behaviors:
           type: string
           title: 到位时间
           example: '2023-11-10'
-  related_concepts:
-  - PurchaseRecord
-  - RawMaterial
-  - Supplier
-  - CustomerOrder
+  related_concept: PurchaseRecord
   title: 创建原材料采购单
+  from_status: ''
+  to_status: ''
 - name: cancelPurchaseRecord
   description: 智能体或用户取消原材料采购订单
   op_type: command
@@ -445,9 +482,10 @@ behaviors:
           type: string
           title: 原材料名称
           example: 高强度钢板
-  related_concepts:
-  - PurchaseRecord
+  related_concept: PurchaseRecord
   title: 取消原材料采购单
+  from_status: ''
+  to_status: ''
 - name: confirmInbound
   description: 智能体或用户确认原材料到货入库
   op_type: command
@@ -486,10 +524,10 @@ behaviors:
           type: integer
           title: 可用库存
           example: 150
-  related_concepts:
-  - PurchaseRecord
-  - RawMaterialInventory
+  related_concept: PurchaseRecord
   title: 入库原材料
+  from_status: ''
+  to_status: ''
 - name: queryPurchaseRecord
   description: 智能体或用户查询原材料采购单
   op_type: query
@@ -545,12 +583,10 @@ behaviors:
             type: integer
             title: 到位数量
             example: 100
-  related_concepts:
-  - PurchaseRecord
-  - RawMaterial
-  - Supplier
-  - CustomerOrder
+  related_concept: PurchaseRecord
   title: 查询原材料采购单信息
+  from_status: ''
+  to_status: ''
 - name: queryRawMaterial
   description: 智能体或用户查询原材料基本信息
   op_type: query
@@ -592,9 +628,10 @@ behaviors:
             type: integer
             title: 安全库存
             example: 100
-  related_concepts:
-  - RawMaterial
+  related_concept: RawMaterial
   title: 查询原材料基本信息
+  from_status: ''
+  to_status: ''
 - name: queryRawMaterialInventory
   description: 智能体或用户查询原材料库存，计算待入库量、可用库存量和累计库存量
   op_type: query
@@ -648,11 +685,10 @@ behaviors:
             type: string
             title: 单位
             example: 吨
-  related_concepts:
-  - RawMaterialInventory
-  - RawMaterial
-  - PurchaseRecord
+  related_concept: RawMaterialInventory
   title: 查询原材料库存信息
+  from_status: ''
+  to_status: ''
 - name: querySupplier
   description: 智能体或用户查询供应商信息
   op_type: query
@@ -703,10 +739,10 @@ behaviors:
             type: string
             title: 联系电话
             example: 138****1234
-  related_concepts:
-  - Supplier
-  - SupplyCapacity
+  related_concept: Supplier
   title: 查询供应商信息
+  from_status: ''
+  to_status: ''
 - name: queryCustomerOrder
   description: 智能体或用户查询客户订单信息
   op_type: query
@@ -752,9 +788,10 @@ behaviors:
             type: string
             title: 订单类型
             example: 销售
-  related_concepts:
-  - CustomerOrder
+  related_concept: CustomerOrder
   title: 查询客户订单信息
+  from_status: ''
+  to_status: ''
 - name: querySupplyCapacity
   description: 智能体或用户查询供应商的供货能力信息
   op_type: query
@@ -834,95 +871,76 @@ behaviors:
             type: boolean
             title: 是否优选
             example: true
-  related_concepts:
-  - SupplyCapacity
-  - Supplier
-  - RawMaterial
+  related_concept: SupplyCapacity
   title: 查询供货能力
+  from_status: ''
+  to_status: ''
 rules:
 - name: validateUnitConsistency
   description: 校验采购记录的单位与原材料单位一致，防止单位错误导致库存计算偏差
-  related_behaviors:
-  - createPurchaseRecord
+  behavior: createPurchaseRecord
   related_functions: []
   title: 采购-原料单位一致性
-  rule_type: 验证规则
   position: 前置
   data_supplements: []
 - name: validateArriveTimeAfterPurchaseTime
   description: 校验采购记录的到位时间晚于采购时间，防止时间逻辑错误
-  related_behaviors:
-  - createPurchaseRecord
+  behavior: createPurchaseRecord
   related_functions: []
   title: 到位时间合理性
-  rule_type: 验证规则
   position: 前置
   data_supplements: []
 - name: validateRawMaterialExists
   description: 校验采购记录中的原材料编号/名称必须存在于原材料表中，防止无效采购
-  related_behaviors:
-  - createPurchaseRecord
+  behavior: createPurchaseRecord
   related_functions: []
   title: 采购-原料存在性
-  rule_type: 验证规则
   position: 前置
   data_supplements: []
 - name: validateSupplierExists
   description: 校验采购记录中的供应商编号必须存在于供应商表中，防止无效供应商
-  related_behaviors:
-  - createPurchaseRecord
+  behavior: createPurchaseRecord
   related_functions: []
   title: 采购-供应商存在性
-  rule_type: 验证规则
   position: 前置
   data_supplements: []
 - name: validateOrderExists
   description: 校验采购记录关联订单编号非空时，必须存在于客户订单表中，防止无效关联
-  related_behaviors:
-  - createPurchaseRecord
+  behavior: createPurchaseRecord
   related_functions:
   - checkOrderExists
   title: 采购-订单存在性
-  rule_type: 验证规则
   position: 前置
   data_supplements: []
 - name: warnSafetyStock
   description: 当库存可用库存量低于原材料安全库存时，触发预警，提示需要采购或关注库存
-  related_behaviors:
-  - queryRawMaterialInventory
+  behavior: queryRawMaterialInventory
   related_functions:
   - checkSafetyStock
   title: 安全库存预警
-  rule_type: 推理规则
   position: 后置
   data_supplements: []
 - name: warnArrivalOverdue
   description: 当当前日期已超过采购记录的到位时间，提示用户是否启动入库操作
-  related_behaviors:
-  - queryPurchaseRecord
+  behavior: queryPurchaseRecord
   related_functions:
   - checkArrivalOverdue
   title: 采购到位超期预警
-  rule_type: 推理规则
   position: 后置
   data_supplements: []
 - name: inferPurchasePurposeRule
   description: 根据采购记录关联订单编号是否为空，推断该采购是补充库存还是订单驱动
-  related_behaviors:
-  - queryPurchaseRecord
+  behavior: queryPurchaseRecord
   related_functions:
   - inferPurchasePurpose
   title: 采购目的推理
-  rule_type: 推理规则
   position: 后置
   data_supplements: []
 - name: validateOrderNotCancelled
   description: 当采购记录关联订单编号不在客户订单表中时，提示用户该客户订单可能已取消/删除，请确认是否取消该采购单
-  related_behaviors:
-  - queryPurchaseRecord
+  behavior: queryPurchaseRecord
   related_functions:
   - checkOrderExists
   title: 采购关联订单校验
-  rule_type: 推理规则
   position: 后置
   data_supplements: []

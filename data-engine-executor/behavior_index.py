@@ -69,7 +69,7 @@ def load_behavior_index(force: bool = False) -> dict[str, dict]:
             })
         if skipped:
             # 本体级一行（未映射的本体常常整批未就绪，逐行为一条会刷屏）；设计器仍可见这些行为
-            logger.warning("本体「%s」有 %d 个行为未就绪（未完成数据引擎映射），不可路由: %s",
+            logger.warning("本体「%s」有 %d 个行为未就绪（映射缺失、冲突或权限受限），不可路由: %s",
                            on_name, len(skipped), "、".join(skipped))
 
     # 行为名跨本体重名：名字维度无法共存，entries 互相覆盖会静默路由到错误本体 →

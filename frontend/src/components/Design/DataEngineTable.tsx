@@ -12,13 +12,18 @@
  * - `data-engine/BehaviorEditModal.tsx`：行为参数/返回结构编辑
  * - `data-engine/SmartActionModals.tsx`：智能映射的确认与结论
  */
-import { useEffect, useState } from 'react';
-import { Button, message } from 'antd';
+import { parseFieldMap } from './schema-field';
+import type { BehaviorResult, MappingAnalysis } from '@/api/data-engines';
+import { errorMessage, isRecord } from '@/lib/values';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Button, Modal, message } from 'antd';
 import { EditOutlined, PlayCircleOutlined } from '@ant-design/icons';
 import {
-  getDataEngines, createDataEngine, updateDataEngine, analyzeMapping, callBehavior,
-  getBehaviors, updateBehavior, DataEngine, TargetApiConfig, Behavior,
+  getDataEngines, createDataEngine, updateDataEngine, deleteDataEngine, analyzeMapping, callBehavior,
+  getBehaviors, getSecurities, updateBehavior, DataEngine, TargetApiConfig, Behavior,
 } from '@/api/client';
+import { restrictedBehaviors } from '@/lib/behavior-scope';
+import { groupEngines } from './mcp-publish/readiness';
 import ResizableTable from '@/components/ResizableTable';
 import { clickableProps } from '@/utils/a11y';
 import {
@@ -39,6 +44,7 @@ interface Props { ontologyId: string; activeTab?: string; }
 // ─── component ───────────────────────────────────────────────────────────────
 
 export default function DataEngineTable({ ontologyId, activeTab }: Props) {
+  const [restricted, setRestricted] = useState(new Set<string>());
   const [engines, setEngines] = useState<DataEngine[]>([]);
   const [behaviors, setBehaviors] = useState<Behavior[]>([]);
   const [loading, setLoading] = useState(false);
@@ -58,15 +64,15 @@ export default function DataEngineTable({ ontologyId, activeTab }: Props) {
   const [targetFieldTypes, setTargetFieldTypes] = useState<Record<string, string>>({});
 
   // analyze result
-  const [analyzeResult, setAnalyzeResult] = useState<any>(null);
+  const [analyzeResult, setAnalyzeResult] = useState<MappingAnalysis | null>(null);
   const [analyzeOpen, setAnalyzeOpen] = useState(false);
 
   // data engine call
   const [connectOpen, setConnectOpen] = useState(false);
   const [connectEngine, setConnectEngine] = useState<DataEngine | null>(null);
-  const [connectParams, setConnectParams] = useState<Record<string, any>>({});
+  const [connectParams, setConnectParams] = useState<Record<string, string | boolean>>({});
   const [connectRequired, setConnectRequired] = useState<Record<string, boolean>>({});
-  const [connectResult, setConnectResult] = useState<any>(null);
+  const [connectResult, setConnectResult] = useState<BehaviorResult | null>(null);
   const [connectLoading, setConnectLoading] = useState(false);
 
   // smart mapping confirm modal
@@ -81,37 +87,47 @@ export default function DataEngineTable({ ontologyId, activeTab }: Props) {
   const [behaviorResponseStr, setBehaviorResponseStr] = useState('{}');
   const [behaviorEditLoading, setBehaviorEditLoading] = useState(false);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [eng, beh] = await Promise.all([getDataEngines(ontologyId), getBehaviors(ontologyId)]);
+      const [eng, beh, scopes] = await Promise.all([
+        getDataEngines(ontologyId), getBehaviors(ontologyId), getSecurities(ontologyId),
+      ]);
+      setRestricted(restrictedBehaviors(scopes));
       setEngines(eng); setBehaviors(beh);
-    } catch (e: any) { message.error('加载失败: ' + e.message); } finally { setLoading(false); }
-  };
+    } catch (e) { message.error('加载失败: ' + errorMessage(e)); } finally { setLoading(false); }
+  }, [ontologyId]);
 
-  useEffect(() => { if (activeTab === 'data-engines' || activeTab === 'api-mapping') load(); }, [ontologyId, activeTab]);
+  const pendingDialog = useRef<symbol | null>(null);
+  useEffect(() => {
+    if (activeTab === 'data-engines' || activeTab === 'api-mapping') load();
+    return () => { pendingDialog.current = null; };
+  }, [load, activeTab]);
 
   const behaviorTitle = (behaviorName: string) =>
     behaviors.find(b => b.name === behaviorName)?.title || '';
 
+  const grouped = groupEngines(engines);
   const getEngine = (behaviorName: string): DataEngine =>
-    engines.find(e => e.behavior_name === behaviorName)
+    grouped.get(behaviorName)?.[0]
     || emptyEngine(behaviorName, behaviorTitle(behaviorName));
 
-  // Ensure saved engine exists before operating; create if not
-  const ensureEngine = async (behaviorName: string): Promise<DataEngine> => {
-    const existing = engines.find(e => e.behavior_name === behaviorName);
-    if (existing) return existing;
-    const de = emptyEngine(behaviorName, behaviorTitle(behaviorName));
-    await createDataEngine(ontologyId, de);
-    setEngines(prev => [...prev, de]);
-    return de;
+  // 打开弹窗只读取草稿；提交成功后才写入列表，失败保留用户输入。
+  const persistEngine = async (updated: DataEngine) => {
+    const existing = engines.find(e => e.behavior_name === updated.behavior_name);
+    const saved = existing
+      ? await updateDataEngine(ontologyId, existing.name, updated)
+      : await createDataEngine(ontologyId, updated);
+    setEngines(prev => existing
+      ? prev.map(e => e.name === existing.name ? saved : e)
+      : [...prev, saved]);
   };
 
   // ─── target config ───────────────────────────────────────────────────────
 
   /** 弹窗自身负责表单回显与 MCP 服务/工具拉取；父组件只标记「在给哪个行为配」 */
   const openTargetConfig = (behaviorName: string) => {
+    pendingDialog.current = null;
     setCurrentBehavior(behaviorName);
     setTargetOpen(true);
   };
@@ -123,35 +139,32 @@ export default function DataEngineTable({ ontologyId, activeTab }: Props) {
   const loadTargetSchema = async (target: TargetApiConfig, action: string): Promise<TargetSchema> => {
     try {
       return await fetchTargetSchema(target);
-    } catch (e: any) {
-      message.warning(`无法读取目标工具结构（${action}）：${e.message}`);
+    } catch (e) {
+      message.warning(`无法读取目标工具结构（${action}）：${errorMessage(e)}`);
       return { params: {}, response: {} };
     }
   };
 
   const saveTargetConfig = async (target: TargetApiConfig) => {
     try {
-      const de = await ensureEngine(currentBehavior);
-      const updated: DataEngine = { ...de, target };
-      await updateDataEngine(ontologyId, de.name, updated);
-      setEngines(prev => prev.map(e => e.behavior_name === currentBehavior ? updated : e));
+      await persistEngine({ ...getEngine(currentBehavior), target });
       message.success('目标接口已保存');
       setTargetOpen(false);
-    } catch (e: any) { message.error('保存目标接口失败: ' + e.message); }
+    } catch (e) { message.error('保存目标接口失败: ' + errorMessage(e)); }
   };
 
   const handleSmartMappingConfirm = async () => {
     const behaviorName = smartMappingBehaviorName;
     setSmartMappingLoading(true);
     try {
-      const de = await ensureEngine(behaviorName);
+      const de = getEngine(behaviorName);
       const beh = behaviors.find(b => b.name === behaviorName);
       // 目标字段实时取自工具 schema（读不到则抛错 → 下方 catch 把原因作为结论展示）
       const targetSchema = await fetchTargetSchema(de.target);
       const body = {
-        onto_input_fields: flattenFields((beh?.params as Record<string, unknown>) || {}),
+        onto_input_fields: flattenFields(beh?.params || {}),
         target_input_fields: flattenFields(targetSchema.params),
-        onto_output_fields: flattenFields((beh?.response as Record<string, unknown>) || {}),
+        onto_output_fields: flattenFields(beh?.response || {}),
         target_output_fields: flattenFields(targetSchema.response),
       };
       const result = await analyzeMapping(ontologyId, de.name, body);
@@ -159,8 +172,8 @@ export default function DataEngineTable({ ontologyId, activeTab }: Props) {
       setSmartMappingOpen(false);
       setAnalyzeOpen(true);
       await load();
-    } catch (e: any) {
-      setAnalyzeResult({ status: 'error', message: e.message, issues: [] });
+    } catch (e) {
+      setAnalyzeResult({ status: 'error', message: errorMessage(e), issues: [] });
       setSmartMappingOpen(false);
       setAnalyzeOpen(true);
     } finally {
@@ -171,6 +184,7 @@ export default function DataEngineTable({ ontologyId, activeTab }: Props) {
   // ─── behavior edit ──────────────────────────────────────────────────────
 
   const openBehaviorEdit = (behaviorName: string) => {
+    pendingDialog.current = null;
     const beh = behaviors.find(b => b.name === behaviorName);
     if (!beh) return;
     setBehaviorEditName(behaviorName);
@@ -182,8 +196,8 @@ export default function DataEngineTable({ ontologyId, activeTab }: Props) {
   const saveBehaviorEdit = async () => {
     let parsedParams: Record<string, unknown> = {};
     let parsedResponse: Record<string, unknown> = {};
-    try { parsedParams = JSON.parse(behaviorParamsStr); } catch { message.warning('参数 JSON 格式错误'); return; }
-    try { parsedResponse = JSON.parse(behaviorResponseStr); } catch { message.warning('返回结构 JSON 格式错误'); return; }
+    try { parsedParams = parseFieldMap(behaviorParamsStr); } catch { message.warning('参数 JSON 格式错误'); return; }
+    try { parsedResponse = parseFieldMap(behaviorResponseStr); } catch { message.warning('返回结构 JSON 格式错误'); return; }
     setBehaviorEditLoading(true);
     try {
       const beh = behaviors.find(b => b.name === behaviorEditName);
@@ -195,58 +209,48 @@ export default function DataEngineTable({ ontologyId, activeTab }: Props) {
       message.success('行为数据已更新');
       setBehaviorEditOpen(false);
       await load();
-    } catch (e: any) { message.error('保存失败: ' + e.message); }
+    } catch (e) { message.error('保存失败: ' + errorMessage(e)); }
     finally { setBehaviorEditLoading(false); }
   };
 
   // ─── mapping ─────────────────────────────────────────────────────────────
 
-  const openInputMapping = async (behaviorName: string) => {
+  const openMapping = async (behaviorName: string, direction: 'input' | 'output') => {
+    const request = pendingDialog.current = Symbol();
+    const input = direction === 'input';
+    const behavior = behaviors.find(b => b.name === behaviorName);
+    const engine = getEngine(behaviorName);
+    const schema = await loadTargetSchema(engine.target, input ? '输入映射' : '输出映射');
+    if (request !== pendingDialog.current) return;
+    const key = input ? 'params' : 'response';
+    const sourceTypes = flattenFieldTypes(behavior?.[key] ?? {});
+    const targetTypes = flattenFieldTypes(schema[key]);
     setCurrentBehavior(behaviorName);
-    const beh = behaviors.find(b => b.name === behaviorName);
-    const de = await ensureEngine(behaviorName);
-    const targetSchema = await loadTargetSchema(de.target, '输入映射');
-    const ontoParams = (beh?.params as Record<string, unknown>) || {};
-    setMappingOntoFields(flattenFields(ontoParams));
-    setMappingTargetFields(flattenFields(targetSchema.params));
-    setOntoFieldTypes(flattenFieldTypes(ontoParams));
-    setTargetFieldTypes(flattenFieldTypes(targetSchema.params));
-    setInputMapping(de.input_mapping || {});
-    setInputMappingOpen(true);
-  };
-
-  const openOutputMapping = async (behaviorName: string) => {
-    setCurrentBehavior(behaviorName);
-    const beh = behaviors.find(b => b.name === behaviorName);
-    const de = await ensureEngine(behaviorName);
-    const targetSchema = await loadTargetSchema(de.target, '输出映射');
-    const ontoResp = (beh?.response as Record<string, unknown>) || {};
-    setMappingOntoFields(flattenFields(ontoResp));
-    setMappingTargetFields(flattenFields(targetSchema.response));
-    setOntoFieldTypes(flattenFieldTypes(ontoResp));
-    setTargetFieldTypes(flattenFieldTypes(targetSchema.response));
-    setOutputMapping(de.output_mapping || {});
-    setOutputMappingOpen(true);
+    setMappingOntoFields(Object.keys(sourceTypes));
+    setMappingTargetFields(Object.keys(targetTypes));
+    setOntoFieldTypes(sourceTypes);
+    setTargetFieldTypes(targetTypes);
+    if (input) {
+      setInputMapping(engine.input_mapping || {});
+      setInputMappingOpen(true);
+    } else {
+      setOutputMapping(engine.output_mapping || {});
+      setOutputMappingOpen(true);
+    }
   };
 
   const saveMapping = async (type: 'input' | 'output') => {
-    const de = engines.find(e => e.behavior_name === currentBehavior) || emptyEngine(currentBehavior);
-    const updated = { ...de };
-    if (type === 'input') { updated.input_mapping = { ...inputMapping }; setInputMappingOpen(false); }
-    else { updated.output_mapping = { ...outputMapping }; setOutputMappingOpen(false); }
-    // Ensure it exists in backend
-    const existing = engines.find(e => e.behavior_name === currentBehavior);
-    if (existing) {
-      await updateDataEngine(ontologyId, de.name, updated);
-    } else {
-      await createDataEngine(ontologyId, updated);
+    const de = getEngine(currentBehavior);
+    try {
+      await persistEngine(type === 'input'
+        ? { ...de, input_mapping: { ...inputMapping } }
+        : { ...de, output_mapping: { ...outputMapping } });
+      if (type === 'input') setInputMappingOpen(false);
+      else setOutputMappingOpen(false);
+      message.success('映射已保存');
+    } catch (error) {
+      message.error('映射保存失败：' + (error instanceof Error ? error.message : String(error)));
     }
-    setEngines(prev => {
-      const idx = prev.findIndex(e => e.behavior_name === currentBehavior);
-      if (idx >= 0) return prev.map((e, i) => i === idx ? updated : e);
-      return [...prev, updated];
-    });
-    message.success('映射已保存');
   };
 
   const getBehaviorDisplay = (behaviorName: string) => {
@@ -257,8 +261,8 @@ export default function DataEngineTable({ ontologyId, activeTab }: Props) {
   const getParamDisplay = (behaviorName: string, paramKey: string) => {
     const b = behaviors.find(be => be.name === behaviorName);
     if (!b) return paramKey;
-    const paramDef = (b.params as Record<string, any>)?.[paramKey];
-    if (paramDef && typeof paramDef === 'object' && paramDef.title) {
+    const paramDef = b.params?.[paramKey];
+    if (isRecord(paramDef) && typeof paramDef.title === 'string' && paramDef.title) {
       return paramDef.title;
     }
     return paramKey;
@@ -267,14 +271,16 @@ export default function DataEngineTable({ ontologyId, activeTab }: Props) {
   // ─── data engine call ────────────────────────────────────────────────────
 
   const openConnect = async (behaviorName: string) => {
-    const de = await ensureEngine(behaviorName);
-    setConnectEngine(de);
-    setConnectResult(null);
+    const request = pendingDialog.current = Symbol();
+    const de = getEngine(behaviorName);
     const beh = behaviors.find(b => b.name === behaviorName);
     // 必填判据实时取自目标工具 schema（经输入映射换名后查找）；读不到时仅丢必填标记，仍可测试
     const targetSchema = await loadTargetSchema(de.target, '连接测试');
+    if (request !== pendingDialog.current) return;
+    setConnectEngine(de);
+    setConnectResult(null);
     const { params, required } = buildConnectFormValues(
-      (beh?.params as Record<string, unknown>) || {},
+      beh?.params || {},
       targetSchema.params,
       de.input_mapping || {},
     );
@@ -290,46 +296,51 @@ export default function DataEngineTable({ ontologyId, activeTab }: Props) {
       // 字符串形态的 JSON 字面量还原为结构后再提交（数字等标量原样透传）
       const result = await callBehavior(ontologyId, connectEngine.behavior_name, coerceConnectParams(connectParams));
       setConnectResult(result);
-    } catch (e: any) { setConnectResult({ error: e.message }); }
+    } catch (e) { setConnectResult({ success: false, data: null, error: { code: 'REQUEST_FAILED', message: errorMessage(e) } }); }
     finally { setConnectLoading(false); }
   };
 
   // ─── render ──────────────────────────────────────────────────────────────
 
-  const dataSource = behaviors.map(b => {
+  const conflicts = behaviors.map(b => ({
+    behavior: b.name, matches: grouped.get(b.name) ?? [],
+  })).filter(group => group.matches.length > 1);
+  const blocked = new Set(conflicts.map(group => group.behavior));
+  const dataSource = behaviors.filter(b => !blocked.has(b.name)).map(b => {
     const de = getEngine(b.name);
     return { ...de, _key: b.name, _behavior: b };
   });
 
   const columns = [
-    { title: '本体行为', dataIndex: 'behavior_name', key: 'behavior_name', width: 160, render: (_: any, r: any) => {
+    { title: '本体行为', dataIndex: 'behavior_name', key: 'behavior_name', width: 160, render: (_: unknown, r: (typeof dataSource)[number]) => {
       const b = r._behavior as Behavior;
       return <span className="cursor-pointer hover:text-accent-blue transition-colors" {...clickableProps(() => openBehaviorEdit(b.name), '编辑行为')}>{b.title || b.name}</span>;
     }},
-    { title: '目标接口设置', key: 'target', width: 100, render: (_: any, r: any) => {
+    { title: '目标接口设置', key: 'target', width: 100, render: (_: unknown, r: (typeof dataSource)[number]) => {
       const de = getEngine(r._behavior.name);
       const hasConfig = hasTargetTool(de.target);
       return <Button size="small" icon={<EditOutlined />} onClick={() => openTargetConfig(r._behavior.name)}>{hasConfig ? '已设置' : '编辑'}</Button>;
     }},
-    { title: '输入映射', key: 'input_mapping', width: 80, render: (_: any, r: any) => {
+    { title: '输入映射', key: 'input_mapping', width: 80, render: (_: unknown, r: (typeof dataSource)[number]) => {
       const de = getEngine(r._behavior.name);
       const count = countMappedFields(de.input_mapping);
-      return <Button size="small" icon={<EditOutlined />} onClick={() => openInputMapping(r._behavior.name)}>{count > 0 ? `已映射${count}` : '编辑'}</Button>;
+      return <Button size="small" icon={<EditOutlined />} onClick={() => openMapping(r._behavior.name, 'input')}>{count > 0 ? `已映射${count}` : '编辑'}</Button>;
     }},
-    { title: '输出映射', key: 'output_mapping', width: 80, render: (_: any, r: any) => {
+    { title: '输出映射', key: 'output_mapping', width: 80, render: (_: unknown, r: (typeof dataSource)[number]) => {
       const de = getEngine(r._behavior.name);
       const count = countMappedFields(de.output_mapping);
-      return <Button size="small" icon={<EditOutlined />} onClick={() => openOutputMapping(r._behavior.name)}>{count > 0 ? `已映射${count}` : '编辑'}</Button>;
+      return <Button size="small" icon={<EditOutlined />} onClick={() => openMapping(r._behavior.name, 'output')}>{count > 0 ? `已映射${count}` : '编辑'}</Button>;
     }},
     {
       title: '操作', key: 'actions', width: 220,
-      render: (_: any, r: any) => {
+      render: (_: unknown, r: (typeof dataSource)[number]) => {
         const de = getEngine(r._behavior.name);
         const hasTarget = hasTargetTool(de.target);
         return (
         <div className="flex gap-1 items-center">
-          <Button type="link" size="small" disabled={!hasTarget} style={{ color: hasTarget ? undefined : '#64748b' }} onClick={() => { setSmartMappingBehaviorName(r._behavior.name); setSmartMappingOpen(true); }}>智能映射</Button>
-          <Button type="link" size="small" icon={<PlayCircleOutlined />} onClick={() => openConnect(r._behavior.name)}>连接测试</Button>
+          <Button type="link" size="small" disabled={!hasTarget} style={{ color: hasTarget ? undefined : '#64748b' }} onClick={() => { pendingDialog.current = null; setSmartMappingBehaviorName(r._behavior.name); setSmartMappingOpen(true); }}>智能映射</Button>
+          <Button type="link" size="small" icon={<PlayCircleOutlined />} disabled={!hasTarget || restricted.has(r._behavior.name)}
+            title={restricted.has(r._behavior.name) ? '权限范围不允许调用' : undefined} onClick={() => openConnect(r._behavior.name)}>连接测试</Button>
         </div>
         );
       },
@@ -347,6 +358,30 @@ export default function DataEngineTable({ ontologyId, activeTab }: Props) {
         </div>
       </div>
 
+      {conflicts.map(({ behavior, matches }) => (
+        <div key={behavior} role="alert" className="mb-3 text-amber-400">
+          行为「{behavior}」存在多个引擎，暂停映射和调用。请确认需要移除的绑定。
+          {matches.map((engine, i) => (
+            <div key={i}>{engine.name} → {engine.target?.tool_name || '未配置'}
+              <Button type="link" danger disabled={matches.filter(m => m.name === engine.name).length > 1}
+                onClick={() => Modal.confirm({
+                  title: '移除引擎绑定',
+                  content: `将删除「${engine.name}」的目标设置和字段映射，保留行为「${behavior}」。`,
+                  okText: '确认移除', cancelText: '取消',
+                  onOk: async () => {
+                    try {
+                      await deleteDataEngine(ontologyId, engine.name);
+                      await load();
+                    } catch (error) {
+                      message.error(error instanceof Error ? error.message : '移除失败');
+                      throw error;
+                    }
+                  },
+                })}>移除绑定</Button>
+            </div>
+          ))}
+        </div>
+      ))}
       <ResizableTable dataSource={dataSource} columns={columns} rowKey="_key" loading={loading} pagination={false} />
 
       {/* ─── Target Config Modal ──────────────────────────────────────────── */}
