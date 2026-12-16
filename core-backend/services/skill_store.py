@@ -14,6 +14,7 @@ from errors import NotFoundError
 from repositories import fs_store
 from repositories.metadata import normalize_id
 from services import get_ontology_dir
+from services.ontology_versions import serialized_ontology_io
 
 SKILL_MD_NAME = "SKILL.md"
 
@@ -141,6 +142,7 @@ def skill_entry(skill_dir_path: Path) -> dict:
     }
 
 
+@serialized_ontology_io
 def list_skills(scenario_name: str, ontology_name: str) -> list[dict]:
     """技能列表（目录不存在 → 空列表）。"""
     sdir = skills_dir(scenario_name, ontology_name)
@@ -149,6 +151,7 @@ def list_skills(scenario_name: str, ontology_name: str) -> list[dict]:
     return [skill_entry(d) for d in sorted(fs_store.list_dir(sdir)) if d.is_dir()]
 
 
+@serialized_ontology_io
 def read_skill_md(scenario_name: str, ontology_name: str, skill_name: str) -> str:
     """读取 SKILL.md（不存在 → 404）。"""
     md_path = skill_md_path(scenario_name, ontology_name, skill_name)
@@ -159,6 +162,7 @@ def read_skill_md(scenario_name: str, ontology_name: str, skill_name: str) -> st
 
 # ─── 写 ─────────────────────────────────────────────────────────────────────────
 
+@serialized_ontology_io
 def write_skill_md(
     scenario_name: str, ontology_name: str, skill_name: str, content: str,
     meta: Optional[dict] = None,
@@ -176,6 +180,7 @@ def write_skill_md(
     fs_store.write_text(path, content)
 
 
+@serialized_ontology_io
 def rewrite_description(
     scenario_name: str, ontology_name: str, skill_name: str, description: str,
     meta: Optional[dict] = None,
@@ -194,6 +199,7 @@ def rewrite_description(
     return True
 
 
+@serialized_ontology_io
 def delete_skill(scenario_name: str, ontology_name: str, skill_name: str) -> None:
     """删除技能目录（不存在 → 404）。"""
     sdir = skill_dir(scenario_name, ontology_name, skill_name)

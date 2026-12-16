@@ -39,3 +39,11 @@ it('用键盘打开新建场景并通过关联标签编辑名称', async () => {
   expect(name).toHaveFocus();
   expect(screen.getByLabelText('业务场景描述')).toBeInTheDocument();
 });
+
+it('新建本体时显示初始版本', async () => {
+  const user = userEvent.setup();
+  render(<HomePage />);
+  await screen.findByRole('link', { name: /入库/ });
+  await user.click(screen.getByRole('button', { name: /新建本体/ }));
+  expect(await screen.findByRole('dialog')).toHaveTextContent('初始版本为 v1.0');
+});

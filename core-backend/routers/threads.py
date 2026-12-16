@@ -22,6 +22,12 @@ async def list_ontology_template_sections():
     return {"sections": thread_store.template_sections()}
 
 
+@router.get("/next-version")
+def preview_thread_version(scenario: str, ontology: str):
+    """预览下一个对话版本，不占用版本号。"""
+    return {"version": thread_store.next_thread_version(scenario, ontology)}
+
+
 @router.get("")
 async def list_threads(scenario: str = "", ontology: str = ""):
     """列出线程（可按场景/本体过滤）。"""
@@ -47,11 +53,10 @@ async def create_thread(body: dict):
         if not result["allowed"]:
             raise InvalidInputError(result["reason"])
         snapshot = result["snapshot"]
-    return thread_store.create_thread(
+    return thread_store.create_versioned_thread(
         title=body.get("title", "新对话"),
         scenario_name=scenario_name,
         ontology_name=ontology_name,
-        version=body.get("version", ""),
         ontology_refs=snapshot,
     )
 

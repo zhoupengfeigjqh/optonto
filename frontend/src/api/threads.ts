@@ -98,6 +98,9 @@ export interface Thread {
   ontology_refs?: OntologyRefSnapshot;
 }
 
+export const getNextThreadVersion = (scenario: string, ontology: string) =>
+  request<{ version: string }>(`/api/threads/next-version?${new URLSearchParams({ scenario, ontology })}`);
+
 export const getThreads = (query: string = '') =>
   request<ThreadSummary[]>(`/api/threads${query ? '?' + query : ''}`);
 
@@ -111,7 +114,6 @@ export const createThread = (
   title: string = '新对话',
   scenario_name: string = '',
   ontology_name: string = '',
-  version: string = '',
   ontology_refs?: OntologyRefInput[],
 ) =>
   request<Thread>('/api/threads', {
@@ -120,7 +122,6 @@ export const createThread = (
       title,
       scenario_name,
       ontology_name,
-      version,
       ...(ontology_refs && ontology_refs.length ? { ontology_refs } : {}),
     }),
   });

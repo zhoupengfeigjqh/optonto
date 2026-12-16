@@ -1,13 +1,13 @@
 """本体部署 API：版本合并预览 + 部署到 onto_market。
 
-版本语义：以对话创建时录入的版本号（.data.json 中的 version 字段）为准。
+版本语义：以对话创建时自动分配的版本号（.data.json 中的 version 字段）为准。
 同一版本下的所有已生成 yaml（含 metadata.source_file 回退匹配到的）合并为该版本的完整本体。
 合并只发生在部署时的内存里，需求侧分片文件保持不动（单一事实来源）。
 
 功能：
-- 本体合并：将 thread 分片合并后输出到 ontology_versions/{version}/ 三个 yaml 文件
+- 本体合并：将 thread 分片合并后输出到 versions/{version}/ 三个 yaml 文件
 - 版本预览：从 ontology_versions 读取已存档版本，或从 thread 合并预览
-- 部署：先备份当前部署 → 再将版本目录文件复制到部署目录
+- 部署：原子切换当前版本指针
 
 分层（章程 II）：本模块为接口层；线程分片读写经 ``services.thread_store``，
 本体文件读写经 ``services``（本体领域存储出口），注册表经 ``services.ontology_registry``。
@@ -18,14 +18,12 @@ from pathlib import Path
 
 from fastapi import APIRouter
 
-from services.ontology_versions import serialized_ontology_io
+from services.ontology_versions import activate_version, serialized_ontology_io, stored_versions, version_number
 from errors import InvalidInputError, NotFoundError
 
 from dependencies import get_ontology_names
 from schemas import OntologyData
 from services import (
-    backup_deploy_to_version,
-    copy_ontology_to_deploy,
     deployed_version_of,
     files_fingerprint,
     load_ontology_version,
@@ -59,10 +57,10 @@ def merge_section_key(section: str, item):
     return getattr(item, "name", None)
 
 
-def _collect_version_docs(ontology_name: str) -> dict[str, list[dict]]:
+def _collect_version_docs(ontology_name: str, scenario: str = "") -> dict[str, list[dict]]:
     """扫描全部需求线程，收集指定本体下已生成 yaml 的文档，按版本分组。
 
-    版本号取自 thread .data.json 的 version 字段（对话创建时录入）。
+    版本号取自 thread .data.json 的 version 字段（对话创建时自动分配）。
     返回 {版本: [{md, yaml, thread_id, thread_title}]}；yaml 匹配规则与
     list_requirements 一致（同名优先 + source_file 回退）。
     """
@@ -71,7 +69,7 @@ def _collect_version_docs(ontology_name: str) -> dict[str, list[dict]]:
         data = thread_store.read_thread_json(tdir)
         if data is None:
             continue
-        if data.get("ontology_name") != ontology_name:
+        if data.get("ontology_name") != ontology_name or (scenario and data.get("scenario_name") != scenario):
             continue
 
         version = (data.get("version") or "").strip()
@@ -160,9 +158,9 @@ def _finalize_metadata(merged: OntologyData, ontology_id: str, ontology_name: st
                    ontology_id_fallback=ontology_id)
 
 
-def _resolve_version_docs(ontology_name: str, version: str) -> tuple[list[dict], list[Path]]:
+def _resolve_version_docs(ontology_name: str, version: str, scenario: str = "") -> tuple[list[dict], list[Path]]:
     """按版本取文档列表与 yaml 路径；一个都没有则 404。"""
-    docs = _collect_version_docs(ontology_name).get(version, [])
+    docs = _collect_version_docs(ontology_name, scenario).get(version, [])
     if not docs:
         raise NotFoundError(f"版本「{version}」下没有已生成的本体文件")
     paths = [thread_store.thread_dir(d["thread_id"]) / d["yaml"] for d in docs]
@@ -177,7 +175,9 @@ async def list_deploy_versions(ontology_id: str):
     可能互相矛盾），前端据此提示重新执行「本体合并」。
     """
     sc_name, ontology_name = await get_ontology_names(ontology_id)
-    by_version = _collect_version_docs(ontology_name)
+    by_version = _collect_version_docs(ontology_name, sc_name)
+    for name in stored_versions(sc_name, ontology_name):
+        by_version.setdefault(name, [])
     versions = [
         {
             "version": v,
@@ -185,7 +185,7 @@ async def list_deploy_versions(ontology_id: str):
             "count": len(docs),
             "health": version_health(sc_name, ontology_name, v),
         }
-        for v, docs in sorted(by_version.items(), reverse=True)
+        for v, docs in sorted(by_version.items(), key=lambda pair: version_number(pair[0]), reverse=True)
     ]
     return {"versions": versions}
 
@@ -194,7 +194,7 @@ async def list_deploy_versions(ontology_id: str):
 async def preview_deploy(ontology_id: str, version: str):
     """拼接该版本的所有 yaml，返回去重合并后的完整本体（不落盘）。"""
     sc_name, ontology_name = await get_ontology_names(ontology_id)
-    docs, paths = _resolve_version_docs(ontology_name, version)
+    docs, paths = _resolve_version_docs(ontology_name, version, sc_name)
     merged = _merge_yaml_files(paths, version)
     _finalize_metadata(merged, ontology_id, ontology_name, sc_name)
     return {
@@ -222,7 +222,7 @@ def _get_deployed_version(scenario_name: str, ontology_name: str) -> str:
 
 @router.get("/version-exists")
 async def check_version_exists(ontology_id: str, version: str):
-    """检查指定版本是否已存档到 ontology_versions/{version}/。"""
+    """检查指定版本是否已存档到 versions/{version}/。"""
     sc_name, ontology_name = await get_ontology_names(ontology_id)
     exists = version_exists(sc_name, ontology_name, version)
     return {"exists": exists}
@@ -230,7 +230,7 @@ async def check_version_exists(ontology_id: str, version: str):
 
 @router.get("/version-preview")
 async def preview_version(ontology_id: str, version: str):
-    """从 ontology_versions/{version}/ 读取已存档的三个 yaml 文件，返回合并内容。"""
+    """从 versions/{version}/ 读取已存档的三个 yaml 文件，返回合并内容。"""
     sc_name, ontology_name = await get_ontology_names(ontology_id)
     if not version_exists(sc_name, ontology_name, version):
         raise NotFoundError(f"版本「{version}」尚未存档，请先执行本体合并")
@@ -248,14 +248,14 @@ async def preview_version(ontology_id: str, version: str):
 
 @router.post("/save-version")
 async def save_version(ontology_id: str, body: dict):
-    """将 thread 分片合并后输出到 ontology_versions/{version}/ 三个 yaml 文件（「本体合并」按钮）。"""
+    """将 thread 分片合并后输出到 versions/{version}/ 三个 yaml 文件（「本体合并」按钮）。"""
     sc_name, ontology_name = await get_ontology_names(ontology_id)
     version = (body.get("version") or "").strip()
     if not version:
         raise InvalidInputError("请提供版本号")
 
     # 从 thread 合并
-    _, paths = _resolve_version_docs(ontology_name, version)
+    _, paths = _resolve_version_docs(ontology_name, version, sc_name)
     merged = _merge_yaml_files(paths, version)
     _finalize_metadata(merged, ontology_id, ontology_name, sc_name)
 
@@ -264,7 +264,7 @@ async def save_version(ontology_id: str, body: dict):
 
     stats = {s: len(getattr(merged, s)) for s in _MERGE_SECTIONS}
     return {
-        "message": f"已将版本「{version}」合并结果保存到 ontology_versions/{version}/",
+        "message": f"已将版本「{version}」合并结果保存到 versions/{version}/",
         "version": version,
         "stats": stats,
     }
@@ -279,12 +279,7 @@ async def get_deployed_version_info(ontology_id: str):
 
 @router.post("/deploy")
 async def deploy_ontology(ontology_id: str, body: dict):
-    """部署指定版本到 onto_market/{scenario}/{ontology}/。
-
-    1. 备份当前部署到 ``_backups/{当前版本}-{时间戳}/``（与版本存档分目录，不改写历史）；
-    2. 把 ``ontology_versions/{目标版本}/`` 的三个文件依次发布到部署目录，失败时恢复原文件。
-       身份四元组与 ``deployed_version`` 在同一批替换里落地。
-    """
+    """切换到已校验的版本，不复制文件。"""
     sc_name, ontology_name = await get_ontology_names(ontology_id)
     version = (body.get("version") or "").strip()
     if not version:
@@ -308,14 +303,9 @@ def _publish(sc_name: str, ontology_name: str, version: str):
     # 获取当前部署版本
     current_deployed_version = _get_deployed_version(sc_name, ontology_name)
 
-    # 1. 备份当前部署：写到 _backups/{version}-{时间戳}/，不碰 ontology_versions/
-    #    （旧实现备份进版本存档目录，会把「已发布的 1.2」改写成部署瞬间的现状）
-    if current_deployed_version:
-        backup_deploy_to_version(sc_name, ontology_name, current_deployed_version)
-
-    # 2. 将版本目录三个文件发布到部署目录：身份回刷与 deployed_version 在同一批替换里落地，
-    #    替换异常时由发布逻辑恢复先前文件
-    copy_ontology_to_deploy(sc_name, ontology_name, version)
+    if (merged.metadata.get("scenario_name"), merged.metadata.get("ontology_name")) != (sc_name, ontology_name):
+        raise InvalidInputError("版本归属与当前本体不一致")
+    activate_version(sc_name, ontology_name, version)
 
     stats = {s: len(getattr(merged, s)) for s in _MERGE_SECTIONS} if merged else {}
 

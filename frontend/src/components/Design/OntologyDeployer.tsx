@@ -154,9 +154,9 @@ export default function OntologyDeployer({ ontologyId, activeTab }: Props) {
         <div className="text-text-secondary text-sm space-y-1">
           <p>将把版本 <strong className="text-accent-blue">{version}</strong> 的所有 thread 分片合并后，输出到：</p>
           <p className="font-mono text-xs bg-dark-card border border-dark-border rounded px-2 py-1">
-            ontology_versions/{version}/
+            versions/{version}/
           </p>
-          <p className="text-text-muted">合并内容包括：ontology.yaml、securities.yaml、data_engines.yaml 三个文件。</p>
+          <p className="text-text-muted">合并会覆盖该版本的本体、权限和数据引擎配置，已保存的人工修改也会被替换。</p>
         </div>
       ),
       okText: '确认合并', cancelText: '取消',
@@ -183,10 +183,10 @@ export default function OntologyDeployer({ ontologyId, activeTab }: Props) {
       title: <span style={{ color: '#fff' }}>确认部署</span>,
       content: (
         <div className="text-text-secondary text-sm space-y-1">
-          <p>将把版本 <strong className="text-accent-blue">{version}</strong> 的本体部署到：</p>
-          <p className="font-mono text-xs bg-dark-card border border-dark-border rounded px-2 py-1">onto_market/…/（本体、权限、数据引擎）</p>
+          <p>将切换至版本 <strong className="text-accent-blue">{version}</strong></p>
+          <p className="font-mono text-xs bg-dark-card border border-dark-border rounded px-2 py-1">versions/{version}/（本体、权限、数据引擎、函数代码和技能）</p>
           <p className="text-amber-400">
-            已有部署会先备份到独立备份目录。此操作会覆盖当前本体、权限及数据引擎文件。
+            仅切换生效版本。原版本保留，后续编辑直接保存到新选中的版本。
           </p>
         </div>
       ),

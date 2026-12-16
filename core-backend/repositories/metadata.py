@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Optional
 
 from config import ONTO_MARKET_DIR
+from version_paths import active_dir
 
 from . import fs_store
 
@@ -233,16 +234,22 @@ def refresh_identity_metadata(scenario_name: str, ontology_name: str) -> bool:
     """
     ontology_dir = ONTO_MARKET_DIR / scenario_name / ontology_name
     meta = _read_meta(ontology_dir / "meta.json")
-    path = ontology_dir / "ontology.yaml"
-    raw = fs_store.read_yaml(path)
-    if not meta or not isinstance(raw, dict):
+    current = active_dir(ontology_dir)
+    if not meta or not (current / "ontology.yaml").exists():
         return False
-    md = raw.get("metadata")
-    if not isinstance(md, dict):
-        md = {}
-    stamp_identity(md, scenario_name=scenario_name, ontology_name=ontology_name)
-    raw["metadata"] = md
-    fs_store.write_yaml(path, raw)
+    directories = [current] if current == ontology_dir else fs_store.list_dir(ontology_dir / "versions")
+    for directory in directories:
+        if not directory.is_dir() or directory.is_symlink():
+            continue
+        path = directory / "ontology.yaml"
+        raw = fs_store.read_yaml(path)
+        if isinstance(raw, dict):
+            md = raw.get("metadata")
+            if not isinstance(md, dict):
+                md = {}
+            stamp_identity(md, scenario_name=scenario_name, ontology_name=ontology_name)
+            raw["metadata"] = md
+            fs_store.write_yaml(path, raw)
     return True
 
 
@@ -256,7 +263,7 @@ _IDENTITY_KEYS = ("scenario_name", "scenario_id", "ontology_name", "ontology_id"
 
 
 def _ontology_yaml_path(scenario_name: str, ontology_name: str) -> Path:
-    return ONTO_MARKET_DIR / scenario_name / ontology_name / "ontology.yaml"
+    return active_dir(ONTO_MARKET_DIR / scenario_name / ontology_name) / "ontology.yaml"
 
 
 # ontology.yaml 的 metadata 段缓存：path → ((mtime_ns, size), metadata)。
@@ -272,7 +279,7 @@ def _read_ontology_yaml_metadata(ontology_dir: Path) -> dict:
 
     返回**只读**对象（调用方只 get，不得 mutate）；缓存命中不含重新解析成本。
     """
-    path = ontology_dir / "ontology.yaml"
+    path = active_dir(ontology_dir) / "ontology.yaml"
     try:
         st = path.stat()
     except OSError:
@@ -285,6 +292,8 @@ def _read_ontology_yaml_metadata(ontology_dir: Path) -> dict:
     raw = fs_store.read_yaml(path)
     md = raw.get("metadata") if isinstance(raw, dict) else None
     md = md if isinstance(md, dict) else {}
+    if path.parent != ontology_dir:
+        md = {**md, "deployed_version": path.parent.name}
     _YAML_META_CACHE[path] = (fingerprint, md)
     return md
 
@@ -390,6 +399,7 @@ def create_ontology(scenario_name: str, name: str, description: str = "", creato
     now = datetime.now(timezone.utc).isoformat()
     ontology = {
         "id": _next_ontology_id(),
+        "active_version": "v1.0",
         "scenario_id": scenario["id"],
         "name": name,
         "description": description,
@@ -441,7 +451,7 @@ def ontology_identity_by_name(scenario_name: str, ontology_name: str) -> Optiona
     metadata 缺失、四元组不全或与目录名不一致 → 不可信（不做兜底推导）。
     """
     ontology_dir = ONTO_MARKET_DIR / scenario_name / ontology_name
-    if not (ontology_dir / "ontology.yaml").exists():
+    if not (active_dir(ontology_dir) / "ontology.yaml").exists():
         return None
     return read_ontology_identity(ontology_dir, scenario_dir_name=scenario_name,
                                   ontology_dir_name=ontology_name)

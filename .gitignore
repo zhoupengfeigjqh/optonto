@@ -58,6 +58,12 @@ target/
 # Docker
 .docker/
 
+# 本体目录迁移的本地回退副本及进程锁
+/.data/market-before-versions-*/
+/.data/market-migration-snapshots-*/
+/.data/onto_market/**/.before-versions-*/
+/.data/onto_market/**/.publication.lock
+
 # Environment
 .env
 .env.local

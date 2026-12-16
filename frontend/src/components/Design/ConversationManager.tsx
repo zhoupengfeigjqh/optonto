@@ -5,7 +5,7 @@ import { useId, useEffect, useMemo, useState } from 'react';
 import { Button, Table, Modal, message, Space, Tag, Input, Spin, Select, Alert } from 'antd';
 import { PlusOutlined, DeleteOutlined, MessageOutlined, EditOutlined, CheckOutlined, CloseOutlined } from '@ant-design/icons';
 import {
-  getThreads, createThread, deleteThread, updateThread, ThreadSummary,
+  getThreads, getNextThreadVersion, createThread, deleteThread, updateThread, ThreadSummary,
   listOntologyRefCandidates, precheckOntologyRefs,
 } from '@/api/client';
 import ConversationChat from './ConversationChat';
@@ -25,7 +25,6 @@ export default function ConversationManager({ activeTab, initialThreadId, scenar
   const [editingTitle, setEditingTitle] = useState<string | null>(null);
   const [editValue, setEditValue] = useState('');
   const [showVersionModal, setShowVersionModal] = useState(false);
-  const [newVersion, setNewVersion] = useState('');
   const [creating, setCreating] = useState(false);
 
   // ─── 存量本体引用（spec 010） ──────────────────────────────────────────
@@ -56,7 +55,7 @@ export default function ConversationManager({ activeTab, initialThreadId, scenar
     if (initialThreadId) setActiveThreadId(initialThreadId);
   }, [initialThreadId]);
 
-  // 打开新建弹窗时拉候选清单：失败不阻断主流程（仍可只填版本号创建）
+  // 打开新建弹窗时拉候选清单：失败不阻断主流程（仍可不引用本体直接创建）
   useEffect(() => {
     if (!showVersionModal) return;
     let cancelled = false;
@@ -81,8 +80,19 @@ export default function ConversationManager({ activeTab, initialThreadId, scenar
     return () => { cancelled = true; };
   }, [showVersionModal, scenarioName, ontologyName]);
 
+  const [preview, setPreview] = useState<string | null>(null);
+  useEffect(() => {
+    if (!showVersionModal || !scenarioName || !ontologyName) return;
+    let cancelled = false;
+    setPreview(null);
+    getNextThreadVersion(scenarioName, ontologyName)
+      .then(({ version }) => { if (!cancelled) setPreview(version); })
+      .catch(() => { if (!cancelled) setPreview(''); });
+    return () => { cancelled = true; };
+  }, [showVersionModal, scenarioName, ontologyName]);
+
   const handleNew = () => {
-    setNewVersion('');
+    setPreview(null);
     setSelectedRefs([]);
     setConflictGroups(null);
     setRefTokens(null);
@@ -96,9 +106,10 @@ export default function ConversationManager({ activeTab, initialThreadId, scenar
     setCreating(true);
     try {
       const thread = await createThread(
-        '新对话', scenarioName || '', ontologyName || '', newVersion.trim(),
+        '新对话', scenarioName || '', ontologyName || '',
         refs.length ? refs : undefined,
       );
+      message.success(thread.version ? `对话已创建，版本号为 ${thread.version}` : '对话已创建');
       setActiveThreadId(thread.id);
     } catch (e) { message.error('创建失败: ' + errorMessage(e)); } finally { setCreating(false); }
   };
@@ -111,7 +122,6 @@ export default function ConversationManager({ activeTab, initialThreadId, scenar
    * 预检期间必须有加载态，禁止静默等待（章程 IV 三态）。
    */
   const handleConfirmNew = async () => {
-    if (!newVersion.trim()) { message.warning('请输入版本号'); return; }
     if (selectedRefs.length === 0) { await doCreate(); return; }
 
     setPrechecking(true);
@@ -195,6 +205,7 @@ export default function ConversationManager({ activeTab, initialThreadId, scenar
         );
       },
     },
+    { title: '版本', dataIndex: 'version', key: 'version', width: 100 },
     { title: '创建时间', dataIndex: 'created_at', key: 'created_at', width: 200,
       render: (v: string) => <span className="text-text-secondary text-sm">{v ? new Date(v).toLocaleString() : '-'}</span> },
     { title: '最后更新', dataIndex: 'updated_at', key: 'updated_at', width: 200,
@@ -244,17 +255,11 @@ export default function ConversationManager({ activeTab, initialThreadId, scenar
         cancelButtonProps={{ disabled: prechecking }}
       >
         <div className="py-3">
-          <label htmlFor={formId + "-version"} className="text-text-secondary text-sm block mb-2">版本号</label>
-          <Input
-            id={formId + "-version"}
-            placeholder="例如：v1.0"
-            value={newVersion}
-            onChange={e => setNewVersion(e.target.value)}
-            onPressEnter={handleConfirmNew}
-            className="bg-dark-bg border-dark-border text-text-primary"
-            autoFocus
-          />
-          <p className="text-text-muted text-xs mt-2">请输入本对话的版本号，该版本号将在导出需求时自动填入且不可修改</p>
+          <p role="status" className="text-text-secondary text-sm">
+            {preview === null && scenarioName && ontologyName ? '正在获取版本号…' : (
+              <>{preview ? <>预计版本号为 <strong>{preview}</strong></> : '创建时自动分配版本号'}，创建后不可修改。</>
+            )}
+          </p>
         </div>
 
         <div className="pb-1">

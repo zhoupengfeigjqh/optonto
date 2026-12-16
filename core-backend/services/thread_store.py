@@ -192,6 +192,26 @@ def resolve_ids(scenario_name: str, ontology_name: str) -> tuple[Optional[str], 
         return None, None
 
 
+def next_thread_version(scenario_name: str, ontology_name: str) -> str:
+    from services.ontology_versions import stored_versions, version_number
+    for name in (scenario_name, ontology_name):
+        if not name or name in (".", "..") or Path(name).name != name or "\\" in name:
+            raise InvalidInputError("请提供有效场景和本体名称")
+    versions = stored_versions(scenario_name, ontology_name)
+    versions.extend(t["version"] for t in list_threads(scenario_name, ontology_name))
+    major, minor = max([(1, 0)] + [version_number(str(v)) for v in versions])
+    return f"v{major}.{minor + 1}"
+
+
+def create_versioned_thread(*, title: str, scenario_name: str, ontology_name: str,
+                            ontology_refs: Optional[dict] = None) -> dict:
+    """扫描和保存共用跨进程锁，未导出文档的对话也占用版本号。"""
+    with fs_store.publication_lock(fs_store.ensure_dir(DEMAND_THREADS_DIR)):
+        version = next_thread_version(scenario_name, ontology_name)
+        return create_thread(title=title, scenario_name=scenario_name, ontology_name=ontology_name,
+                             version=version, ontology_refs=ontology_refs)
+
+
 def create_thread(*, title: str, scenario_name: str, ontology_name: str, version: str,
                   ontology_refs: Optional[dict] = None) -> dict:
     """新建线程（校验入参 → 落盘 → 返回线程对象）。

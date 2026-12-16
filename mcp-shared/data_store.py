@@ -11,7 +11,7 @@ ontology.yaml（语义模型 + **本体身份**）、data_engines.yaml / securit
 该本体跳过并告警（不静默兜底，避免两种语义并存）。
 
 ``deployed_version`` 同样读自 metadata：版本是"部署状态"，事实源在部署产物与
-``ontology_versions/`` 存档，不写进 meta.json。``list_scenarios`` 仍读场景级 meta.json——
+``versions/`` 存档，不写进 meta.json。``list_scenarios`` 仍读场景级 meta.json——
 场景没有 ontology.yaml，且那不属于"本体身份"读取。
 
 运行面只读不写；缓存按三文件 mtime 失效，与 core services.load_ontology_data 同语义。
@@ -25,6 +25,7 @@ import logging
 import os
 import sys
 from pathlib import Path
+from version_paths import active_dir
 
 import yaml
 
@@ -164,7 +165,7 @@ def get_ontology_names(ontology_id: str) -> tuple[str, str] | None:
 # ─── 本体数据（ontology.yaml + data_engines.yaml + securities.yaml 三文件合并）────
 
 def _ontology_dir(scenario_name: str, ontology_name: str) -> Path:
-    return ONTO_MARKET_DIR / scenario_name / ontology_name
+    return active_dir(ONTO_MARKET_DIR / scenario_name / ontology_name)
 
 
 def ontology_market_fingerprint() -> tuple[int, int]:
@@ -174,8 +175,9 @@ def ontology_market_fingerprint() -> tuple[int, int]:
     for base in ONTO_MARKET_DIR.glob("*/*"):
         if not base.is_dir():
             continue
+        current = active_dir(base)
         for name in files:
-            path = base / name
+            path = (base if name == "meta.json" else current) / name
             try:
                 stat = path.stat()
             except FileNotFoundError:
@@ -185,7 +187,7 @@ def ontology_market_fingerprint() -> tuple[int, int]:
 
 
 # 按 (scenario, ontology) 缓存，ontology.yaml + data_engines.yaml + securities.yaml 三 mtime 失效。
-_ontology_cache: dict[tuple[str, str], tuple[int, int, int, str, dict]] = {}
+_ontology_cache: dict[tuple[str, str, str], tuple[int, int, int, str, dict]] = {}
 
 
 # ─── 概念属性继承（spec 005）：运行面读时合成，落盘只存 sub_class_of + 收窄 ─────
@@ -314,7 +316,7 @@ def load_ontology_data(scenario_name: str, ontology_name: str) -> dict:
     yaml_path = base / "ontology.yaml"
     engines_path = base / "data_engines.yaml"
     securities_path = base / "securities.yaml"
-    key = (scenario_name, ontology_name)
+    key = (scenario_name, ontology_name, str(base))
     generation = _publication_id(base)
     fp = (_mtime_ns(yaml_path), _mtime_ns(engines_path), _mtime_ns(securities_path), generation)
     hit = _ontology_cache.get(key)
@@ -336,6 +338,8 @@ def load_ontology_data(scenario_name: str, ontology_name: str) -> dict:
     resolve_concept_inheritance(data)
     if _publication_id(base) != generation:
         raise RuntimeError("读取期间本体发布版本发生变化，请重试")
+    if base.parent.name == "versions":
+        data.setdefault("metadata", {})["deployed_version"] = base.name
     _ontology_cache[key] = (*fp, data)
     return data
 

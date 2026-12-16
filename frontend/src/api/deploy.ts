@@ -34,17 +34,17 @@ export const getDeployPreview = (ontologyId: string, version: string) =>
     `/api/ontologies/${ontologyId}/deploy/preview?version=${encodeURIComponent(version)}`
   );
 
-/** 检查版本是否已存档到 ontology_versions */
+/** 检查版本是否已存档到 versions */
 export const checkVersionExists = (ontologyId: string, version: string) =>
   request<{ exists: boolean }>(`/api/ontologies/${ontologyId}/deploy/version-exists?version=${encodeURIComponent(version)}`);
 
-/** 从 ontology_versions 读取已存档版本预览 */
+/** 从 versions 读取已存档版本预览 */
 export const getVersionPreview = (ontologyId: string, version: string) =>
   request<DeployPreview>(
     `/api/ontologies/${ontologyId}/deploy/version-preview?version=${encodeURIComponent(version)}`
   );
 
-/** 本体合并：将 thread 合并结果保存到 ontology_versions/{version}/ */
+/** 本体合并：将 thread 合并结果保存到 versions/{version}/ */
 export const saveVersionToDisk = (ontologyId: string, version: string) =>
   request<{ message: string; version: string; stats: Record<string, number> }>(
     `/api/ontologies/${ontologyId}/deploy/save-version`, { method: 'POST', body: JSON.stringify({ version }) }

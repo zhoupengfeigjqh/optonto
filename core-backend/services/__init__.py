@@ -13,7 +13,7 @@ from typing import Optional
 
 from config import ONTO_MARKET_DIR
 from services.ontology_publication import STATE, publish_files as _publish_files
-from services.ontology_versions import serialized_ontology_io
+from services.ontology_versions import serialized_ontology_io, active_dir, ontology_root
 from errors import InternalError
 from repositories import fs_store
 from schemas import DataEngineItem, OntologyData, SecurityItem
@@ -54,7 +54,7 @@ def slice_yaml_sections(text: str, keep: list[str]) -> str:
 
 def get_ontology_dir(scenario_name: str, ontology_name: str) -> Path:
     """Get the directory path for an ontology's YAML files."""
-    return ONTO_MARKET_DIR / scenario_name / ontology_name
+    return active_dir(ontology_root(scenario_name, ontology_name))
 
 
 def _get_data_engines_path(scenario_name: str, ontology_name: str) -> Path:
@@ -136,6 +136,8 @@ def _load_from_dir(base_dir: Path) -> OntologyData:
     if fs_store.exists(onto_path):
         raw = fs_store.read_yaml_strict(onto_path) or {}
         data = OntologyData(**raw)
+    if base_dir.parent.name == "versions":
+        data.metadata = {**(data.metadata or {}), "deployed_version": base_dir.name}
     return _overlay_split_files(base_dir, data)
 
 
@@ -216,7 +218,8 @@ def load_ontology_data(scenario_name: str, ontology_name: str) -> OntologyData:
     yaml_mtime = _mtime_ns(get_yaml_path(scenario_name, ontology_name))
     engines_mtime = _mtime_ns(_get_data_engines_path(scenario_name, ontology_name))
     securities_mtime = _mtime_ns(_get_securities_path(scenario_name, ontology_name))
-    publication_mtime = _mtime_ns(get_ontology_dir(scenario_name, ontology_name) / STATE)
+    directory = get_ontology_dir(scenario_name, ontology_name)
+    publication_mtime = (directory, _mtime_ns(directory / STATE))
     fingerprint = (yaml_mtime, engines_mtime, securities_mtime, publication_mtime)
     hit = _ontology_cache.get(key)
     if hit and hit[:4] == fingerprint:
@@ -301,6 +304,10 @@ def _write_split_files(directory: Path, ontology_dict: dict, engines: list, secu
 def save_ontology_data(scenario_name: str, ontology_name: str, data: OntologyData) -> None:
     """Save ontology data to YAML file."""
     directory = ensure_ontology_dir(scenario_name, ontology_name)
+    if directory.parent.name == "versions":
+        data.metadata = {**(data.metadata or {}), "deployed_version": directory.name}
+        fs_store.ensure_dir(directory / "functions")
+        fs_store.ensure_dir(directory / "skills")
     _save_bundle(directory, scenario_name, ontology_name, data)
     _invalidate_ontology_cache(scenario_name, ontology_name)
 
@@ -323,8 +330,6 @@ def write_yaml_raw(scenario_name: str, ontology_name: str, content: str) -> None
 # 三种写盘语义各自独立，实现见 services.ontology_versions（部署绝不改写版本存档）。
 # 本模块只保留需要「本体数据组装」的两步（写入存档、读取存档），对外符号在此转发。
 from services.ontology_versions import (  # noqa: E402  （包内转发，避开初始化顺序）
-    backup_deploy_to_version,
-    copy_ontology_to_deploy,
     version_dir as _get_version_dir,
     version_exists,
     version_health,
@@ -333,7 +338,7 @@ from services.ontology_versions import (  # noqa: E402  （包内转发，避开
 
 @serialized_ontology_io(create=True)
 def save_ontology_version(scenario_name: str, ontology_name: str, version: str, data: OntologyData) -> None:
-    """将合并后的本体数据保存到 ontology_versions/{version}/ 三个 yaml 文件。
+    """将合并后的本体数据保存到 versions/{version}/ 三个 yaml 文件。
 
     逻辑与 save_ontology_data 一致：数据引擎/安全管控拆写独立文件（共用 _prepare_split_output）。
 
@@ -341,6 +346,9 @@ def save_ontology_version(scenario_name: str, ontology_name: str, version: str, 
     的版本目录（``version_exists`` 要求三文件齐全，半成品会被判成不存在，进而被反复覆盖）。
     """
     vdir = fs_store.ensure_dir(_get_version_dir(scenario_name, ontology_name, version))
+    fs_store.ensure_dir(vdir / "functions")
+    fs_store.ensure_dir(vdir / "skills")
+    data.metadata = {**(data.metadata or {}), "deployed_version": version}
     _save_bundle(vdir, scenario_name, ontology_name, data)
 
 
@@ -357,7 +365,7 @@ def _save_bundle(directory: Path, scenario_name: str, ontology_name: str, data: 
 
 @serialized_ontology_io
 def load_ontology_version(scenario_name: str, ontology_name: str, version: str) -> OntologyData:
-    """从 ontology_versions/{version}/ 读取三个 yaml 文件，合并为 OntologyData。
+    """从 versions/{version}/ 读取三个 yaml 文件，合并为 OntologyData。
 
     如果版本目录不存在，抛出 FileNotFoundError（读取逻辑与部署目录共用 _load_from_dir）。
     """

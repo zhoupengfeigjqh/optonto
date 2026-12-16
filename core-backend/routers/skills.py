@@ -13,6 +13,7 @@ from fastapi import APIRouter, Body
 
 from errors import DomainError, InternalError, InvalidInputError
 from dependencies import get_ontology_names
+from services.ontology_versions import ontology_io
 from services import load_ontology_data, ontology_registry, skill_render, skill_store
 
 router = APIRouter(prefix="/api/ontologies/{ontology_id}/skills", tags=["技能"])
@@ -109,30 +110,31 @@ async def generate_skill(ontology_id: str, skill_name: str, body: dict = Body(de
         raise InvalidInputError("技能名称包含保留字")
 
     sc_name, on_name = await get_ontology_names(ontology_id)
-    data = load_ontology_data(sc_name, on_name)
-    description = str(body.get("description", "") or "")
-    meta = _skill_meta(ontology_id, sc_name, on_name)
+    with ontology_io(sc_name, on_name):
+        data = load_ontology_data(sc_name, on_name)
+        description = str(body.get("description", "") or "")
+        meta = _skill_meta(ontology_id, sc_name, on_name)
 
-    try:
-        content = skill_render.render_skill(
-            data,
-            skill_name=skill_name,
-            description=description,
-            ontology_name=on_name,
-            scenario_name=sc_name,
-        )
+        try:
+            content = skill_render.render_skill(
+                data,
+                skill_name=skill_name,
+                description=description,
+                ontology_name=on_name,
+                scenario_name=sc_name,
+            )
 
-        # 描述单一来源 = SKILL.md frontmatter：用户填了"技能简介"就以它为准（未填用渲染出的默认文案）
-        if description.strip():
-            content = skill_store.with_description(content, description.strip()) or content
+            # 描述单一来源 = SKILL.md frontmatter：用户填了"技能简介"就以它为准（未填用渲染出的默认文案）
+            if description.strip():
+                content = skill_store.with_description(content, description.strip()) or content
 
-        # 头部 metadata（本体/场景四元组）由服务端落盘前注入 —— 不依赖正文，且覆盖任何外部来源的 id
-        content = skill_store.stamp_metadata(content, meta) or content
+            # 头部 metadata（本体/场景四元组）由服务端落盘前注入 —— 不依赖正文，且覆盖任何外部来源的 id
+            content = skill_store.stamp_metadata(content, meta) or content
 
-        skill_store.write_skill_md(sc_name, on_name, skill_name, content)
+            skill_store.write_skill_md(sc_name, on_name, skill_name, content)
 
-        return {"message": "技能已生成", "skill_name": skill_name, "content": content}
-    except DomainError:
-        raise
-    except Exception as e:
-        raise InternalError(f"技能生成失败: {str(e)}")
+            return {"message": "技能已生成", "skill_name": skill_name, "content": content}
+        except DomainError:
+            raise
+        except Exception as e:
+            raise InternalError(f"技能生成失败: {str(e)}")

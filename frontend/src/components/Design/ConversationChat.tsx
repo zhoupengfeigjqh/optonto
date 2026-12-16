@@ -176,7 +176,7 @@ export default function ConversationChat({ threadId, onBack, scenarioName, ontol
   const handleConfirmExport = async () => {
     if (!exportOntoName.trim()) { message.warning('请输入本体名'); return; }
     if (!exportContent.trim()) { message.warning('请输入内容'); return; }
-    if (!version) { message.warning('版本号缺失（请在创建对话时填写版本号）'); return; }
+    if (!version) { message.warning('当前对话缺少版本号'); return; }
     setShowTitleModal(false);
     setExporting(true);
     try {
@@ -308,6 +308,7 @@ export default function ConversationChat({ threadId, onBack, scenarioName, ontol
         <div className="flex items-center gap-3">
           <Button aria-label="返回对话列表" type="text" icon={<ArrowLeftOutlined />} onClick={onBack} className="text-text-muted hover:text-text-primary" />
           <h3 className="text-base font-semibold text-text-primary truncate max-w-md">{title || '新对话'}</h3>
+          {version && <span className="text-sm text-text-secondary">{version}</span>}
           {refSnapshot && <OntologyRefTags snapshot={refSnapshot} candidateKeys={refCandidateKeys} />}
           {archived && (
             <Tooltip title="早期对话已压缩为摘要注入上下文，原文仍完整保留，可正常导出与验证">

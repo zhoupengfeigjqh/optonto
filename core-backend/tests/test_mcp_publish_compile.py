@@ -60,10 +60,12 @@ class FunctionCompileCase(unittest.TestCase):
 
     def test_工具中文名存放在tool级title而非x_title(self):
         """2026-10-30 反转：快照只存协议字段同名键 ``title``，``x-title`` 由容器启动时投影。"""
-        _, tools = store.compile_tools(
-            1, store.KIND_ONTOLOGY_FUNCTION, ["sumRawNotArrivalQty"])
+        # 当前版本的函数由本体编辑决定，不绑定特定业务数据或本体 ID。
+        oid, fn = next((oid, fn) for oid, _, data in _ontologies()
+                       for fn in data["functions"] if fn.get("title"))
+        _, tools = store.compile_tools(oid, store.KIND_ONTOLOGY_FUNCTION, [fn["name"]])
         tool = tools[0]
-        self.assertEqual(tool["title"], "原材料未到位数")     # 源自本体 functions[].title
+        self.assertEqual(tool["title"], fn["title"])
         self.assertNotIn("x-title", tool["inputSchema"])     # 编译侧不再写私有键
 
     def test_ontology_scope_metadata_and_category_present(self):
