@@ -36,16 +36,20 @@ def _complete_mapping(mapping: dict) -> dict:
     return completed
 
 
-def _translate_input(params: dict, input_mapping: dict, _onto_path: str = "") -> dict:
+def _translate_input(params: dict, input_mapping: dict, _onto_path: str = "",
+                     *, mapping_completed: bool = False) -> dict:
     """Rename ontology param keys to target keys via input_mapping (recursive, in-place).
 
     与 _translate_output 同构（方向相反：本体路径 → 目标路径，原地换名不改结构）。
     平铺映射是路径的特例；object 内嵌套字段、array[object] 内部字段（[*] 路径）均可换名：
     {"order.lines[*].prod": "order.items[*].prod_name", "order.lines": "order.items"}
+
+    ``mapping_completed``：调用方已执行过 _complete_mapping 时置 True，跳过根调用的重复补齐
+    （映射内容不变，纯省一次计算）；直接调用不传则照旧补齐，兼容既有用法。
     """
     if not input_mapping or not params:
         return {}
-    if not _onto_path:  # 根调用：补齐祖先容器映射一次（递归层复用，避免重复补齐）
+    if not mapping_completed and not _onto_path:  # 根调用：补齐祖先容器映射一次（递归层复用）
         input_mapping = _complete_mapping(input_mapping)
     result = {}
     for k, v in params.items():
@@ -87,14 +91,22 @@ def _translate_output(data, output_mapping: dict, _orig_path: str = "", _ctx: tu
         reverse_map = {v: k for k, v in _complete_mapping(output_mapping).items() if v}
         if not reverse_map:
             return {}
-        _ctx = (reverse_map, set(reverse_map.keys()))
-    reverse_map, target_paths = _ctx
+        # 预处理前缀集合：覆盖判定从「每个字段扫描全部映射路径」降为 O(1) 查表。
+        # 含 [*] 的祖先两种形态都要登记（如 data[*] 与 data），与原 startswith 口径等价。
+        prefixes: set[str] = set()
+        for target in reverse_map:
+            parts = target.split(".")
+            for i in range(1, len(parts) + 1):
+                prefix = ".".join(parts[:i])
+                prefixes.add(prefix)
+                if prefix.endswith("[*]"):
+                    prefixes.add(prefix[:-3])
+        _ctx = (reverse_map, prefixes)
+    reverse_map, covered_prefixes = _ctx
 
     def _covered(path: str) -> bool:
         """目标路径被映射覆盖：精确命中，或作为某个映射路径的祖先（容器节点）。"""
-        if path in target_paths:
-            return True
-        return any(t.startswith(path + ".") or t.startswith(path + "[*]") for t in target_paths)
+        return path in covered_prefixes
 
     if isinstance(data, dict):
         result = {}

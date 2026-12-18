@@ -8,6 +8,11 @@
 import { isRecord } from '@/lib/values';
 import { effectiveAttributes } from '@/api/client';
 import type { Concept } from '@/api/client';
+import {
+  DARK_TOOLTIP_SHELL,
+  NODE_LABEL_STYLE,
+  GRAPH_SERIES_BASE,
+} from './graph-chart-shared';
 
 // ─── 常量 ────────────────────────────────────────────────────────────────
 
@@ -155,9 +160,7 @@ export function buildChartOption(graph: GraphData, conceptMap: Map<string, Conce
         }
         return '';
       },
-      backgroundColor: 'rgba(17, 17, 24, 0.95)',
-      borderColor: '#1e1e2a',
-      textStyle: { color: '#e2e8f0' },
+      ...DARK_TOOLTIP_SHELL,
     },
     legend: {
       data: categories.map(c => c.name),
@@ -167,18 +170,10 @@ export function buildChartOption(graph: GraphData, conceptMap: Map<string, Conce
     animationDuration: 800,
     series: [
       {
-        type: 'graph',
-        layout: 'force',
-        force: { repulsion: 400, edgeLength: [120, 220], gravity: 0.1, friction: 0.1 },
-        roam: true,
-        draggable: true,
-        data: nodes,
+        ...GRAPH_SERIES_BASE,
+        data: nodes.map(n => ({ ...n, label: { ...NODE_LABEL_STYLE, show: true, formatter: n.name } })),
         edges: edges,
         categories: categories,
-        emphasis: { focus: 'adjacency' as const, lineStyle: { width: 3 } },
-        edgeSymbol: ['none', 'arrow'],
-        edgeSymbolSize: [0, 8],
-        itemStyle: { borderColor: '#1e1e2a', borderWidth: 2 },
       },
     ],
   };

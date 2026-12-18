@@ -25,6 +25,7 @@ extra_routes 可挂服务私有 REST 端点（如 ontology-mcp 的 /execute-*、
 
 import contextlib
 import hmac
+from collections.abc import Awaitable, Callable
 
 from mcp.server import Server
 from mcp.server.sse import SseServerTransport
@@ -131,6 +132,7 @@ def build_mcp_app(
     transport: str = TRANSPORT_STREAMABLE,
     auth_token: str | None = None,
     auth_header: str = DEFAULT_AUTH_HEADER,
+    on_startup: Callable[[], Awaitable[None]] | None = None,
 ) -> Starlette:
     """list_tools: async () -> list[mcp.types.Tool]，供 /tools 调试端点使用。
 
@@ -141,6 +143,9 @@ def build_mcp_app(
       数据引擎执行服务 8005（2026-10-19 方案 B：行为工具的唯一出口是自建发布）。
 
     auth_token 非空即启用令牌校验（自建发布对外暴露时必配，见模块 docstring）。
+
+    on_startup 可选：在 lifespan 启动时 await 一次，供执行底座预热进程内缓存（如行为索引），
+    把冷启动开销挪到启动阶段；不传时行为不变。默认实现不吞异常——预热方自行决定容错。
     """
     if transport not in TRANSPORTS:
         raise ValueError(f"未知传输模式: {transport}（可选 {', '.join(TRANSPORTS)}）")
@@ -162,6 +167,8 @@ def build_mcp_app(
 
     @contextlib.asynccontextmanager
     async def lifespan(app: Starlette):
+        if on_startup is not None:
+            await on_startup()
         # session_manager 的 task group 必须在 lifespan 内启动（run() 只能调用一次）；
         # none 模式不挂任何协议端点，没有会话要开——不启动，省一个 task group
         if transport == TRANSPORT_NONE:

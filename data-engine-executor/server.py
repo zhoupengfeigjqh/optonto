@@ -24,6 +24,7 @@ core-backend 的 ``/behaviors/{name}/call`` 与 ``/data-engines/{name}/call`` �
 """
 
 import asyncio
+import logging
 import sys
 from pathlib import Path
 
@@ -44,6 +45,20 @@ from tool_contract import (
 
 import behavior_index
 import executor
+
+logger = logging.getLogger(__name__)
+
+
+async def _preheat() -> None:
+    """启动时预热行为索引：把首个真实请求的冷加载挪到启动阶段。
+
+    预热失败不阻断启动（如 .data 尚未挂载），仍保留首次调用时的按指纹重建；
+    仅记录告警，运行语义不变。
+    """
+    try:
+        await asyncio.to_thread(behavior_index.load_behavior_index)
+    except Exception:
+        logger.warning("行为索引预热失败，将在首次调用时重试", exc_info=True)
 
 
 async def _list_tools() -> list:
@@ -108,6 +123,7 @@ async def _handle_call_engine(request: Request) -> JSONResponse:
 starlette_app = build_mcp_app(
     None, _list_tools, "optonto-data-engine-executor",
     transport=TRANSPORT_NONE,
+    on_startup=_preheat,
     extra_routes=[
         Route(CALL_BEHAVIOR, endpoint=_handle_call_behavior, methods=["POST"]),
         Route(CALL_ENGINE, endpoint=_handle_call_engine, methods=["POST"]),

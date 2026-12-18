@@ -46,6 +46,16 @@ def test_执行端点仍挂载():
     assert "/call-engine" in paths
 
 
+def test_启动预热行为索引且失败不阻断(monkeypatch):
+    """lifespan 启动即预热行为索引（冷加载挪到启动阶段）；预热异常被吞，服务照常起。"""
+    calls = []
+    monkeypatch.setattr(server.behavior_index, "load_behavior_index",
+                        lambda: calls.append(1) or (_ for _ in ()).throw(RuntimeError("boom")))
+    with TestClient(server.starlette_app) as client:
+        assert client.get("/health").json()["status"] == "ok"
+    assert calls == [1]
+
+
 # ─── 归属一致性（契约 ④：发布声明闸）──────────────────────────────────────────
 
 def test_发布scope与调用本体不一致即拒():

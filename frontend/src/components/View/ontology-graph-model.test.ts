@@ -8,6 +8,8 @@ import { describe, it, expect } from 'vitest';
 import type { Concept, OntologyData } from '@/api/client';
 import {
   buildOntologyGraph,
+  filterGraphByCategories,
+  findMatchingNodeIds,
   CATEGORIES,
   CONCEPT_CATEGORY,
   formatNodeTooltip,
@@ -261,5 +263,75 @@ describe('formatNodeTooltip — 仅概念节点显示悬停信息', () => {
     expect(formatNodeTooltip(byId('behavior:b1'))).toBe('');
     expect(formatNodeTooltip(byId('rule:r1'))).toBe('');
     expect(formatNodeTooltip(byId('function:f1'))).toBe('');
+  });
+});
+
+// ─── P0：类型过滤 / 搜索定位 ───────────────────────────────────────────────
+
+describe('filterGraphByCategories — 类型过滤', () => {
+  const data = makeData({
+    concepts: [concept('C1'), concept('C2')],
+    object_relations: [{ name: 'rel1', source: 'C1', target: 'C2', cardinality: '1:N' } as any],
+    behaviors: [{ name: 'b1', description: '', related_concept: 'C1' } as any],
+    rules: [{ name: 'r1', description: '', behavior: 'b1', related_functions: [] }],
+    functions: [{ name: 'f1', description: '', related_concepts: ['C2'] }],
+  });
+  const graph = buildOntologyGraph(data, []);
+
+  it('默认仅概念：只保留概念节点与概念→概念边', () => {
+    const filtered = filterGraphByCategories(graph, [CONCEPT_CATEGORY]);
+    expect(filtered.nodes.map(n => n.id)).toEqual(['concept:C1', 'concept:C2']);
+    expect(filtered.edges).toHaveLength(1);
+    expect(filtered.edges[0].source).toBe('concept:C1');
+  });
+
+  it('属性传递：勾选行为后保留行为节点及行为→概念边', () => {
+    const filtered = filterGraphByCategories(graph, [0, 1]);
+    expect(filtered.nodes.some(n => n.id === 'behavior:b1')).toBe(true);
+    expect(filtered.edges.some(e => e.source === 'behavior:b1')).toBe(true);
+  });
+
+  it('边界：边的两端不全可见时不保留（规则缺行为、函数缺概念）', () => {
+    const onlyRule = filterGraphByCategories(graph, [2]);
+    expect(onlyRule.nodes.map(n => n.id)).toEqual(['rule:r1']);
+    expect(onlyRule.edges).toHaveLength(0);
+  });
+
+  it('边界：可见类别为空时返回空节点/边，但 categories 保持完整', () => {
+    const filtered = filterGraphByCategories(graph, []);
+    expect(filtered.nodes).toHaveLength(0);
+    expect(filtered.edges).toHaveLength(0);
+    expect(filtered.categories).toBe(CATEGORIES);
+  });
+});
+
+describe('findMatchingNodeIds — 搜索定位', () => {
+  const data = makeData({
+    concepts: [concept('Order', { title: '订单' }), concept('Customer')],
+    functions: [{ name: 'calcAmount', description: '', related_concepts: [] }],
+  });
+  const graph = buildOntologyGraph(data, []);
+
+  it('属性传递：中文名命中', () => {
+    expect(findMatchingNodeIds(graph, '订单')).toEqual(['concept:Order']);
+  });
+
+  it('属性传递：英文名忽略大小写命中', () => {
+    expect(findMatchingNodeIds(graph, 'CUSTOMER')).toEqual(['concept:Customer']);
+  });
+
+  it('边界：首尾空白被忽略；无命中返回空数组', () => {
+    expect(findMatchingNodeIds(graph, '  Order  ')).toEqual(['concept:Order']);
+    expect(findMatchingNodeIds(graph, '订单客户')).toEqual([]);
+  });
+
+  it('边界：空关键字返回空数组', () => {
+    expect(findMatchingNodeIds(graph, '')).toEqual([]);
+    expect(findMatchingNodeIds(graph, '   ')).toEqual([]);
+  });
+
+  it('属性传递：多命中时按节点顺序返回全部 id', () => {
+    expect(findMatchingNodeIds(graph, 'o')).toContain('concept:Order');
+    expect(findMatchingNodeIds(graph, 'calc')).toEqual(['function:calcAmount']);
   });
 });

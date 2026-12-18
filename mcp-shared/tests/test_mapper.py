@@ -176,3 +176,21 @@ def test_补齐跳过空值并容忍空映射():
     assert _complete_mapping({"a.b": "", "c": "z"}) == {"c": "z"}
     assert _complete_mapping({}) == {}
     assert _complete_mapping(None) == {}
+
+
+# ─── P0 性能路径：映射补齐复用与前缀覆盖等价性 ─────────────────────────────────
+
+def test_输入映射已补齐时与默认路径等价():
+    """_execute 传入已补齐映射（mapping_completed=True）不得改变翻译结果。"""
+    mapping = {"data[*].lines[*].prod": "result[*].items[*].prod_name"}
+    params = {"data": [{"lines": [{"prod": "P1"}]}]}
+    completed = _complete_mapping(mapping)
+    assert _translate_input(params, mapping) == _translate_input(
+        params, completed, mapping_completed=True)
+
+
+def test_输出白名单祖先前缀覆盖含数组形态():
+    """只声明叶子映射时，含 [*] 的祖先容器仍被覆盖，未映射字段依旧丢弃。"""
+    mapping = {"data[*].lines[*].prod": "result[*].items[*].name"}
+    data = {"result": [{"items": [{"name": "P1", "extra": "丢"}], "junk": 1}], "other": 2}
+    assert _translate_output(data, mapping) == {"data": [{"lines": [{"prod": "P1"}]}]}

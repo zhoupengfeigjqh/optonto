@@ -217,6 +217,24 @@ def _patch_client(s, fake):
     s.httpx.AsyncClient = lambda *a, **kw: fake
 
 
+def test_长驻客户端跨调用复用且载荷紧凑():
+    """同一发布实例内复用 httpx 客户端（连接池），序列化用紧凑格式（无 indent）。"""
+    s = _load_server(_BH_CONFIG)
+    fake = _FakeClient(_Resp(payload={"success": True, "data": {"order_id": "A1"}, "error": None}))
+    created = []
+
+    def _client_factory(*a, **kw):
+        created.append(1)
+        return fake
+
+    s.httpx.AsyncClient = _client_factory
+    asyncio.run(s.handle_call_tool("createOrder", {"ontology_id": 3, "sku": "X"}))
+    asyncio.run(s.handle_call_tool("createOrder", {"ontology_id": 3, "sku": "Y"}))
+    assert len(created) == 1, "两次调用应复用同一长驻客户端"
+    out = asyncio.run(s.handle_call_tool("createOrder", {"ontology_id": 3, "sku": "Z"}))
+    assert "\n" not in out[0].text, "紧凑序列化不应产生缩进换行"
+
+
 def test_函数发布转发到本体函数执行服务():
     s = _load_server(_FN_CONFIG)
     fake = _FakeClient(_Resp(payload={"success": True, "data": {"amount": 42}, "error": None}))

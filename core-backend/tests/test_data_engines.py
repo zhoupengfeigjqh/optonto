@@ -12,6 +12,7 @@
     cd core-backend && python -m unittest tests.test_data_engines -v
 """
 
+import asyncio
 import sys
 import unittest
 from pathlib import Path
@@ -230,6 +231,34 @@ class EngineApiCase(unittest.TestCase):
         with patch.object(runtime_forward, "forward_call", new=forward):
             self.client.post(f"{BASE}/order_engine/call", json={})
         self.assertEqual(forward.await_args.args[2]["params"], {})
+
+
+class RuntimeForwardClientCase(unittest.TestCase):
+    """转发器进程级 httpx 客户端复用（P0：避免每次调用重建连接池）。"""
+
+    def test_长驻客户端跨调用复用(self):
+        first = runtime_forward._forward_client()
+        second = runtime_forward._forward_client()
+        self.assertIs(first, second)
+
+    def test_forward_call使用长驻客户端且异常映射不变(self):
+        class _Resp:
+            status_code = 200
+            headers = {"content-type": "application/json"}
+
+            def json(self):
+                return {"success": True}
+
+        fake = MagicMock()
+        fake.post = AsyncMock(return_value=_Resp())
+        original = runtime_forward._client
+        runtime_forward._client = fake
+        try:
+            out = asyncio.run(runtime_forward.forward_call("http://up", "/call", {}, "测试服务"))
+            self.assertEqual(out, {"success": True})
+            fake.post.assert_awaited_once_with("http://up/call", json={})
+        finally:
+            runtime_forward._client = original
 
 
 if __name__ == "__main__":

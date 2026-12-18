@@ -91,6 +91,27 @@ export function formatNodeTooltip(node: GraphNode): string {
 const getTitle = (item: { name: string; title?: string }): string =>
   item.title || item.name;
 
+/**
+ * 按可见类别过滤图：只保留分类命中的节点，两端都存活的边才保留。
+ * categories 保持完整（category 索引需与数组下标一致），图例数据由视图层另算。
+ */
+export function filterGraphByCategories(graph: GraphModel, visible: number[]): GraphModel {
+  const keep = new Set(visible);
+  const nodes = graph.nodes.filter(n => keep.has(n.category));
+  const ids = new Set(nodes.map(n => n.id));
+  const edges = graph.edges.filter(e => ids.has(e.source) && ids.has(e.target));
+  return { nodes, edges, categories: graph.categories };
+}
+
+/** 按关键字匹配节点（中文名或英文名，忽略大小写与首尾空白），返回命中的节点 id */
+export function findMatchingNodeIds(graph: GraphModel, keyword: string): string[] {
+  const q = keyword.trim().toLowerCase();
+  if (!q) return [];
+  return graph.nodes
+    .filter(n => n.title.toLowerCase().includes(q) || n.name.toLowerCase().includes(q))
+    .map(n => n.id);
+}
+
 export function buildOntologyGraph(data: OntologyData | null, concepts: Concept[]): GraphModel {
   if (!data) return { nodes: [], edges: [], categories: CATEGORIES };
 

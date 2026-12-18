@@ -9,7 +9,9 @@ HTTP 状态映射在 server.py 的 REST 层，MCP 协议层统一转 RuntimeErro
 """
 
 import asyncio
+import json
 import logging
+from functools import lru_cache
 
 from jsonschema import Draft202012Validator
 
@@ -91,8 +93,13 @@ def _check_mapping_duplicates(engine: dict) -> list[str]:
     return dupes
 
 
-async def _call_engine_mcp(engine: dict, params: dict) -> dict:
-    """MCP 型引擎：输入映射 → callTool(target.server_url, target.tool_name) → 输出映射。"""
+async def _call_engine_mcp(engine: dict, params: dict, *,
+                           completed_input_mapping: dict | None = None) -> dict:
+    """MCP 型引擎：输入映射 → callTool(target.server_url, target.tool_name) → 输出映射。
+
+    ``completed_input_mapping`` 由 ``_execute`` 传入已补齐祖先的映射，避免同一次调用
+    重复执行 ``_complete_mapping``；直接调用（如脚本/单测）不传时在此补齐，行为不变。
+    """
     target = engine.get("target") or {}
     if not is_engine_ready(engine):
         raise ValueError("MCP 型数据引擎的 target 未配置 server_url / tool_name")
@@ -100,7 +107,9 @@ async def _call_engine_mcp(engine: dict, params: dict) -> dict:
     tool_name = target["tool_name"].strip()
     for dupe in _check_mapping_duplicates(engine):
         logger.warning("映射值重复（翻译时后者覆盖前者）: %s", dupe)
-    translated = _translate_input(params, engine.get("input_mapping") or {})
+    in_mapping = (completed_input_mapping if completed_input_mapping is not None
+                  else _complete_mapping(engine.get("input_mapping") or {}))
+    translated = _translate_input(params, in_mapping, mapping_completed=True)
     payload = await _mcp_call_tool(server_url, tool_name, translated,
                                    headers=target.get("headers") or None)
     # 解目标信封（口径由 target.envelope 决定）：映射只在 data 内做，信封字段永不参与
@@ -192,8 +201,19 @@ def _prune_blank_optional(value, schema: dict):
     return value
 
 
+@lru_cache(maxsize=128)
+def _validator_for(schema_json: str) -> Draft202012Validator:
+    """按 schema 内容缓存已编译的校验器：构造 Draft202012Validator 会全量 check_schema。
+
+    键用 JSON 文本而非 dict（不可哈希）：schema 每次调用由 params_to_input_schema 重建，
+    但内容确定——同一本体/行为的 schema 稳定命中，本体数据变更后内容变、自动换键。
+    json_safe 由 params_to_input_schema 的输出形状保证（纯 JSON 兼容值）。
+    """
+    return Draft202012Validator(json.loads(schema_json))
+
+
 def _check_contract(value, schema: dict, label: str) -> None:
-    error = next(Draft202012Validator(schema).iter_errors(value), None)
+    error = next(_validator_for(json.dumps(schema, sort_keys=True, default=str)).iter_errors(value), None)
     if error:
         location = error.json_path
         if error.validator == "required":
@@ -234,12 +254,13 @@ async def _execute(ontology_id: str, params: dict, *, engine_name=None, behavior
     inputs, _ = params_to_input_schema(beh.get("params"), concepts, require_ontology_id=False)
     if not isinstance(params, dict):
         raise ValueError("行为参数必须是对象")
-    args = _contract_fields(strip_system_params(params), inputs, _complete_mapping(engine.get("input_mapping")))
+    completed_input_mapping = _complete_mapping(engine.get("input_mapping"))
+    args = _contract_fields(strip_system_params(params), inputs, completed_input_mapping)
     args = _prune_blank_optional(args, inputs)
     _check_contract(args, inputs, "输入")
     # 返回侧只按 output_mapping 白名单换名并丢弃未映射字段；不按行为 response 契约校验/裁剪，
     # 避免映射拿到的数据因 required/类型/嵌套结构被拦掉（校验发生在下游已执行之后）
-    return await _call_engine_mcp(engine, args)
+    return await _call_engine_mcp(engine, args, completed_input_mapping=completed_input_mapping)
 
 
 async def execute_engine(ontology_id: str, engine_name: str, params: dict) -> dict:

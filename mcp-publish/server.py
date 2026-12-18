@@ -61,6 +61,17 @@ logger = logging.getLogger(__name__)
 # 一次工具调用 = 一次 MCP 调用：上限与平台其余链路同口径（mcp-shared/timeouts.py）
 _TIMEOUT = httpx.Timeout(MCP_CALL_TIMEOUT_S, connect=MCP_CONNECT_TIMEOUT_S)
 
+# 进程级长驻客户端：复用连接池，避免每次工具调用重建 TCP 连接。
+# 惰性创建——模块加载期不建连（测试可按实例打桩），事件循环内无 await 的赋值天然原子。
+_client: httpx.AsyncClient | None = None
+
+
+def _upstream_client() -> httpx.AsyncClient:
+    global _client
+    if _client is None:
+        _client = httpx.AsyncClient(timeout=_TIMEOUT)
+    return _client
+
 
 class ConfigError(RuntimeError):
     """发布配置非法（容器应据此终止启动，由编排侧把原因回传用户）。"""
@@ -177,8 +188,7 @@ async def handle_call_tool(name: str, arguments: dict) -> list[TextContent]:
         "params": strip_system_params(args),
     }
     try:
-        async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
-            resp = await client.post(f"{_upstream_url()}{spec['path']}", json=payload)
+        resp = await _upstream_client().post(f"{_upstream_url()}{spec['path']}", json=payload)
     except httpx.ConnectError as e:
         raise RuntimeError(
             f"{spec['label']} 不可达（{_upstream_url()}）：{e}。"
@@ -190,7 +200,8 @@ async def handle_call_tool(name: str, arguments: dict) -> list[TextContent]:
         raise RuntimeError(
             f"{name} 执行失败（{spec['label']} 返回 HTTP {resp.status_code}）: {resp.text[:2000]}")
     body = resp.json() if "json" in resp.headers.get("content-type", "") else {"result": resp.text}
-    return [TextContent(type="text", text=json.dumps(body, ensure_ascii=False, indent=2))]
+    # 紧凑序列化：indent=2 只为调试友好，线上每调用都多耗 CPU 与带宽；内容不变。
+    return [TextContent(type="text", text=json.dumps(body, ensure_ascii=False))]
 
 
 starlette_app = build_mcp_app(

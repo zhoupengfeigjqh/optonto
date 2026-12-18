@@ -18,7 +18,7 @@ import { TooltipComponent, TitleComponent } from 'echarts/components';
 import { GraphChart } from 'echarts/charts';
 import { CanvasRenderer } from 'echarts/renderers';
 import { message, Spin, Empty, Select, Button, Table, Input, InputNumber, Tag, Modal } from 'antd';
-import { SearchOutlined, PlusOutlined, ClearOutlined } from '@ant-design/icons';
+import { SearchOutlined, PlusOutlined, ClearOutlined, DownOutlined, UpOutlined } from '@ant-design/icons';
 import {
   callBehavior,
   OntologyData, Concept, Behavior, ObjectRelation,
@@ -65,6 +65,8 @@ function InstanceWorkspace({ ontologyId, data, concepts }: Props & { data: Ontol
   const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
   const [resultOpen, setResultOpen] = useState(false);
   const [maxDepth, setMaxDepth] = useState(1); // 查询范围：默认 1 阶
+  const [paramsExpanded, setParamsExpanded] = useState(false); // P0：参数折叠
+  const [reasonsExpanded, setReasonsExpanded] = useState(false); // P0：未展开原因折叠
 
   // 图（累加式，refs 是 BFS 期间的权威数据，state 触发渲染）
   const nodesRef = useRef<Map<string, GNode>>(new Map());
@@ -367,6 +369,7 @@ function InstanceWorkspace({ ontologyId, data, concepts }: Props & { data: Ontol
 
   const nodeCount = nodesRef.current.size;
   const usableBehaviors = conceptName ? queryBehaviorsOf(conceptName, true) : [];
+  const paramCount = currentBehavior ? Object.keys(currentBehavior.params ?? {}).length : 0;
 
   return (
     <div className="flex flex-col h-full gap-3 p-4">
@@ -376,7 +379,7 @@ function InstanceWorkspace({ ontologyId, data, concepts }: Props & { data: Ontol
           style={{ width: 180 }}
           placeholder="选择概念"
           value={conceptName}
-          onChange={v => { setConceptName(v); setBehaviorName(null); setParamValues({}); setResultRows(null); setSelectedKeys([]); setResultOpen(false); }}
+          onChange={v => { setConceptName(v); setBehaviorName(null); setParamValues({}); setResultRows(null); setSelectedKeys([]); setResultOpen(false); setParamsExpanded(false); }}
           options={startConcepts.map(c => ({ value: c.name, label: c.title || c.name }))}
         />
         <Select
@@ -384,30 +387,22 @@ function InstanceWorkspace({ ontologyId, data, concepts }: Props & { data: Ontol
           placeholder="查询行为"
           value={behaviorName}
           disabled={!conceptName}
-          onChange={v => { setBehaviorName(v); setParamValues({}); }}
+          onChange={v => { setBehaviorName(v); setParamValues({}); setParamsExpanded(false); }}
           options={usableBehaviors.map(b => ({ value: b.name, label: b.title || b.name }))}
         />
-        {currentBehavior && Object.entries(currentBehavior.params ?? {}).map(([pName, spec]) => {
-          const title = isRecord(spec) && typeof spec.title === 'string' ? spec.title : '';
-          return isRecord(spec) && spec.type === 'number' ? (
-            <InputNumber
-              key={pName}
-              placeholder={title || pName}
-              value={paramValues[pName]}
-              onChange={v => setParamValues(prev => ({ ...prev, [pName]: v }))}
-              style={{ width: 150 }}
-            />
-          ) : (
-            <Input
-              key={pName}
-              placeholder={title || pName}
-              value={paramValues[pName] ?? ''}
-              onChange={e => setParamValues(prev => ({ ...prev, [pName]: e.target.value }))}
-              style={{ width: 150 }}
-              allowClear
-            />
-          );
-        })}
+        {/* P0：参数折叠。折叠时仍留在 DOM（仅 CSS 隐藏），保留既有交互与测试口径 */}
+        {paramCount > 0 && (
+          <Button
+            size="small"
+            type="text"
+            icon={paramsExpanded ? <UpOutlined /> : <DownOutlined />}
+            onClick={() => setParamsExpanded(v => !v)}
+            aria-label="查询参数展开"
+            aria-expanded={paramsExpanded}
+          >
+            参数（{paramCount}）
+          </Button>
+        )}
         <Button
           type="primary"
           icon={<SearchOutlined />}
@@ -430,6 +425,33 @@ function InstanceWorkspace({ ontologyId, data, concepts }: Props & { data: Ontol
           清空视图
         </Button>
       </div>
+
+      {/* 参数行（折叠时 CSS 隐藏，保持 DOM 以复用既有查询/测试逻辑） */}
+      {currentBehavior && paramCount > 0 && (
+        <div className={`flex items-center gap-2 flex-wrap shrink-0 ${paramsExpanded ? '' : 'hidden'}`}>
+          {Object.entries(currentBehavior.params ?? {}).map(([pName, spec]) => {
+            const title = isRecord(spec) && typeof spec.title === 'string' ? spec.title : '';
+            return isRecord(spec) && spec.type === 'number' ? (
+              <InputNumber
+                key={pName}
+                placeholder={title || pName}
+                value={paramValues[pName]}
+                onChange={v => setParamValues(prev => ({ ...prev, [pName]: v }))}
+                style={{ width: 150 }}
+              />
+            ) : (
+              <Input
+                key={pName}
+                placeholder={title || pName}
+                value={paramValues[pName] ?? ''}
+                onChange={e => setParamValues(prev => ({ ...prev, [pName]: e.target.value }))}
+                style={{ width: 150 }}
+                allowClear
+              />
+            );
+          })}
+        </div>
+      )}
 
       {/* ── 实例图（占满视图区；Spin 包裹会截断高度链，改用绝对定位遮罩） ── */}
       <div className="flex-1 bg-dark-card border border-dark-border rounded-xl overflow-hidden relative" style={{ minHeight: 0 }}>
@@ -458,11 +480,23 @@ function InstanceWorkspace({ ontologyId, data, concepts }: Props & { data: Ontol
         )}
       </div>
 
-      {/* ── 未展开原因 ── */}
+      {/* ── 未展开原因（P0：折叠，默认收起，点开才平铺） ── */}
       {skipReasons.length > 0 && (
-        <div className="shrink-0 flex items-center gap-1 flex-wrap">
-          <span className="text-text-muted text-xs">未展开：</span>
-          {skipReasons.map((r, i) => <Tag key={i} color="orange" className="text-xs">{r}</Tag>)}
+        <div className="shrink-0">
+          <Button
+            size="small"
+            type="text"
+            icon={reasonsExpanded ? <UpOutlined /> : <DownOutlined />}
+            onClick={() => setReasonsExpanded(v => !v)}
+            aria-label="未展开原因"
+            aria-expanded={reasonsExpanded}
+            className="text-text-muted"
+          >
+            未展开 {skipReasons.length} 项原因
+          </Button>
+          <div className={`mt-1 flex items-center gap-1 flex-wrap ${reasonsExpanded ? '' : 'hidden'}`}>
+            {skipReasons.map((r, i) => <Tag key={i} color="orange" className="text-xs">{r}</Tag>)}
+          </div>
         </div>
       )}
 

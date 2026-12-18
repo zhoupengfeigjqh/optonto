@@ -41,6 +41,9 @@ export default defineConfig({
         'src/components/Design/rule/rule-logic.ts',
         'src/components/Design/rule/function-label.ts',
         'src/components/View/instance-graph-model.ts',
+        // 2026-12-18 本体视图减负：本体图模型（类型过滤/搜索定位纯函数）+ 两图共享 ECharts 配置
+        'src/components/View/ontology-graph-model.ts',
+        'src/components/View/graph-chart-shared.ts',
         'src/components/Design/data-engine/data-engine-helpers.ts',
         // 本轮拆分产出的展示组件（均已补齐组件级测试）
         'src/components/Design/data-engine/MappingModal.tsx',

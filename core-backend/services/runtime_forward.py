@@ -45,12 +45,22 @@ COMMON_FUNCTION_MCP_URL = os.getenv("COMMON_FUNCTION_MCP_URL", "http://optonto-c
 # 会先于执行底座的 60s 掐断，长函数/大数组调用的失败原因被误报成「上游超时」。
 _TIMEOUT = httpx.Timeout(MCP_CALL_TIMEOUT_S, connect=MCP_CONNECT_TIMEOUT_S)
 
+# 进程级长驻客户端：复用连接池，避免每次设计器测试/转发都重建连接。
+# 惰性创建，事件循环内无 await 的赋值天然原子（并发首请求只会建一个）。
+_client: httpx.AsyncClient | None = None
+
+
+def _forward_client() -> httpx.AsyncClient:
+    global _client
+    if _client is None:
+        _client = httpx.AsyncClient(timeout=_TIMEOUT)
+    return _client
+
 
 async def forward_call(base: str, path: str, payload: dict, service_label: str):
     """POST 转发并透传结果。>=400 抛领域异常（detail 原样透传），否则返回响应体。"""
     try:
-        async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
-            resp = await client.post(f"{base}{path}", json=payload)
+        resp = await _forward_client().post(f"{base}{path}", json=payload)
     except httpx.ConnectError:
         raise UpstreamUnavailableError(service_label, base)
     except httpx.TimeoutException:

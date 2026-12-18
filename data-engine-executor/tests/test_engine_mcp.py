@@ -268,6 +268,43 @@ def test_both_entries_enforce_contract_and_mapping(monkeypatch, entry):
     assert call(params) == {"result": [{"qty": True}]}
 
 
+# ─── P0 性能路径：校验器缓存 + 映射补齐复用（语义必须不变）──────────────────────
+
+def test_契约校验器按schema内容复用且随内容换键():
+    """同一 schema 复用同一校验器实例；schema 内容变化必须换键（本体热更新安全）。"""
+    import json as _json
+    schema_a = {"type": "object", "properties": {"a": {"type": "string"}}}
+    schema_b = {"type": "object", "properties": {"a": {"type": "integer"}}}
+    ka = _json.dumps(schema_a, sort_keys=True, default=str)
+    kb = _json.dumps(schema_b, sort_keys=True, default=str)
+    va = executor._validator_for(ka)
+    assert executor._validator_for(ka) is va
+    assert executor._validator_for(kb) is not va
+    executor._check_contract({"a": "x"}, schema_a, "输入")
+    with pytest.raises(ValueError, match="不符合契约"):
+        executor._check_contract({"a": 1}, schema_a, "输入")
+    with pytest.raises(ValueError, match="不符合契约"):
+        executor._check_contract({"a": "x"}, schema_b, "输入")
+
+
+def test_已补齐输入映射与默认路径等价(monkeypatch):
+    """_call_engine_mcp 收到 completed_input_mapping 时，下发参数与默认补齐路径一致。"""
+    captured = []
+
+    async def fake_call(server_url, tool_name, arguments, headers=None):
+        captured.append(arguments)
+        return {}
+
+    monkeypatch.setattr(executor, "_mcp_call_tool", fake_call)
+    de = _de(input_mapping={"data[*].lines[*].prod": "result[*].items[*].prod_name"})
+    params = {"data": [{"lines": [{"prod": "P1"}]}]}
+    asyncio.run(executor._call_engine_mcp(de, dict(params)))
+    asyncio.run(executor._call_engine_mcp(
+        de, dict(params),
+        completed_input_mapping=executor._complete_mapping(de["input_mapping"])))
+    assert captured[0] == captured[1] == {"result": [{"items": [{"prod_name": "P1"}]}]}
+
+
 def test_whitespace_target_is_not_callable(monkeypatch):
     monkeypatch.setattr(executor, "_mcp_call_tool", lambda *_a, **_kw: pytest.fail("unexpected dispatch"))
     with pytest.raises(ValueError, match="server_url"):
