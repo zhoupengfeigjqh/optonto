@@ -25,7 +25,7 @@ export function renderMarkdown(md: string): string {
 
   const flushTable = () => {
     if (tableBuffer.length === 0) return;
-    htmlLines.push(`<table class="my-2 w-full border-collapse">${tableBuffer.join('')}</table>`);
+    htmlLines.push(`<div class="my-2 w-full max-w-full overflow-x-auto"><table class="w-full border-collapse">${tableBuffer.join('')}</table></div>`);
     tableBuffer = [];
     inTable = false;
   };
@@ -67,7 +67,7 @@ export function renderMarkdown(md: string): string {
       if (line.includes('---')) continue;
       flushList();
       if (!inTable) inTable = true;
-      const cells = line.split('|').filter(c => c.trim()).map(c => `<td class="border border-dark-border px-3 py-1 text-text-secondary text-sm">${processInline(c.trim())}</td>`).join('');
+      const cells = line.split('|').filter(c => c.trim()).map(c => `<td class="border border-dark-border px-3 py-1 text-text-secondary text-sm break-words">${processInline(c.trim())}</td>`).join('');
       tableBuffer.push(`<tr>${cells}</tr>`);
       continue;
     } else if (inTable) { flushTable(); }

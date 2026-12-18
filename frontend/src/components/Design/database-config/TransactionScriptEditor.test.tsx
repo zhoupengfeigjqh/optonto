@@ -140,3 +140,42 @@ describe('TransactionScriptEditor — 输出步骤与输出列', () => {
     controls.forEach(control => expect(control).not.toHaveAttribute('tabindex', '-1'));
   });
 });
+
+describe('TransactionScriptEditor — 编辑回显', () => {
+  const initialDraft: ScriptDraft = {
+    toolName: 'tx_confirm',
+    title: '确认到货',
+    tables: ['purchase_record'],
+    params: [{ name: 'orderId', type: 'string', required: true }],
+    steps: [
+      { op: 'update', statement: 'UPDATE purchase_record SET arrivalQuantity = 1', expectAffected: 2 },
+      { op: 'query', statement: 'SELECT id FROM purchase_record', expectRows: 0 },
+    ],
+    outputStep: 2,
+    outputColumns: [{ name: 'id', type: 'string' }],
+  };
+
+  it('回显名称/标题/表/参数/步骤/输出列，并锁定接口名', () => {
+    const onChange = vi.fn();
+    render(
+      <TransactionScriptEditor
+        tables={TABLES}
+        existingNames={[]}
+        initialDraft={initialDraft}
+        lockName
+        onChange={onChange}
+      />,
+    );
+    const nameInput = screen.getByLabelText('事务接口名') as HTMLInputElement;
+    expect(nameInput.value).toBe('tx_confirm');
+    expect(nameInput.disabled).toBe(true);
+    expect((screen.getByLabelText('事务标题') as HTMLInputElement).value).toBe('确认到货');
+    expect((screen.getByLabelText('事务参数声明') as HTMLTextAreaElement).value)
+      .toBe('orderId:string:required');
+    expect(screen.getByDisplayValue('UPDATE purchase_record SET arrivalQuantity = 1')).toBeInTheDocument();
+    expect(screen.getByLabelText('输出列 1 名称')).toHaveValue('id');
+    const latest = onChange.mock.calls.at(-1)?.[0] as ScriptDraft;
+    expect(latest.toolName).toBe('tx_confirm');
+    expect(latest.outputStep).toBe(2);
+  });
+});

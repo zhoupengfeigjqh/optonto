@@ -39,6 +39,8 @@ def migrate(root: Path) -> bool:
     marker = root / "meta.json"
     meta = json.loads(marker.read_text(encoding="utf-8-sig"))
     if "active_version" in meta:
+        if meta["active_version"] is None:
+            return False
         return migrate_skills(root, meta["active_version"])
     recover_publication(root)
     model = fs_store.read_yaml_strict(root / "ontology.yaml")

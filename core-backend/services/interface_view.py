@@ -59,6 +59,8 @@ def project(tool: dict, existing: set[str] | None) -> dict:
         "op": str(sql.get("op") or ""),
         "tables": tables,
         "connection": str(sql.get("connection") or ""),
+        # 原始落盘配置：供编辑弹窗回显表/字段/必填组/语句/步骤（不参与列表展示）
+        "sql": sql,
         # limit/offset 是生成器追加的寻呼参数，不计入业务入参个数
         "param_count": len([key for key in input_props if key not in ("limit", "offset")]),
         "output_count": output_count,

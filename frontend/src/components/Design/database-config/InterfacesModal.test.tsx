@@ -7,13 +7,17 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import type { DatabaseConnection, DatabaseInterface } from '@/api/database-connections';
+import type { DatabaseConnection, DatabaseInterface, TableSchema } from '@/api/database-connections';
 
 vi.mock('@/api/database-connections', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/database-connections')>();
   return {
     ...actual,
     listInterfaces: vi.fn(),
+    listTables: vi.fn(),
+    getTableSchema: vi.fn(),
+    createInterfaces: vi.fn(),
+    previewInterfaces: vi.fn(),
     deleteInterface: vi.fn(),
     regenerateInterface: vi.fn(),
   };
@@ -47,6 +51,17 @@ const item: DatabaseInterface = {
 
 const restartOk = { service: 'business', running: true, message: 'ok' };
 
+const schema: TableSchema = {
+  database: 'onto_material', table: 'purchase_record', type: 'BASE TABLE', comment: '',
+  columns: [
+    { name: 'id', data_type: 'bigint', column_type: 'bigint', nullable: false,
+      column_default: null, column_key: 'PRI', auto_increment: true, comment: '', position: 1 },
+    { name: 'purchaseOrderId', data_type: 'varchar', column_type: 'varchar(32)', nullable: false,
+      column_default: null, column_key: '', auto_increment: false, comment: '', position: 2 },
+  ],
+  indexes: [], ddl: '',
+};
+
 function setup(overrides: Partial<React.ComponentProps<typeof InterfacesModal>> = {}) {
   const props = { conn, onClose: vi.fn(), onChanged: vi.fn(), ...overrides };
   render(<InterfacesModal {...props} />);
@@ -58,6 +73,11 @@ beforeEach(() => {
   vi.mocked(api.listInterfaces).mockResolvedValue({
     connection: conn.name, database: conn.database, interfaces: [item],
   });
+  vi.mocked(api.listTables).mockResolvedValue({
+    database: conn.database,
+    tables: [{ name: 'purchase_record', type: 'BASE TABLE', comment: '' }],
+  });
+  vi.mocked(api.getTableSchema).mockResolvedValue(schema);
   vi.mocked(api.deleteInterface).mockResolvedValue({
     removed: item.name, total: 0, restart: restartOk,
   });
@@ -186,6 +206,32 @@ describe('InterfacesModal — 删除与同步表结构', () => {
     await screen.findByText('查询采购记录');
     expect(screen.queryByRole('button', { name: '新建接口' })).toBeNull();
     expect(screen.queryByRole('button', { name: '关 闭' })).toBeNull();
+  });
+
+  it('编辑按钮打开编辑弹窗并回显原配置；缺原始配置时按钮禁用', async () => {
+    const editable: DatabaseInterface = {
+      ...item,
+      sql: {
+        table: 'purchase_record', op: 'query',
+        select: ['purchaseOrderId'], where: ['purchaseOrderId'],
+      },
+    };
+    vi.mocked(api.listInterfaces).mockResolvedValue({
+      connection: conn.name, database: conn.database, interfaces: [editable],
+    });
+    setup();
+    await screen.findByText('查询采购记录');
+    fireEvent.click(screen.getByRole('button', { name: /编\s*辑/ }));
+    expect((await screen.findAllByText('编辑数据库接口 - query_purchase_record')).length).toBeGreaterThan(0);
+    await waitFor(() => expect(api.getTableSchema).toHaveBeenCalledWith('onto_material', 'purchase_record'));
+  });
+
+  it('旧响应缺 sql 时编辑按钮禁用并给出原因（不打开空弹窗）', async () => {
+    setup();
+    await screen.findByText('查询采购记录');
+    const editButton = screen.getByRole('button', { name: /编\s*辑/ });
+    expect(editButton).toBeDisabled();
+    expect(editButton.getAttribute('title')).toContain('无法编辑');
   });
 });
 

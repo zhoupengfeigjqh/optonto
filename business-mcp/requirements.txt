@@ -5,3 +5,5 @@ starlette>=0.41.0
 PyYAML>=6.0
 # 013：数据库接口在运行期直连 MySQL（声明由 core 生成，本服务只执行）
 mysql-connector-python>=9.0.0
+# 模糊查询：运行期把自定义 SQL 的 = / LIKE 比较改写为包含匹配（与 core sql_guard 同一锁定版本）
+sqlglot>=25,<26

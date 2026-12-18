@@ -10,9 +10,12 @@
 
 import json
 import logging
+import re
 from pathlib import Path
 
 import mysql.connector
+import sqlglot
+from sqlglot import exp
 
 logger = logging.getLogger("business-mcp")
 
@@ -157,6 +160,171 @@ def bind_named_params(statement: str, arguments: dict,
         out.append(char)
         index += 1
     return "".join(out), params
+
+
+def escape_like(value: str) -> str:
+    r"""转义 LIKE 通配符：调用方输入的 ``%``、``_``、``\`` 按字面字符匹配。"""
+    return str(value).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def like_pattern(value) -> str:
+    """模糊查询参数：包含匹配（前后加 ``%``，通配符先转义）。"""
+    return f"%{escape_like(str(value))}%"
+
+
+_MASKED_PLACEHOLDER_RE = re.compile(r":__f(\d+)\b")
+
+
+def _mask_params_for_fuzzy(statement: str) -> tuple[str, list[tuple[str, str]]]:
+    """把每个 ``:name`` 出现位遮蔽为唯一的 ``:__f{i}``（同名重复也各自独立）。
+
+    返回 ``(masked, [(masked_key, orig_name), ...])``，下标即 masked_key 里的 i。
+    字符串常量与注释里的 ``:x`` 原样跳过（与 ``bind_named_params`` 同一扫描口径）。
+    """
+    out: list[str] = []
+    mapping: list[tuple[str, str]] = []
+    i, n = 0, len(statement)
+    quote = ""
+    while i < n:
+        char = statement[i]
+        if quote:
+            out.append(char)
+            if char == "\\" and i + 1 < n:
+                out.append(statement[i + 1])
+                i += 2
+                continue
+            if char == quote:
+                quote = ""
+            i += 1
+            continue
+        if char in ("'", '"', "`"):
+            quote = char
+            out.append(char)
+            i += 1
+            continue
+        if statement.startswith("--", i):
+            end = statement.find("\n", i)
+            end = n if end < 0 else end
+            out.append(statement[i:end])
+            i = end
+            continue
+        if statement.startswith("/*", i):
+            end = statement.find("*/", i + 2)
+            end = n if end < 0 else end + 2
+            out.append(statement[i:end])
+            i = end
+            continue
+        if char == ":" and i + 1 < n and (statement[i + 1].isalpha() or statement[i + 1] == "_"):
+            end = i + 1
+            while end < n and (statement[end].isalnum() or statement[end] == "_"):
+                end += 1
+            name = statement[i + 1:end]
+            key = f"__f{len(mapping)}"
+            mapping.append((key, name))
+            out.append(f":{key}")
+            i = end
+            continue
+        out.append(char)
+        i += 1
+    return "".join(out), mapping
+
+
+def _fuzzy_argument(arguments: dict, name: str, optional: set[str],
+                    fuzzy_names: set[str]):
+    """模糊模式取值：未传/None 按 NULL；字符串参数空串视为未传（可选绑 NULL，必填报 400）。"""
+    if name not in arguments or arguments.get(name) is None:
+        if name in optional:
+            return None
+        raise Reject(400, f"缺少参数值：{name}")
+    value = arguments[name]
+    if name in fuzzy_names and value == "":
+        if name in optional:
+            return None
+        raise Reject(400, f"缺少参数值：{name}")
+    return value
+
+
+def bind_fuzzy_named_params(statement: str, arguments: dict, params: list[dict],
+                            optional: set[str] | None = None) -> tuple[str, list]:
+    """模糊模式下的自定义 SQL 绑定：字符串参数的 ``=`` / ``LIKE`` 比较改写为包含匹配。
+
+    - 仅声明为 ``string`` 的参数参与模糊；其它类型保持原运算符、原值；
+    - ``col = :p`` / ``:p = col`` 改写为 ``col LIKE :p``，原有 ``LIKE :p`` 保留；
+      改写后的比较按 ``%转义(value)%`` 绑定；
+    - 没有出现在 ``=`` / ``LIKE`` 直接比较里的占位符（如 ``:p IS NULL``、``>= :p``）
+      保持原值绑定，不会误伤日期范围等精确条件；
+    - 空串按「未传」处理（可选参数绑 NULL，配合 ``(:p IS NULL OR ...)`` 跳过条件；
+      必填参数报 400），不会变成 ``%%`` 匹配所有行。
+    """
+    arguments = dict(arguments or {})
+    optional = optional or set()
+    fuzzy_names = {
+        str(param.get("name")) for param in (params or [])
+        if str(param.get("type")) == "string"
+    }
+    if not fuzzy_names:
+        return bind_named_params(statement, arguments, optional)
+
+    masked, mapping = _mask_params_for_fuzzy(statement)
+    if not mapping:
+        return bind_named_params(statement, arguments, optional)
+
+    try:
+        root = sqlglot.parse_one(masked, read="mysql")
+    except sqlglot.errors.ParseError as exc:
+        raise Reject(400, f"模糊查询语句解析失败：{str(exc).splitlines()[0][:200]}") from exc
+    if root is None:
+        raise Reject(400, "模糊查询语句为空")
+
+    index_of = {key: index for index, (key, _name) in enumerate(mapping)}
+
+    def _placeholder_index(node) -> int | None:
+        if not isinstance(node, exp.Placeholder):
+            return None
+        return index_of.get(str(node.this or ""))
+
+    def _is_fuzzy_placeholder(index: int | None) -> bool:
+        return index is not None and mapping[index][1] in fuzzy_names
+
+    fuzzy_indices: set[int] = set()
+
+    # 已有的 :p LIKE :param（仅当占位符直接作为 LIKE 右侧时按包含匹配绑定）
+    for like in list(root.find_all(exp.Like)):
+        index = _placeholder_index(like.expression)
+        if _is_fuzzy_placeholder(index):
+            fuzzy_indices.add(index)
+
+    # 等值比较 → LIKE（仅字符串参数；数值/日期等非 string 参数保持精确等值）
+    for equal in list(root.find_all(exp.EQ)):
+        left, right = equal.this, equal.expression
+        left_index = _placeholder_index(left)
+        right_index = _placeholder_index(right)
+        if left_index is not None and right_index is not None:
+            continue
+        if _is_fuzzy_placeholder(right_index):
+            equal.replace(exp.Like(this=left.copy(), expression=right.copy()))
+            fuzzy_indices.add(right_index)
+        elif _is_fuzzy_placeholder(left_index):
+            equal.replace(exp.Like(this=right.copy(), expression=left.copy()))
+            fuzzy_indices.add(left_index)
+
+    generated = root.sql(dialect="mysql")
+    out_sql: list[str] = []
+    values: list = []
+    cursor = 0
+    for match in _MASKED_PLACEHOLDER_RE.finditer(generated):
+        index = int(match.group(1))
+        name = mapping[index][1]
+        out_sql.append(generated[cursor:match.start()])
+        out_sql.append("%s")
+        raw = _fuzzy_argument(arguments, name, optional, fuzzy_names)
+        if index in fuzzy_indices and raw is not None:
+            values.append(like_pattern(raw))
+        else:
+            values.append(raw)
+        cursor = match.end()
+    out_sql.append(generated[cursor:])
+    return "".join(out_sql), values
 
 
 def strip_nulls(value):

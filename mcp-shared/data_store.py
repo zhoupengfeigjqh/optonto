@@ -24,6 +24,7 @@ import json
 import logging
 import os
 import sys
+import threading
 from pathlib import Path
 from version_paths import active_dir
 
@@ -133,7 +134,7 @@ def list_all_ontologies() -> list[dict]:
             if not ontology_dir.is_dir():
                 continue
             meta = _read_json(ontology_dir / "meta.json")
-            if not isinstance(meta, dict):
+            if not isinstance(meta, dict) or meta.get("active_version", "") is None:
                 continue
             md = _ontology_metadata(scenario_dir.name, ontology_dir.name)
             ident = _identity_from_metadata(md, scenario_dir.name, ontology_dir.name)
@@ -165,25 +166,99 @@ def get_ontology_names(ontology_id: str) -> tuple[str, str] | None:
 # ─── 本体数据（ontology.yaml + data_engines.yaml + securities.yaml 三文件合并）────
 
 def _ontology_dir(scenario_name: str, ontology_name: str) -> Path:
-    return active_dir(ONTO_MARKET_DIR / scenario_name / ontology_name)
+    directory = active_dir(ONTO_MARKET_DIR / scenario_name / ontology_name)
+    if directory is None:
+        raise KeyError("本体尚未构建")
+    return directory
+
+
+_FINGERPRINT_FILES = ("ontology.yaml", "meta.json", "data_engines.yaml", "securities.yaml", ".publication.json")
+_FINGERPRINT_LOCK = threading.RLock()
+# 指纹快速校验缓存：上次全量扫描的文件/目录指纹 + 结果。
+# 每次行为调用都全量 glob+stat 代价高；未变化时只复核已登记路径，变化（含新增/删除本体）时回退全量扫描。
+_FINGERPRINT_CACHE: dict = {"root": None, "fingerprint": None, "watched": (), "dirs": ()}
+
+
+def _stat_signature(path: Path) -> tuple[int, int] | None:
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    return (st.st_mtime_ns, st.st_size)
+
+
+def _dir_mtime_ns(path: Path) -> int | None:
+    try:
+        return path.stat().st_mtime_ns
+    except OSError:
+        return None
+
+
+def _scan_market_fingerprint(root: Path) -> tuple[tuple[int, int], list, list]:
+    """全量扫描在线目录：返回 (指纹, 待复核文件签名, 待复核目录 mtime)。"""
+    stamps = []
+    watched: list[tuple[Path, tuple[int, int] | None]] = []
+    root_mtime = _dir_mtime_ns(root)
+    dirs: list[tuple[Path, int | None]] = [(root, root_mtime)]
+    if root_mtime is None:
+        return (0, hash(())), watched, dirs
+    try:
+        scenarios = [d for d in root.iterdir() if d.is_dir()]
+    except OSError:
+        return (0, hash(())), watched, dirs
+    for scenario_dir in scenarios:
+        dirs.append((scenario_dir, _dir_mtime_ns(scenario_dir)))
+        try:
+            bases = [b for b in scenario_dir.iterdir() if b.is_dir()]
+        except OSError:
+            continue
+        for base in bases:
+            current = active_dir(base)
+            # meta.json 无论是否已部署都要复核：待发布本体部署后 active_version 变化靠它发现
+            meta_path = base / "meta.json"
+            meta_sig = _stat_signature(meta_path)
+            watched.append((meta_path, meta_sig))
+            if meta_sig is not None:
+                stamps.append((str(meta_path), meta_sig[0], meta_sig[1]))
+            if current is None:
+                continue
+            for name in _FINGERPRINT_FILES:
+                if name == "meta.json":
+                    continue
+                path = current / name
+                sig = _stat_signature(path)
+                watched.append((path, sig))
+                if sig is not None:
+                    stamps.append((str(path), sig[0], sig[1]))
+    return (len(stamps), hash(tuple(sorted(stamps)))), watched, dirs
+
+
+def _market_unchanged(root: Path, cache: dict) -> bool:
+    if cache["root"] != root or cache["fingerprint"] is None:
+        return False
+    for path, expected in cache["dirs"]:
+        if _dir_mtime_ns(path) != expected:
+            return False
+    for path, expected in cache["watched"]:
+        if _stat_signature(path) != expected:
+            return False
+    return True
 
 
 def ontology_market_fingerprint() -> tuple[int, int]:
-    """仅扫描在线目录。任一本体的引擎、权限或发布标记变化均应刷新行为索引。"""
-    files = ("ontology.yaml", "meta.json", "data_engines.yaml", "securities.yaml", ".publication.json")
-    stamps = []
-    for base in ONTO_MARKET_DIR.glob("*/*"):
-        if not base.is_dir():
-            continue
-        current = active_dir(base)
-        for name in files:
-            path = (base if name == "meta.json" else current) / name
-            try:
-                stat = path.stat()
-            except FileNotFoundError:
-                continue
-            stamps.append((str(path), stat.st_mtime_ns, stat.st_size))
-    return len(stamps), hash(tuple(sorted(stamps)))
+    """仅扫描在线目录。任一本体的引擎、权限或发布标记变化均应刷新行为索引。
+
+    未变化走快速复核路径（只 stat 已登记文件与目录）；有变化时回退全量扫描，
+    并刷新快速复核清单，保证新增/删除/改名/发布都能立即反映。
+    """
+    root = ONTO_MARKET_DIR
+    with _FINGERPRINT_LOCK:
+        cache = _FINGERPRINT_CACHE
+        if _market_unchanged(root, cache):
+            return cache["fingerprint"]
+        fingerprint, watched, dirs = _scan_market_fingerprint(root)
+        cache.update(root=root, fingerprint=fingerprint, watched=watched, dirs=dirs)
+        return fingerprint
 
 
 # 按 (scenario, ontology) 缓存，ontology.yaml + data_engines.yaml + securities.yaml 三 mtime 失效。
@@ -294,16 +369,31 @@ def resolve_concept_inheritance(data: dict) -> None:
             c["attributes"] = out
 
 
+_PUBLICATION_CACHE: dict[Path, tuple[tuple[int, int], str]] = {}
+
+
 def _publication_id(base: Path) -> str:
-    """旧目录没有标记。只读运行进程不参与恢复，不返回发布中的文件组合。"""
+    """旧目录没有标记。只读运行进程不参与恢复，不返回发布中的文件组合。
+
+    按 (mtime_ns, size) 缓存发布标记；发布中/缺失态不缓存，保证 pending 状态立即拒绝。
+    """
+    path = base / ".publication.json"
     try:
-        raw = (base / ".publication.json").read_text(encoding="utf-8")
+        st = path.stat()
     except FileNotFoundError:
+        _PUBLICATION_CACHE.pop(base, None)
         return ""
+    fingerprint = (st.st_mtime_ns, st.st_size)
+    hit = _PUBLICATION_CACHE.get(base)
+    if hit and hit[0] == fingerprint:
+        return hit[1]
+    raw = path.read_text(encoding="utf-8")
     state = json.loads(raw)
     if state.get("pending") is not False or not state.get("id"):
         raise RuntimeError("本体发布尚未完成，请稍后重试")
-    return state["id"]
+    publication_id = state["id"]
+    _PUBLICATION_CACHE[base] = (fingerprint, publication_id)
+    return publication_id
 
 
 def load_ontology_data(scenario_name: str, ontology_name: str) -> dict:

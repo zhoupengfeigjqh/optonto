@@ -15,6 +15,7 @@ vi.mock('@/api/client', () => ({
   getThread: vi.fn(),
   chatStream: vi.fn(),
   clearChat: vi.fn(),
+  deleteRound: vi.fn(),
   exportThread: vi.fn(),
   validateAnalysis: vi.fn(),
 }));
@@ -166,4 +167,56 @@ it('可以用空格选中、用回车取消助手回复并同步导出状态', a
   await user.keyboard('{Enter}');
   expect(reply).toHaveAttribute('aria-pressed', 'false');
   expect(exportButton).toBeDisabled();
+});
+
+describe('ConversationChat 删除对话轮次', () => {
+  const twoRounds = () => thread({
+    messages: [
+      { id: 'u1', role: 'user', content: '第一问', timestamp: '' },
+      { id: 'a1', role: 'assistant', content: '第一答', timestamp: '' },
+      { id: 'u2', role: 'user', content: '第二问', timestamp: '' },
+      { id: 'a2', role: 'assistant', content: '第二答', timestamp: '' },
+    ],
+  });
+
+  it('点击删除按钮二次确认后调用接口，并隐藏整轮消息、清空选中态', async () => {
+    vi.mocked(api.getThread).mockResolvedValue(twoRounds());
+    const updated = twoRounds();
+    updated.messages[0].deleted_at = '2026-12-18T00:00:00+00:00';
+    updated.messages[1].deleted_at = '2026-12-18T00:00:00+00:00';
+    vi.mocked(api.deleteRound).mockResolvedValue(updated);
+    setup();
+
+    const selectFirst = await screen.findByRole('button', { name: /选择第 2 条消息中的助手回复/ });
+    fireEvent.click(selectFirst);
+    expect(screen.getByRole('button', { name: /导出需求/ })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole('button', { name: '删除第 1 轮对话' }));
+    // Modal.confirm 的标题 span 会与父容器文本重复，沿用仓库惯例用 findAllByText
+    expect((await screen.findAllByText('确认删除本轮对话')).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: /确认删除/ }));
+
+    await waitFor(() => expect(api.deleteRound).toHaveBeenCalledWith('t1', 'u1'));
+    await waitFor(() => expect(screen.queryByText('第一问')).toBeNull());
+    expect(screen.queryByText('第一答')).toBeNull();
+    expect(screen.getByText('第二问')).toBeTruthy();
+    expect(screen.getByText('第二答')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /导出需求/ })).toBeDisabled();
+  });
+
+  it('已归档轮次的删除按钮禁用，未归档轮次可删除', async () => {
+    vi.mocked(api.getThread).mockResolvedValue(thread({
+      messages: [
+        { id: 'u1', role: 'user', content: '第一问', timestamp: '' },
+        { id: 'a1', role: 'assistant', content: '第一答', timestamp: '' },
+        { id: 'u2', role: 'user', content: '第二问', timestamp: '' },
+        { id: 'a2', role: 'assistant', content: '第二答', timestamp: '' },
+      ],
+      context: { summary: '【已归档】第一轮', covered_until: 2, archived_rounds: 1, summary_tokens: 10 },
+    }));
+    setup();
+    await screen.findByText('第二问');
+    expect(screen.getByRole('button', { name: '删除第 1 轮对话' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '删除第 2 轮对话' })).toBeEnabled();
+  });
 });

@@ -23,6 +23,7 @@ core-backend 的 ``/behaviors/{name}/call`` 与 ``/data-engines/{name}/call`` �
 运行：python -m uvicorn server:starlette_app --host 0.0.0.0 --port 8005
 """
 
+import asyncio
 import sys
 from pathlib import Path
 
@@ -39,7 +40,6 @@ from starlette.routing import Route
 
 from tool_contract import (
     owner_label, require_ontology_id, require_ontology_match, require_scope_match,
-    strip_system_params,
 )
 
 import behavior_index
@@ -67,11 +67,23 @@ async def _handle_call_behavior(request: Request) -> JSONResponse:
     try:
         oid = require_ontology_id(body.get("ontology_id"), f"行为 {bname}")
         require_scope_match(body.get("scope"), oid, f"行为 {bname}")
-        # 数据归属：来自行为索引（与发布面同一份就绪判据）
-        entry = behavior_index.behavior_entries().get(bname)
-        require_ontology_match((entry or {}).get("ontology_id"), oid, f"行为 {bname}", owner_label(entry))
-        # 系统参数剥离：ontology_id 不进业务参数、不进映射翻译
-        result = await executor.execute_behavior(oid, bname, strip_system_params(body.get("params")))
+
+        # 数据归属：来自行为索引（与发布面同一份就绪判据）。查索引含文件校验，
+        # 放线程池执行，避免同步磁盘 IO 阻塞事件循环、把并发请求串行化。
+        def _resolve_entry():
+            entry = behavior_index.behavior_entries().get(bname)
+            require_ontology_match((entry or {}).get("ontology_id"), oid, f"行为 {bname}", owner_label(entry))
+            return entry
+
+        entry = await asyncio.to_thread(_resolve_entry)
+        location = None
+        if entry and entry.get("scenario_name") and entry.get("ontology_name"):
+            location = (entry["scenario_name"], entry["ontology_name"])
+        params = body.get("params", {})
+        if location is not None:
+            result = await executor.execute_behavior(oid, bname, params, location=location)
+        else:
+            result = await executor.execute_behavior(oid, bname, params)
     except ValueError as e:
         return JSONResponse({"detail": str(e)}, status_code=400)
     except Exception as e:
@@ -85,9 +97,7 @@ async def _handle_call_engine(request: Request) -> JSONResponse:
     ename = body.get("engine_name")
     try:
         oid = require_ontology_id(body.get("ontology_id"), f"数据引擎 {ename}")
-        # 有意**不**做系统参数剥离：引擎 params 是用户自定义字段（SYSTEM_PARAMS 只属本体执行类），
-        # 剥了会误删真名为 ontology_id 的引擎参数。
-        result = await executor.execute_engine(oid, ename, body.get("params") or {})
+        result = await executor.execute_engine(oid, ename, body.get("params", {}))
     except ValueError as e:
         return JSONResponse({"detail": str(e)}, status_code=400)
     except Exception as e:

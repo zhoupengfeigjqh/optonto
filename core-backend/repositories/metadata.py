@@ -7,7 +7,8 @@
 替代早期 SQLite + SQLAlchemy 方案，数据以 ``onto_market/{场景}/{本体}/meta.json`` 存放。
 id 由扫描现有 meta.json 取最大值 +1 生成（无中心计数器，不引入额外状态）。
 
-**职责边界（2026-10-01 统一）**：meta.json 只负责**注册**（id 分配、创建登记、存在性判据）
+待构建工作区（active_version 显式为 null）用注册信息标识，不能当作线上本体。
+已构建本体的 meta.json 负责**注册**（id 分配、创建登记、存在性判据）
 与**非身份字段**（description / creator / created_at / updated_at）。本体身份四元组
 （scenario_name / scenario_id / ontology_name / ontology_id）与本体名的**唯一读取来源**是
 ``<本体>/ontology.yaml`` 的 ``metadata``（见 ``read_ontology_identity``）；写入侧由
@@ -20,7 +21,7 @@ from pathlib import Path
 from typing import Optional
 
 from config import ONTO_MARKET_DIR
-from version_paths import active_dir
+from version_paths import DEPLOY_FILES, active_dir
 
 from . import fs_store
 
@@ -42,6 +43,20 @@ def _iter_dirs(path: Path) -> list[Path]:
     return [d for d in fs_store.list_dir(path) if d.is_dir()]
 
 
+# meta.json 读取缓存：path → ((mtime_ns, size), data)。
+# 场景/本体清单是热路径（切场景、进设计页前置），而 .data 常挂在 Windows bind mount 上，
+# 单次读盘约 20ms；按文件指纹缓存可避免每次清单请求重复读盘，写盘/外部编辑导致指纹变化后自动失效。
+_META_JSON_CACHE: dict[Path, tuple[tuple[int, int], dict]] = {}
+
+
+def _forget_meta_cache(path: Path) -> None:
+    """写入/移动/删除后主动清理受影响路径的 meta.json 缓存，不依赖文件系统时间戳精度。"""
+    target = Path(path)
+    for key in list(_META_JSON_CACHE):
+        if key == target or target in key.parents:
+            _META_JSON_CACHE.pop(key, None)
+
+
 def _read_meta(path: Path) -> Optional[dict]:
     """读取 meta.json；缺失、为空或损坏一律返回 None（调用方跳过该条目）。
 
@@ -49,13 +64,24 @@ def _read_meta(path: Path) -> Optional[dict]:
     本函数是所有 meta.json 读取的唯一出口，在这里收口可保证下游拿到的 id 只有一种类型，
     也兼容历史上写成整数的存量文件（无需先迁移也能正常工作）。
     """
+    try:
+        st = path.stat()
+    except OSError:
+        _META_JSON_CACHE.pop(path, None)
+        return None
+    fingerprint = (st.st_mtime_ns, st.st_size)
+    hit = _META_JSON_CACHE.get(path)
+    if hit and hit[0] == fingerprint:
+        return dict(hit[1])                     # 浅拷贝：避免调用方就地修改污染缓存
     data = fs_store.read_json(path)
     if not isinstance(data, dict):
+        _META_JSON_CACHE.pop(path, None)
         return None
     for key in ("id", "scenario_id"):
         if key in data:
             data[key] = normalize_id(data[key])
-    return data
+    _META_JSON_CACHE[path] = (fingerprint, data)
+    return dict(data)
 
 
 # ─── ID 口径 ───────────────────────────────────────────────────────────────────
@@ -155,6 +181,7 @@ def create_scenario(name: str, description: str = "") -> dict:
         "updated_at": now,
     }
     fs_store.write_json(ONTO_MARKET_DIR / name / "meta.json", scenario)
+    _forget_meta_cache(ONTO_MARKET_DIR / name / "meta.json")
     return scenario
 
 
@@ -172,8 +199,10 @@ def update_scenario(scenario_id: str, name: Optional[str] = None, description: O
     # If name changed, move directory
     if name is not None and name != old_name:
         fs_store.move_path(ONTO_MARKET_DIR / old_name, ONTO_MARKET_DIR / name)
+        _forget_meta_cache(ONTO_MARKET_DIR / old_name)
 
     fs_store.write_json(_scenario_meta_path(scenario["name"]), scenario)
+    _forget_meta_cache(ONTO_MARKET_DIR / scenario["name"])
     return scenario
 
 
@@ -182,14 +211,24 @@ def delete_scenario(scenario_id: str) -> bool:
     if not scenario:
         return False
     fs_store.delete_tree(ONTO_MARKET_DIR / scenario["name"])
+    _forget_meta_cache(ONTO_MARKET_DIR / scenario["name"])
     return True
 
 
 # ─── Ontology CRUD ─────────────────────────────────────────────────────────────
 
 def list_ontologies_by_scenario(scenario_name: str) -> list[dict]:
-    """List ontologies for a given scenario (delegates to list_all_ontologies)."""
-    return [o for o in list_all_ontologies() if o.get("scenario_name") == scenario_name]
+    """仅扫描指定场景目录列本体清单（不遍历其他场景，避免切场景时读遍全库 meta/yaml）。"""
+    scenario_dir = ONTO_MARKET_DIR / scenario_name
+    if not scenario_dir.is_dir():
+        return []
+    results = []
+    for ontology_dir in sorted(_iter_dirs(scenario_dir)):
+        row = _build_ontology_row(ontology_dir, scenario_dir.name, include_pending=True)
+        if row is not None:
+            results.append(row)
+    results.sort(key=lambda o: o.get("updated_at", ""), reverse=True)
+    return results
 
 
 def list_ontology_dir_names(scenario_name: str) -> list[str]:
@@ -235,7 +274,7 @@ def refresh_identity_metadata(scenario_name: str, ontology_name: str) -> bool:
     ontology_dir = ONTO_MARKET_DIR / scenario_name / ontology_name
     meta = _read_meta(ontology_dir / "meta.json")
     current = active_dir(ontology_dir)
-    if not meta or not (current / "ontology.yaml").exists():
+    if not meta or current is None or not (current / "ontology.yaml").exists():
         return False
     directories = [current] if current == ontology_dir else fs_store.list_dir(ontology_dir / "versions")
     for directory in directories:
@@ -262,10 +301,6 @@ def refresh_identity_metadata(scenario_name: str, ontology_name: str) -> bool:
 _IDENTITY_KEYS = ("scenario_name", "scenario_id", "ontology_name", "ontology_id")
 
 
-def _ontology_yaml_path(scenario_name: str, ontology_name: str) -> Path:
-    return active_dir(ONTO_MARKET_DIR / scenario_name / ontology_name) / "ontology.yaml"
-
-
 # ontology.yaml 的 metadata 段缓存：path → ((mtime_ns, size), metadata)。
 # 只缓存 metadata 段（不缓存整个文件、不做身份兜底）：身份读取是**每个按本体操作的路由前置**
 # 的热路径，而完整解析 30KB YAML 实测约 50ms（容器内 bind mount + 纯 Python 解析）——
@@ -279,7 +314,10 @@ def _read_ontology_yaml_metadata(ontology_dir: Path) -> dict:
 
     返回**只读**对象（调用方只 get，不得 mutate）；缓存命中不含重新解析成本。
     """
-    path = active_dir(ontology_dir) / "ontology.yaml"
+    directory = active_dir(ontology_dir)
+    if directory is None:
+        return {}
+    path = directory / "ontology.yaml"
     try:
         st = path.stat()
     except OSError:
@@ -316,7 +354,45 @@ def read_ontology_identity(ontology_dir: Path, *, scenario_dir_name: str,
     return ident
 
 
-def list_all_ontologies() -> list[dict]:
+def _pending_identity(directory: Path, meta: dict) -> Optional[dict]:
+    """仅新建工作区可用注册身份，绝不为损坏或缺失的存量 YAML 兜底。"""
+    if meta.get("active_version", "") is not None or meta.get("name") != directory.name:
+        return None
+    scenario = _read_meta(directory.parent / "meta.json")
+    if not scenario or not meta.get("id") or not scenario.get("id") or scenario["id"] != meta.get("scenario_id"):
+        return None
+    return {"scenario_name": directory.parent.name, "scenario_id": scenario["id"],
+            "ontology_name": directory.name, "ontology_id": meta["id"]}
+
+
+def _build_ontology_row(ontology_dir: Path, scenario_dir_name: str, *, include_pending: bool) -> Optional[dict]:
+    """把一个本体目录组装为清单行；身份不可信/未注册返回 None。"""
+    meta = _read_meta(ontology_dir / "meta.json")
+    if not meta:
+        return None
+    if meta.get("active_version", "") is None:
+        if include_pending and (pending := _pending_identity(ontology_dir, meta)):
+            return {**meta, **pending, "deployed_version": "", "has_version": False}
+        return None
+    ident = read_ontology_identity(
+        ontology_dir, scenario_dir_name=scenario_dir_name,
+        ontology_dir_name=ontology_dir.name)
+    if ident is None:
+        logger.warning(
+            "本体 %s/%s 的 ontology.yaml.metadata 缺失或与目录名不一致，已跳过（身份以 metadata 为唯一来源）",
+            scenario_dir_name, ontology_dir.name)
+        return None
+    md = _read_ontology_yaml_metadata(ontology_dir)
+    row = dict(meta)                        # 非身份字段
+    row.update(ident)                       # 身份四元组：以 metadata 覆盖
+    row["id"] = ident["ontology_id"]        # id 键（对外唯一标识）同样只认 metadata
+    row["name"] = ident["ontology_name"]    # 本体名同样只认 metadata
+    row["deployed_version"] = str(md.get("deployed_version") or "")
+    row["has_version"] = has_active_version(ontology_dir, meta)
+    return row
+
+
+def list_all_ontologies(*, include_pending: bool = False) -> list[dict]:
     """跨场景全量本体清单。
 
     身份四元组与本体名 `name` **统一取自 ontology.yaml.metadata**；meta.json 只贡献非身份字段
@@ -326,26 +402,19 @@ def list_all_ontologies() -> list[dict]:
     results = []
     for scenario_dir in sorted(_iter_dirs(ONTO_MARKET_DIR)):
         for ontology_dir in sorted(_iter_dirs(scenario_dir)):
-            meta = _read_meta(ontology_dir / "meta.json")
-            if not meta:
-                continue
-            ident = read_ontology_identity(
-                ontology_dir, scenario_dir_name=scenario_dir.name,
-                ontology_dir_name=ontology_dir.name)
-            if ident is None:
-                logger.warning(
-                    "本体 %s/%s 的 ontology.yaml.metadata 缺失或与目录名不一致，已跳过（身份以 metadata 为唯一来源）",
-                    scenario_dir.name, ontology_dir.name)
-                continue
-            md = _read_ontology_yaml_metadata(ontology_dir)
-            row = dict(meta)                        # 非身份字段
-            row.update(ident)                       # 身份四元组：以 metadata 覆盖
-            row["id"] = ident["ontology_id"]        # id 键（对外唯一标识）同样只认 metadata
-            row["name"] = ident["ontology_name"]    # 本体名同样只认 metadata
-            row["deployed_version"] = str(md.get("deployed_version") or "")
-            results.append(row)
+            row = _build_ontology_row(ontology_dir, scenario_dir.name, include_pending=include_pending)
+            if row is not None:
+                results.append(row)
     results.sort(key=lambda o: o.get("updated_at", ""), reverse=True)
     return results
+
+
+def has_active_version(directory: Path, meta: dict) -> bool:
+    """旧布局只要求根目录本体；版本化布局要求生效指针和整套文件。"""
+    if "active_version" not in meta:
+        return (directory / "ontology.yaml").is_file()
+    current = active_dir(directory)
+    return current is not None and all((current / name).is_file() for name in DEPLOY_FILES)
 
 
 def deployed_version_of(scenario_name: str, ontology_name: str) -> str:
@@ -399,7 +468,7 @@ def create_ontology(scenario_name: str, name: str, description: str = "", creato
     now = datetime.now(timezone.utc).isoformat()
     ontology = {
         "id": _next_ontology_id(),
-        "active_version": "v1.0",
+        "active_version": None,
         "scenario_id": scenario["id"],
         "name": name,
         "description": description,
@@ -408,6 +477,7 @@ def create_ontology(scenario_name: str, name: str, description: str = "", creato
         "updated_at": now,
     }
     fs_store.write_json(ONTO_MARKET_DIR / scenario_name / name / "meta.json", ontology)
+    _forget_meta_cache(ONTO_MARKET_DIR / scenario_name / name / "meta.json")
     return ontology
 
 
@@ -430,8 +500,10 @@ def update_ontology(ontology_id: str, name: Optional[str] = None, description: O
             ONTO_MARKET_DIR / scenario_name / old_onto_name,
             ONTO_MARKET_DIR / scenario_name / name,
         )
+        _forget_meta_cache(ONTO_MARKET_DIR / scenario_name / old_onto_name)
 
     fs_store.write_json(_ontology_meta_path(scenario_name, ontology["name"]), ontology)
+    _forget_meta_cache(ONTO_MARKET_DIR / scenario_name / ontology["name"])
     return ontology
 
 
@@ -441,33 +513,25 @@ def delete_ontology(ontology_id: str) -> bool:
         return False
     _, scenario_name, ontology_name = result
     fs_store.delete_tree(ONTO_MARKET_DIR / scenario_name / ontology_name)
+    _forget_meta_cache(ONTO_MARKET_DIR / scenario_name / ontology_name)
     return True
 
 
 def ontology_identity_by_name(scenario_name: str, ontology_name: str) -> Optional[dict]:
-    """(场景名, 本体名) → 身份四元组；**唯一来源 = ontology.yaml.metadata**，不可信返回 None。
-
-    供"只有名字、需要 id"的读取方使用（线程/对话记录 id 兜底等）；与 list_all_ontologies 同口径：
-    metadata 缺失、四元组不全或与目录名不一致 → 不可信（不做兜底推导）。
-    """
+    """供构建线程取身份：待构建查注册信息，其余只认 YAML。"""
     ontology_dir = ONTO_MARKET_DIR / scenario_name / ontology_name
-    if not (active_dir(ontology_dir) / "ontology.yaml").exists():
-        return None
+    if active_dir(ontology_dir) is None:
+        return _pending_identity(ontology_dir, _read_meta(ontology_dir / "meta.json") or {})
     return read_ontology_identity(ontology_dir, scenario_dir_name=scenario_name,
                                   ontology_dir_name=ontology_name)
 
 
-def get_ontology_name_by_id(ontology_id: str) -> Optional[tuple[str, str]]:
-    """ontology_id → (scenario_name, ontology_name)：**身份唯一来源 = ontology.yaml.metadata**。
-
-    供 `dependencies.get_ontology_names`（所有按本体操作的路由共用）使用——与清单同一口径：
-    身份不可信（metadata 缺失/不全/与目录名不一致）的本体在此等同于"不存在"（调用方 404），
-    日志已有对应告警（见 list_all_ontologies）。
-    """
+def get_ontology_name_by_id(ontology_id: str, *, include_pending: bool = False) -> Optional[tuple[str, str]]:
+    """只有构建入口允许按注册身份访问尚未生成版本的工作区。"""
     ontology_id = normalize_id(ontology_id)           # 入参也归一：int/"1"/" 1 " 等价
     if ontology_id is None:
         return None
-    for o in list_all_ontologies():
+    for o in list_all_ontologies(include_pending=include_pending):
         if o.get("id") == ontology_id:
             return o["scenario_name"], o["ontology_name"]
     return None

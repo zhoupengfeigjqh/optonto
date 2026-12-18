@@ -74,6 +74,12 @@ async def delete_thread(thread_id: str):
     return {"message": "对话已删除"}
 
 
+@router.delete("/{thread_id}/messages/{message_id}")
+async def delete_round(thread_id: str, message_id: str):
+    """软删除该消息所在的一整轮对话（不再进入后续模型上下文），返回更新后的线程详情。"""
+    return thread_store.delete_round(thread_id, message_id)
+
+
 @router.put("/{thread_id}")
 async def update_thread(thread_id: str, body: dict = Body(default={})):
     """更新线程标题或状态。"""

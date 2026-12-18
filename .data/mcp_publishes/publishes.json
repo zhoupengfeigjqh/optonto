@@ -678,5 +678,955 @@
       }
     ],
     "created_at": "2026-12-04T15:15:18+00:00"
+  },
+  {
+    "name": "likunaction",
+    "kind": "behavior",
+    "ontology_id": "5",
+    "ontology_name": "设备维护",
+    "items": [
+      "QueryDevice",
+      "QueryComponent",
+      "QuerySensor",
+      "QueryParameter",
+      "QueryFaultPhenomenon",
+      "QueryFaultCause",
+      "CreateFaultEvent",
+      "QueryFaultEvent"
+    ],
+    "tool_count": 8,
+    "host_port": 8026,
+    "transport": "streamable",
+    "container_name": "optonto-mcp-publish-likunaction-dd57de",
+    "token": "rrsn1m7umVeUCc2tGv6qBi0vDfL9ju2b",
+    "tools": [
+      {
+        "name": "QueryDevice",
+        "title": "查询设备",
+        "category": "本体行为",
+        "ontologyScope": {
+          "ontology_id": "5",
+          "scenario_id": "2",
+          "scenario_name": "立库",
+          "ontology_name": "设备维护"
+        },
+        "description": "查询设备：按设备编号、设备类型、设备状态任意组合（AND）筛选设备，返回设备记录数组；三个条件均不填时返回全量设备清单。只读，不改变任何数据。（本体「设备维护」）。返回为统一信封 {\"success\": bool, \"data\": 业务数据, \"error\": 业务失败信息}；业务系统明确拒绝时 success=false（重试无效），不可达/超时/5xx 以错误形式抛出",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "ontology_id": {
+              "type": "string",
+              "title": "本体ID",
+              "description": "本体 ID（必填，**数字字符串**，如 \"1\"）：本工具所属本体；请填写当前操作的本体 ID，执行底座会校验其与工具发布声明是否一致",
+              "minLength": 1
+            },
+            "deviceId": {
+              "type": "string",
+              "title": "设备编号",
+              "example": "DEV-001",
+              "pattern": "^(?:^[A-Za-z0-9-]{1,32}$)$"
+            },
+            "deviceType": {
+              "type": "string",
+              "title": "设备类型",
+              "example": "堆垛机",
+              "enum": [
+                "堆垛机",
+                "输送机"
+              ]
+            },
+            "status": {
+              "type": "string",
+              "title": "设备状态",
+              "example": "运行",
+              "enum": [
+                "停机",
+                "运行",
+                "维护"
+              ]
+            }
+          },
+          "required": [
+            "ontology_id"
+          ]
+        }
+      },
+      {
+        "name": "QueryComponent",
+        "title": "查询部件",
+        "category": "本体行为",
+        "ontologyScope": {
+          "ontology_id": "5",
+          "scenario_id": "2",
+          "scenario_name": "立库",
+          "ontology_name": "设备维护"
+        },
+        "description": "查询部件：按部件编号、部件类型、所属设备编号任意组合（AND）筛选部件，返回部件记录数组；三个条件都不填时返回全量部件清单。只读，不改变任何数据。（本体「设备维护」）。返回为统一信封 {\"success\": bool, \"data\": 业务数据, \"error\": 业务失败信息}；业务系统明确拒绝时 success=false（重试无效），不可达/超时/5xx 以错误形式抛出",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "ontology_id": {
+              "type": "string",
+              "title": "本体ID",
+              "description": "本体 ID（必填，**数字字符串**，如 \"1\"）：本工具所属本体；请填写当前操作的本体 ID，执行底座会校验其与工具发布声明是否一致",
+              "minLength": 1
+            },
+            "componentId": {
+              "type": "string",
+              "title": "部件编号",
+              "example": "CMP-001",
+              "pattern": "^(?:^[A-Za-z0-9-]{1,32}$)$"
+            },
+            "componentType": {
+              "type": "string",
+              "title": "部件类型",
+              "example": "货叉"
+            },
+            "deviceId": {
+              "type": "string",
+              "title": "所属设备编号",
+              "example": "DEV-001",
+              "pattern": "^(?:^[A-Za-z0-9-]{1,32}$)$"
+            }
+          },
+          "required": [
+            "ontology_id"
+          ]
+        }
+      },
+      {
+        "name": "QuerySensor",
+        "title": "查询传感器",
+        "category": "本体行为",
+        "ontologyScope": {
+          "ontology_id": "5",
+          "scenario_id": "2",
+          "scenario_name": "立库",
+          "ontology_name": "设备维护"
+        },
+        "description": "查询传感器：按传感器编号、传感器类型、安装部件编号任意组合（AND）筛选传感器，返回传感器记录数组；三个条件均不填时返回全量传感器清单。只读，不改变任何数据。（本体「设备维护」）。返回为统一信封 {\"success\": bool, \"data\": 业务数据, \"error\": 业务失败信息}；业务系统明确拒绝时 success=false（重试无效），不可达/超时/5xx 以错误形式抛出",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "ontology_id": {
+              "type": "string",
+              "title": "本体ID",
+              "description": "本体 ID（必填，**数字字符串**，如 \"1\"）：本工具所属本体；请填写当前操作的本体 ID，执行底座会校验其与工具发布声明是否一致",
+              "minLength": 1
+            },
+            "sensorId": {
+              "type": "string",
+              "title": "传感器编号",
+              "example": "SEN-001",
+              "pattern": "^(?:^[A-Za-z0-9-]{1,32}$)$"
+            },
+            "sensorType": {
+              "type": "string",
+              "title": "传感器类型",
+              "example": "振动",
+              "enum": [
+                "振动",
+                "电流",
+                "压力",
+                "温度",
+                "编码器"
+              ]
+            },
+            "installComponentId": {
+              "type": "string",
+              "title": "安装部件编号",
+              "example": "CMP-001",
+              "pattern": "^(?:^[A-Za-z0-9-]{1,32}$)$"
+            }
+          },
+          "required": [
+            "ontology_id"
+          ]
+        }
+      },
+      {
+        "name": "QueryParameter",
+        "title": "查询参数",
+        "category": "本体行为",
+        "ontologyScope": {
+          "ontology_id": "5",
+          "scenario_id": "2",
+          "scenario_name": "立库",
+          "ontology_name": "设备维护"
+        },
+        "description": "查询参数：按参数编号、参数名称、工况标签、所属传感器编号任意组合（AND）筛选参数记录，返回参数记录数组；四个条件均不填时返回全量参数清单。只读，不改变任何数据。（本体「设备维护」）。返回为统一信封 {\"success\": bool, \"data\": 业务数据, \"error\": 业务失败信息}；业务系统明确拒绝时 success=false（重试无效），不可达/超时/5xx 以错误形式抛出",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "ontology_id": {
+              "type": "string",
+              "title": "本体ID",
+              "description": "本体 ID（必填，**数字字符串**，如 \"1\"）：本工具所属本体；请填写当前操作的本体 ID，执行底座会校验其与工具发布声明是否一致",
+              "minLength": 1
+            },
+            "parameterId": {
+              "type": "string",
+              "title": "参数编号",
+              "example": "PRM-001",
+              "pattern": "^(?:^[A-Za-z0-9-]{1,32}$)$"
+            },
+            "parameterName": {
+              "type": "string",
+              "title": "参数名称",
+              "example": "振动幅值"
+            },
+            "conditionTag": {
+              "type": "string",
+              "title": "工况标签",
+              "example": "满载",
+              "enum": [
+                "满载",
+                "空载",
+                "伸出",
+                "缩回"
+              ]
+            },
+            "sensorId": {
+              "type": "string",
+              "title": "所属传感器编号",
+              "example": "SEN-001",
+              "pattern": "^(?:^[A-Za-z0-9-]{1,32}$)$"
+            }
+          },
+          "required": [
+            "ontology_id"
+          ]
+        }
+      },
+      {
+        "name": "QueryFaultPhenomenon",
+        "title": "查询故障现象",
+        "category": "本体行为",
+        "ontologyScope": {
+          "ontology_id": "5",
+          "scenario_id": "2",
+          "scenario_name": "立库",
+          "ontology_name": "设备维护"
+        },
+        "description": "查询故障现象：按现象编码、现象名称、所属部件编号、触发参数编号任意组合（AND）筛选故障现象，返回现象记录数组；四个条件均不填时返回全量现象字典。只读，不改变任何数据。（本体「设备维护」）。返回为统一信封 {\"success\": bool, \"data\": 业务数据, \"error\": 业务失败信息}；业务系统明确拒绝时 success=false（重试无效），不可达/超时/5xx 以错误形式抛出",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "ontology_id": {
+              "type": "string",
+              "title": "本体ID",
+              "description": "本体 ID（必填，**数字字符串**，如 \"1\"）：本工具所属本体；请填写当前操作的本体 ID，执行底座会校验其与工具发布声明是否一致",
+              "minLength": 1
+            },
+            "phenomenonCode": {
+              "type": "string",
+              "title": "现象编码",
+              "example": "PH-001",
+              "pattern": "^(?:^[A-Za-z0-9-]{1,32}$)$"
+            },
+            "phenomenonName": {
+              "type": "string",
+              "title": "现象名称",
+              "example": "货叉行程偏差"
+            },
+            "componentId": {
+              "type": "string",
+              "title": "所属部件编号",
+              "example": "CMP-001",
+              "pattern": "^(?:^[A-Za-z0-9-]{1,32}$)$"
+            },
+            "triggerParameterId": {
+              "type": "string",
+              "title": "触发参数编号",
+              "example": "PRM-001",
+              "pattern": "^(?:^[A-Za-z0-9-]{1,32}$)$"
+            }
+          },
+          "required": [
+            "ontology_id"
+          ]
+        }
+      },
+      {
+        "name": "QueryFaultCause",
+        "title": "查询故障原因",
+        "category": "本体行为",
+        "ontologyScope": {
+          "ontology_id": "5",
+          "scenario_id": "2",
+          "scenario_name": "立库",
+          "ontology_name": "设备维护"
+        },
+        "description": "查询故障原因：按原因编码、原因名称、所属现象编码任意组合（AND）筛选故障原因，返回原因记录数组；三个条件都不填时返回全量原因字典。只读，不改变任何数据。（本体「设备维护」）。返回为统一信封 {\"success\": bool, \"data\": 业务数据, \"error\": 业务失败信息}；业务系统明确拒绝时 success=false（重试无效），不可达/超时/5xx 以错误形式抛出",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "ontology_id": {
+              "type": "string",
+              "title": "本体ID",
+              "description": "本体 ID（必填，**数字字符串**，如 \"1\"）：本工具所属本体；请填写当前操作的本体 ID，执行底座会校验其与工具发布声明是否一致",
+              "minLength": 1
+            },
+            "causeCode": {
+              "type": "string",
+              "title": "原因编码",
+              "example": "CA-001",
+              "pattern": "^(?:^[A-Za-z0-9-]{1,32}$)$"
+            },
+            "causeName": {
+              "type": "string",
+              "title": "原因名称",
+              "example": "货叉链条松动"
+            },
+            "phenomenonCode": {
+              "type": "string",
+              "title": "所属现象编码",
+              "example": "PH-001",
+              "pattern": "^(?:^[A-Za-z0-9-]{1,32}$)$"
+            }
+          },
+          "required": [
+            "ontology_id"
+          ]
+        }
+      },
+      {
+        "name": "CreateFaultEvent",
+        "title": "创建故障事件",
+        "category": "本体行为",
+        "ontologyScope": {
+          "ontology_id": "5",
+          "scenario_id": "2",
+          "scenario_name": "立库",
+          "ontology_name": "设备维护"
+        },
+        "description": "创建故障事件：为一次已判定的故障生成一条事件记录，写入事件编号、发生时间、设备编号、故障现象编码、故障原因编码；写入即生效，写入后事件不再被本 POC 修改，无处理状态与后续状态跃迁。（本体「设备维护」）。返回为统一信封 {\"success\": bool, \"data\": 业务数据, \"error\": 业务失败信息}；业务系统明确拒绝时 success=false（重试无效），不可达/超时/5xx 以错误形式抛出",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "ontology_id": {
+              "type": "string",
+              "title": "本体ID",
+              "description": "本体 ID（必填，**数字字符串**，如 \"1\"）：本工具所属本体；请填写当前操作的本体 ID，执行底座会校验其与工具发布声明是否一致",
+              "minLength": 1
+            },
+            "eventId": {
+              "type": "string",
+              "title": "事件编号",
+              "example": "EV-20240520-001",
+              "pattern": "^(?:^[A-Za-z0-9-]{1,32}$)$",
+              "minLength": 1
+            },
+            "occurredAt": {
+              "type": "string",
+              "title": "发生时间",
+              "example": "2024-05-20 09:12:30",
+              "pattern": "^(?:^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}$)$",
+              "minLength": 1
+            },
+            "deviceId": {
+              "type": "string",
+              "title": "设备编号",
+              "example": "DEV-001",
+              "pattern": "^(?:^[A-Za-z0-9-]{1,32}$)$",
+              "minLength": 1
+            },
+            "phenomenonCode": {
+              "type": "string",
+              "title": "故障现象编码",
+              "example": "PH-001",
+              "pattern": "^(?:^[A-Za-z0-9-]{1,32}$)$",
+              "minLength": 1
+            },
+            "causeCode": {
+              "type": "string",
+              "title": "故障原因编码",
+              "example": "CA-001",
+              "pattern": "^(?:^[A-Za-z0-9-]{1,32}$)$",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "ontology_id",
+            "eventId",
+            "occurredAt",
+            "deviceId",
+            "phenomenonCode",
+            "causeCode"
+          ]
+        }
+      },
+      {
+        "name": "QueryFaultEvent",
+        "title": "查询故障事件",
+        "category": "本体行为",
+        "ontologyScope": {
+          "ontology_id": "5",
+          "scenario_id": "2",
+          "scenario_name": "立库",
+          "ontology_name": "设备维护"
+        },
+        "description": "查询故障事件：按事件编号、设备编号、故障现象编码、故障原因编码任意组合（AND）筛选故障事件，返回事件记录数组；四个条件都不填时返回全量事件；结果默认按发生时间（occurredAt）倒序输出。只读，不改变任何数据。（本体「设备维护」）。返回为统一信封 {\"success\": bool, \"data\": 业务数据, \"error\": 业务失败信息}；业务系统明确拒绝时 success=false（重试无效），不可达/超时/5xx 以错误形式抛出",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "ontology_id": {
+              "type": "string",
+              "title": "本体ID",
+              "description": "本体 ID（必填，**数字字符串**，如 \"1\"）：本工具所属本体；请填写当前操作的本体 ID，执行底座会校验其与工具发布声明是否一致",
+              "minLength": 1
+            },
+            "eventId": {
+              "type": "string",
+              "title": "事件编号",
+              "example": "EV-20240520-001",
+              "pattern": "^(?:^[A-Za-z0-9-]{1,32}$)$"
+            },
+            "deviceId": {
+              "type": "string",
+              "title": "设备编号",
+              "example": "DEV-001",
+              "pattern": "^(?:^[A-Za-z0-9-]{1,32}$)$"
+            },
+            "phenomenonCode": {
+              "type": "string",
+              "title": "故障现象编码",
+              "example": "PH-001",
+              "pattern": "^(?:^[A-Za-z0-9-]{1,32}$)$"
+            },
+            "causeCode": {
+              "type": "string",
+              "title": "故障原因编码",
+              "example": "CA-001",
+              "pattern": "^(?:^[A-Za-z0-9-]{1,32}$)$"
+            }
+          },
+          "required": [
+            "ontology_id"
+          ]
+        }
+      }
+    ],
+    "created_at": "2026-12-18T01:52:11+00:00"
+  },
+  {
+    "name": "likufunction",
+    "kind": "ontology_function",
+    "ontology_id": "5",
+    "ontology_name": "设备维护",
+    "items": [
+      "judgeParameterExceed",
+      "matchTriggeredPhenomenon",
+      "checkPhenomenonComponentConsistency",
+      "checkDuplicateFaultEvent",
+      "checkDeviceStatusAllowed"
+    ],
+    "tool_count": 5,
+    "host_port": 8025,
+    "transport": "streamable",
+    "container_name": "optonto-mcp-publish-likufunction-8acd2a",
+    "token": "UvUzzUZTLYVVHfRAj1iQ05-daaZUz95E",
+    "tools": [
+      {
+        "name": "judgeParameterExceed",
+        "title": "判断参数越限",
+        "category": "本体函数",
+        "ontologyScope": {
+          "ontology_id": "5",
+          "scenario_id": "2",
+          "scenario_name": "立库",
+          "ontology_name": "设备维护"
+        },
+        "description": "判断参数越限：按当前工况标签筛选匹配的参数记录，执行严格的上下限越限判定，并只读返回越限明细、统计数量及因工况不匹配而被排除的参数编号。（本体「设备维护」）。返回为统一信封 {\"success\": bool, \"data\": 业务数据, \"error\": 业务失败信息}",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "ontology_id": {
+              "type": "string",
+              "title": "本体ID",
+              "description": "本体 ID（必填，**数字字符串**，如 \"1\"）：本工具所属本体；请填写当前操作的本体 ID，执行底座会校验其与工具发布声明是否一致",
+              "minLength": 1
+            },
+            "parameterSet": {
+              "type": "array",
+              "title": "参数记录集",
+              "items": {
+                "type": "object",
+                "title": "参数记录",
+                "properties": {
+                  "parameterId": {
+                    "type": "string",
+                    "title": "参数编号",
+                    "example": "PRM-001",
+                    "pattern": "^(?:^[A-Za-z0-9-]{1,32}$)$",
+                    "minLength": 1
+                  },
+                  "parameterName": {
+                    "type": "string",
+                    "title": "参数名称",
+                    "example": "振动幅值",
+                    "minLength": 1
+                  },
+                  "currentValue": {
+                    "type": "number",
+                    "title": "当前值",
+                    "example": 4.8
+                  },
+                  "normalLowerLimit": {
+                    "type": "number",
+                    "title": "正常下限",
+                    "example": 0
+                  },
+                  "normalUpperLimit": {
+                    "type": "number",
+                    "title": "正常上限",
+                    "example": 10
+                  },
+                  "conditionTag": {
+                    "type": "string",
+                    "title": "工况标签",
+                    "example": "满载",
+                    "enum": [
+                      "满载",
+                      "空载",
+                      "伸出",
+                      "缩回"
+                    ],
+                    "minLength": 1
+                  },
+                  "unit": {
+                    "type": "string",
+                    "title": "单位",
+                    "example": "mm/s",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "parameterId",
+                  "parameterName",
+                  "currentValue",
+                  "normalLowerLimit",
+                  "normalUpperLimit",
+                  "conditionTag",
+                  "unit"
+                ]
+              }
+            },
+            "currentConditionTag": {
+              "type": "string",
+              "title": "当前工况标签",
+              "example": "满载",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "ontology_id",
+            "parameterSet",
+            "currentConditionTag"
+          ]
+        }
+      },
+      {
+        "name": "matchTriggeredPhenomenon",
+        "title": "定位触发故障现象",
+        "category": "本体函数",
+        "ontologyScope": {
+          "ontology_id": "5",
+          "scenario_id": "2",
+          "scenario_name": "立库",
+          "ontology_name": "设备维护"
+        },
+        "description": "定位触发故障现象：将越限参数编号与故障现象定义集按触发参数匹配，返回匹配到的现象明细及数量，并标记未匹配和有歧义（一对多）的参数编号（本体「设备维护」）。返回为统一信封 {\"success\": bool, \"data\": 业务数据, \"error\": 业务失败信息}",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "ontology_id": {
+              "type": "string",
+              "title": "本体ID",
+              "description": "本体 ID（必填，**数字字符串**，如 \"1\"）：本工具所属本体；请填写当前操作的本体 ID，执行底座会校验其与工具发布声明是否一致",
+              "minLength": 1
+            },
+            "exceededParameterIds": {
+              "type": "array",
+              "title": "越限参数编号数组",
+              "items": {
+                "type": "string",
+                "title": "参数编号",
+                "example": "PRM-001"
+              }
+            },
+            "phenomenonSet": {
+              "type": "array",
+              "title": "故障现象定义集",
+              "items": {
+                "type": "object",
+                "title": "故障现象记录",
+                "properties": {
+                  "phenomenonCode": {
+                    "type": "string",
+                    "title": "现象编码",
+                    "example": "PH-001",
+                    "pattern": "^(?:^[A-Za-z0-9-]{1,32}$)$",
+                    "minLength": 1
+                  },
+                  "phenomenonName": {
+                    "type": "string",
+                    "title": "现象名称",
+                    "example": "货叉行程偏差",
+                    "minLength": 1
+                  },
+                  "componentId": {
+                    "type": "string",
+                    "title": "所属部件编号",
+                    "example": "CMP-001",
+                    "pattern": "^(?:^[A-Za-z0-9-]{1,32}$)$",
+                    "minLength": 1
+                  },
+                  "triggerParameterId": {
+                    "type": "string",
+                    "title": "触发参数编号",
+                    "example": "PRM-001",
+                    "pattern": "^(?:^[A-Za-z0-9-]{1,32}$)$",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "phenomenonCode",
+                  "phenomenonName",
+                  "componentId",
+                  "triggerParameterId"
+                ]
+              }
+            }
+          },
+          "required": [
+            "ontology_id",
+            "exceededParameterIds",
+            "phenomenonSet"
+          ]
+        }
+      },
+      {
+        "name": "checkPhenomenonComponentConsistency",
+        "title": "校验现象部件与触发参数一致",
+        "category": "本体函数",
+        "ontologyScope": {
+          "ontology_id": "5",
+          "scenario_id": "2",
+          "scenario_name": "立库",
+          "ontology_name": "设备维护"
+        },
+        "description": "校验现象部件与触发参数一致：校验故障现象定义中\"声明部件\"与\"触发参数推导部件\"的一致性。（本体「设备维护」）。返回为统一信封 {\"success\": bool, \"data\": 业务数据, \"error\": 业务失败信息}",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "ontology_id": {
+              "type": "string",
+              "title": "本体ID",
+              "description": "本体 ID（必填，**数字字符串**，如 \"1\"）：本工具所属本体；请填写当前操作的本体 ID，执行底座会校验其与工具发布声明是否一致",
+              "minLength": 1
+            },
+            "phenomenonSet": {
+              "type": "array",
+              "title": "故障现象定义集",
+              "items": {
+                "type": "object",
+                "title": "故障现象记录",
+                "properties": {
+                  "phenomenonCode": {
+                    "type": "string",
+                    "title": "现象编码",
+                    "example": "PH-001",
+                    "pattern": "^(?:^[A-Za-z0-9-]{1,32}$)$",
+                    "minLength": 1
+                  },
+                  "componentId": {
+                    "type": "string",
+                    "title": "所属部件编号",
+                    "example": "CMP-001",
+                    "pattern": "^(?:^[A-Za-z0-9-]{1,32}$)$",
+                    "minLength": 1
+                  },
+                  "triggerParameterId": {
+                    "type": "string",
+                    "title": "触发参数编号",
+                    "example": "PRM-001",
+                    "pattern": "^(?:^[A-Za-z0-9-]{1,32}$)$",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "phenomenonCode",
+                  "componentId",
+                  "triggerParameterId"
+                ]
+              }
+            },
+            "parameterSet": {
+              "type": "array",
+              "title": "参数记录集",
+              "items": {
+                "type": "object",
+                "title": "参数记录",
+                "properties": {
+                  "parameterId": {
+                    "type": "string",
+                    "title": "参数编号",
+                    "example": "PRM-001",
+                    "pattern": "^(?:^[A-Za-z0-9-]{1,32}$)$",
+                    "minLength": 1
+                  },
+                  "sensorId": {
+                    "type": "string",
+                    "title": "所属传感器编号",
+                    "example": "SEN-001",
+                    "pattern": "^(?:^[A-Za-z0-9-]{1,32}$)$",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "parameterId",
+                  "sensorId"
+                ]
+              }
+            },
+            "sensorSet": {
+              "type": "array",
+              "title": "传感器记录集",
+              "items": {
+                "type": "object",
+                "title": "传感器记录",
+                "properties": {
+                  "sensorId": {
+                    "type": "string",
+                    "title": "传感器编号",
+                    "example": "SEN-001",
+                    "pattern": "^(?:^[A-Za-z0-9-]{1,32}$)$",
+                    "minLength": 1
+                  },
+                  "installComponentId": {
+                    "type": "string",
+                    "title": "安装部件编号",
+                    "example": "CMP-001",
+                    "pattern": "^(?:^[A-Za-z0-9-]{1,32}$)$",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "sensorId",
+                  "installComponentId"
+                ]
+              }
+            }
+          },
+          "required": [
+            "ontology_id",
+            "phenomenonSet",
+            "parameterSet",
+            "sensorSet"
+          ]
+        }
+      },
+      {
+        "name": "checkDuplicateFaultEvent",
+        "title": "校验时间窗内重复事件",
+        "category": "本体函数",
+        "ontologyScope": {
+          "ontology_id": "5",
+          "scenario_id": "2",
+          "scenario_name": "立库",
+          "ontology_name": "设备维护"
+        },
+        "description": "校验时间窗内重复事件：以时间窗为界，检查待生成故障事件是否与已有事件同编号或同设备/现象/原因且时间差在窗口内重复（本体「设备维护」）。返回为统一信封 {\"success\": bool, \"data\": 业务数据, \"error\": 业务失败信息}",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "ontology_id": {
+              "type": "string",
+              "title": "本体ID",
+              "description": "本体 ID（必填，**数字字符串**，如 \"1\"）：本工具所属本体；请填写当前操作的本体 ID，执行底座会校验其与工具发布声明是否一致",
+              "minLength": 1
+            },
+            "candidateEvent": {
+              "type": "object",
+              "title": "待生成事件",
+              "properties": {
+                "eventId": {
+                  "type": "string",
+                  "title": "事件编号",
+                  "example": "EV-20240520-002",
+                  "pattern": "^(?:^[A-Za-z0-9-]{1,32}$)$",
+                  "minLength": 1
+                },
+                "occurredAt": {
+                  "type": "string",
+                  "title": "发生时间",
+                  "example": "2024-05-20 10:05:00",
+                  "pattern": "^(?:^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}$)$",
+                  "minLength": 1
+                },
+                "deviceId": {
+                  "type": "string",
+                  "title": "设备编号",
+                  "example": "DEV-001",
+                  "pattern": "^(?:^[A-Za-z0-9-]{1,32}$)$",
+                  "minLength": 1
+                },
+                "phenomenonCode": {
+                  "type": "string",
+                  "title": "故障现象编码",
+                  "example": "PH-001",
+                  "pattern": "^(?:^[A-Za-z0-9-]{1,32}$)$",
+                  "minLength": 1
+                },
+                "causeCode": {
+                  "type": "string",
+                  "title": "故障原因编码",
+                  "example": "CA-001",
+                  "pattern": "^(?:^[A-Za-z0-9-]{1,32}$)$",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "eventId",
+                "occurredAt",
+                "deviceId",
+                "phenomenonCode",
+                "causeCode"
+              ]
+            },
+            "existingEventSet": {
+              "type": "array",
+              "title": "已有故障事件集",
+              "items": {
+                "type": "object",
+                "title": "已有故障事件记录",
+                "properties": {
+                  "eventId": {
+                    "type": "string",
+                    "title": "事件编号",
+                    "example": "EV-20240520-001",
+                    "pattern": "^(?:^[A-Za-z0-9-]{1,32}$)$",
+                    "minLength": 1
+                  },
+                  "occurredAt": {
+                    "type": "string",
+                    "title": "发生时间",
+                    "example": "2024-05-20 10:00:00",
+                    "pattern": "^(?:^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}$)$",
+                    "minLength": 1
+                  },
+                  "deviceId": {
+                    "type": "string",
+                    "title": "设备编号",
+                    "example": "DEV-001",
+                    "pattern": "^(?:^[A-Za-z0-9-]{1,32}$)$",
+                    "minLength": 1
+                  },
+                  "phenomenonCode": {
+                    "type": "string",
+                    "title": "故障现象编码",
+                    "example": "PH-001",
+                    "pattern": "^(?:^[A-Za-z0-9-]{1,32}$)$",
+                    "minLength": 1
+                  },
+                  "causeCode": {
+                    "type": "string",
+                    "title": "故障原因编码",
+                    "example": "CA-001",
+                    "pattern": "^(?:^[A-Za-z0-9-]{1,32}$)$",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "eventId",
+                  "occurredAt",
+                  "deviceId",
+                  "phenomenonCode",
+                  "causeCode"
+                ]
+              }
+            },
+            "windowMinutes": {
+              "type": "integer",
+              "title": "时间窗（分钟）",
+              "example": 30
+            }
+          },
+          "required": [
+            "ontology_id",
+            "candidateEvent",
+            "existingEventSet",
+            "windowMinutes"
+          ]
+        }
+      },
+      {
+        "name": "checkDeviceStatusAllowed",
+        "title": "校验设备状态是否允许判定",
+        "category": "本体函数",
+        "ontologyScope": {
+          "ontology_id": "5",
+          "scenario_id": "2",
+          "scenario_name": "立库",
+          "ontology_name": "设备维护"
+        },
+        "description": "校验设备状态是否允许判定：判断目标设备的当前状态是否与场景配置的允许状态清单精确匹配（本体「设备维护」）。返回为统一信封 {\"success\": bool, \"data\": 业务数据, \"error\": 业务失败信息}",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "ontology_id": {
+              "type": "string",
+              "title": "本体ID",
+              "description": "本体 ID（必填，**数字字符串**，如 \"1\"）：本工具所属本体；请填写当前操作的本体 ID，执行底座会校验其与工具发布声明是否一致",
+              "minLength": 1
+            },
+            "device": {
+              "type": "object",
+              "title": "设备记录",
+              "properties": {
+                "deviceId": {
+                  "type": "string",
+                  "title": "设备编号",
+                  "example": "DEV-001",
+                  "pattern": "^(?:^[A-Za-z0-9-]{1,32}$)$",
+                  "minLength": 1
+                },
+                "status": {
+                  "type": "string",
+                  "title": "设备状态",
+                  "example": "运行",
+                  "enum": [
+                    "停机",
+                    "运行",
+                    "维护"
+                  ],
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "deviceId",
+                "status"
+              ]
+            },
+            "allowedStatuses": {
+              "type": "array",
+              "title": "允许判定的设备状态清单",
+              "items": {
+                "type": "string",
+                "title": "设备状态",
+                "example": "运行"
+              }
+            }
+          },
+          "required": [
+            "ontology_id",
+            "device",
+            "allowedStatuses"
+          ]
+        }
+      }
+    ],
+    "created_at": "2026-12-18T02:10:15+00:00"
   }
 ]

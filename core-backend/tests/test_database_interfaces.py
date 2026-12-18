@@ -276,6 +276,37 @@ class BuildToolsCase(unittest.TestCase):
         self.assertNotIn("required", tool["inputSchema"])
         self.assertIn("至少需传一个", tool["description"])
 
+    def test_query_fuzzy_only_marks_string_columns(self):
+        tools, warnings = self.build([{
+            "op": "query",
+            "params": ["purchaseOrderId", "rawMaterialName", "arrivalQuantity", "createdAt"],
+            "fuzzy": True,
+        }])
+        tool = tools[0]
+        self.assertTrue(tool["sql"]["fuzzy"])
+        self.assertEqual(tool["sql"]["fuzzy_fields"], ["purchaseOrderId", "rawMaterialName"])
+        self.assertEqual(warnings, [])
+        props = tool["inputSchema"]["properties"]
+        self.assertIn("模糊匹配", props["purchaseOrderId"]["description"])
+        self.assertNotIn("模糊匹配", props["arrivalQuantity"].get("description", ""))
+        self.assertNotIn("模糊匹配", props["createdAt"].get("description", ""))
+        self.assertIn("模糊查询已开启", tool["description"])
+
+    def test_query_fuzzy_without_string_columns_warns(self):
+        tools, warnings = self.build([{"op": "query", "params": ["arrivalQuantity"], "fuzzy": True}])
+        tool = tools[0]
+        self.assertTrue(tool["sql"]["fuzzy"])
+        self.assertNotIn("fuzzy_fields", tool["sql"])
+        self.assertTrue(any("没有字符串类型的列" in item for item in warnings))
+
+    def test_query_fuzzy_rejects_non_query_ops_and_non_boolean(self):
+        with self.assertRaises(InvalidInputError) as ctx:
+            self.build([{"op": "create", "fuzzy": True}])
+        self.assertIn("只有查询接口", str(ctx.exception.detail))
+        with self.assertRaises(InvalidInputError) as ctx:
+            self.build([{"op": "query", "fuzzy": "yes"}])
+        self.assertIn("布尔值", str(ctx.exception.detail))
+
     def test_query_require_any_single_field_collapses_to_required(self):
         tools, _ = self.build([{"op": "query", "params": ["purchaseOrderId"], "require": {"mode": "any"}}])
         tool = tools[0]
@@ -462,6 +493,9 @@ class ServiceCase(StorageCase):
         self.assertEqual(item["param_count"], 0)
         self.assertEqual(item["output_count"], len(ORDER_COLUMNS))
         self.assertIn("inputSchema", item)
+        # 列表投影带原始 sql 配置，供前端编辑回显
+        self.assertEqual(item["sql"]["table"], "purchase_record")
+        self.assertEqual(item["sql"]["op"], "query")
 
     def test_list_omits_missing_tables_when_check_fails(self):
         self.create([{"op": "query"}])
@@ -512,6 +546,13 @@ class ServiceCase(StorageCase):
         stored = service.read_all()[0]
         self.assertEqual(stored["sql"]["require_any"], ["purchaseOrderId", "rawMaterialName"])
         self.assertEqual(len(stored["inputSchema"]["anyOf"]), 2)
+
+    def test_regenerate_keeps_fuzzy(self):
+        self.create([{"op": "query", "params": ["rawMaterialName"], "fuzzy": True}])
+        self.run_async(service.regenerate_interface("onto_material", "query_purchase_record"))
+        stored = service.read_all()[0]
+        self.assertTrue(stored["sql"]["fuzzy"])
+        self.assertEqual(stored["sql"]["fuzzy_fields"], ["rawMaterialName"])
 
     def test_regenerate_missing_column_does_not_write(self):
         self.create([{"op": "query", "params": ["purchaseOrderId"]}])
@@ -575,6 +616,10 @@ class CustomSqlCase(ServiceCase):
         item = result["interfaces"][0]
         self.assertEqual(item["tables"], ["purchase_record"])
         self.assertEqual(item["missing_tables"], ["purchase_record"])
+        self.assertEqual(item["sql"]["mode"], "custom")
+        self.assertEqual(item["sql"]["statement"], self.op()["statement"])
+        self.assertEqual(item["sql"]["params"], [{"name": "startDate", "type": "string", "required": True}])
+        self.assertEqual(item["sql"]["tables"], ["purchase_record"])
 
     def test_custom_regenerate_refreshes_tables_and_description(self):
         """「同步表结构」对自定义接口要一并刷新涉及表与描述，不能留下旧表清单。"""
@@ -638,6 +683,27 @@ class CustomSqlCase(ServiceCase):
         stored = service.read_all()[0]
         self.assertEqual(stored["sql"]["require_any"], ["m", "s"])
         self.assertEqual(len(stored["inputSchema"]["anyOf"]), 2)
+
+    def test_custom_fuzzy_saved_and_annotated(self):
+        self.create([self._two_param_op(fuzzy=True)])
+        stored = service.read_all()[0]
+        self.assertTrue(stored["sql"]["fuzzy"])
+        self.assertIn("模糊查询已开启", stored["description"])
+        props = stored["inputSchema"]["properties"]
+        self.assertIn("模糊匹配", props["m"]["description"])
+        self.assertIn("模糊匹配", props["s"]["description"])
+
+    def test_custom_fuzzy_regenerate_keeps_note(self):
+        self.create([self._two_param_op(fuzzy=True)])
+        self.run_async(service.regenerate_interface("onto_material", "query_summary"))
+        stored = service.read_all()[0]
+        self.assertTrue(stored["sql"]["fuzzy"])
+        self.assertIn("模糊查询已开启", stored["description"])
+
+    def test_custom_fuzzy_rejects_non_boolean(self):
+        with self.assertRaises(InvalidInputError) as ctx:
+            self.create([self._two_param_op(fuzzy="yes")])
+        self.assertIn("布尔值", str(ctx.exception.detail))
 
     def test_custom_require_all_rejected(self):
         with self.assertRaises(InvalidInputError) as ctx:
@@ -760,6 +826,10 @@ class ScriptCase(ServiceCase):
         # output_count 只数 result.items.properties，不把 steps 摘要算进输出列
         self.assertEqual(item["output_count"], 1)
         self.assertEqual(item["tables"], ["purchase_record"])
+        # 原始 steps/output_step/output_columns 随 sql 返回，编辑弹窗可完整回显
+        self.assertEqual(item["sql"]["steps"], item["steps"])
+        self.assertEqual(item["sql"]["output_step"], 1)
+        self.assertEqual(item["sql"]["output_columns"], [{"name": "affected_rows", "type": "integer"}])
 
     def test_projection_keeps_steps_out_of_table_and_custom(self):
         self.create([{"op": "query", "tool_name": "query_a"}, self.custom_op()])

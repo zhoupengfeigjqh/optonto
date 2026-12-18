@@ -12,12 +12,15 @@ vi.mock('@/api/client', () => ({
   getDeployPreview: async () => ({ merged: { concepts: [] }, stats: {} }),
   getVersionPreview: archived,
   saveVersionToDisk: save,
+  deployOntology: async () => ({ message: '部署成功', deployed_version: '2' }),
+  getDeployedOntology: async () => ({ content: 'concepts: []' }),
 }));
 
 it('异常存档只允许重新合并，恢复后才允许部署', async () => {
   save.mockResolvedValue({ message: '完成' });
   archived.mockResolvedValue({ merged: { concepts: [] }, stats: {} });
-  render(<OntologyDeployer ontologyId="1" activeTab="deployment" />);
+  const refresh = vi.fn();
+  render(<OntologyDeployer ontologyId="1" activeTab="deployment" onVersionChange={refresh} />);
   const merge = screen.getByRole('button', { name: /本体合并/ });
   const deploy = screen.getByRole('button', { name: /部\s*署/ });
   await waitFor(() => expect(merge).toBeEnabled());
@@ -28,4 +31,10 @@ it('异常存档只允许重新合并，恢复后才允许部署', async () => {
   await waitFor(() => expect(deploy).toBeEnabled());
   expect(merge).toBeDisabled();
   expect(archived).toHaveBeenCalledTimes(1);
+  expect(refresh).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText(/自动激活/)).toBeNull();
+  fireEvent.click(deploy);
+  fireEvent.click(await screen.findByRole('button', { name: '确认部署' }));
+  await waitFor(() => expect(refresh).toHaveBeenCalledTimes(2));
+  expect(deploy).toBeDisabled();
 });

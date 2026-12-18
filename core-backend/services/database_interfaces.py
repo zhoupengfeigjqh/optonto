@@ -305,6 +305,8 @@ def _op_input_from_sql(sql: dict) -> dict:
             item["require"] = {"mode": "any", "fields": list(sql["require_any"])}
         elif sql.get("require_all"):
             item["require"] = {"mode": "all", "fields": list(sql["require_all"])}
+        if sql.get("fuzzy"):
+            item["fuzzy"] = True
     elif op == "create":
         item["params"] = list(sql.get("write") or [])
         item["output_fields"] = list(sql.get("select") or [])
@@ -339,7 +341,8 @@ async def regenerate_interface(connection_name: str, tool_name: str) -> dict:
             **entry,
             "sql": updated_sql,
             "description": custom_interface.custom_description(
-                conn.name, tables, updated_sql.get("require_any") or []),
+                conn.name, tables, updated_sql.get("require_any") or [],
+                fuzzy=bool(updated_sql.get("fuzzy"))),
             "updated_at": stamp,
         }
     else:

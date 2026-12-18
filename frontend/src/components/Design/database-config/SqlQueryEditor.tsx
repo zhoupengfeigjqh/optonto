@@ -24,12 +24,14 @@ import {
   PARAM_TYPES,
   TOOL_NAME_RE,
   defaultToolName,
+  formatParamsText,
   parseParamsText,
   parseSampleValues,
   sqlPayload,
   type CustomDraft,
 } from './sql-query';
 import SqlCodeArea from './sql-highlight';
+import { QueryFuzzyOption } from './QueryOptionsFields';
 
 interface Props {
   connection: DatabaseConnection;
@@ -37,19 +39,30 @@ interface Props {
   /** 该连接下已存在的接口名：用于默认名避重 + 重名提示（同名保存即覆盖） */
   existingNames: string[];
   onChange: (draft: CustomDraft) => void;
+  /** 编辑模式回显草稿（缺省=新建） */
+  initialDraft?: CustomDraft | null;
+  /** 编辑模式锁定工具名（避免改名导致映射失效） */
+  lockName?: boolean;
 }
 
 const { TextArea } = Input;
 
-export default function SqlQueryEditor({ connection, tables, existingNames, onChange }: Props) {
-  const [toolName, setToolName] = useState(() => defaultToolName(existingNames));
+export default function SqlQueryEditor({
+  connection, tables, existingNames, onChange, initialDraft, lockName = false,
+}: Props) {
+  const initial = initialDraft ?? null;
+  const [toolName, setToolName] = useState(() => initial?.toolName ?? defaultToolName(existingNames));
   const autoToolName = useRef(defaultToolName(existingNames));
-  const [selectedTables, setSelectedTables] = useState<string[]>([]);
+  const [title, setTitle] = useState(() => initial?.title ?? '');
+  const [selectedTables, setSelectedTables] = useState<string[]>(() => (initial?.tables ?? []));
   const [description, setDescription] = useState('');
-  const [statement, setStatement] = useState('');
-  const [paramsText, setParamsText] = useState('');
+  const [statement, setStatement] = useState(() => initial?.statement ?? '');
+  const [paramsText, setParamsText] = useState(() => formatParamsText(
+    initial?.params ?? [], initial?.requireAny ?? [],
+  ));
+  const [fuzzy, setFuzzy] = useState(() => initial?.fuzzy ?? false);
   const [samplesText, setSamplesText] = useState('');
-  const [columns, setColumns] = useState<SqlColumn[]>([]);
+  const [columns, setColumns] = useState<SqlColumn[]>(() => (initial?.outputColumns ?? []));
   const [validating, setValidating] = useState(false);
   const [probing, setProbing] = useState(false);
   const [generating, setGenerating] = useState(false);
@@ -58,25 +71,30 @@ export default function SqlQueryEditor({ connection, tables, existingNames, onCh
 
   const parsedParams = useMemo(() => parseParamsText(paramsText), [paramsText]);
   const parsedSamples = useMemo(() => parseSampleValues(samplesText), [samplesText]);
+  const stringParamCount = parsedParams.params.filter(param => param.type === 'string').length;
+  const fuzzyAvailable = stringParamCount > 0;
 
-  // 接口名默认值跟随「已有接口」变化，但用户一旦手改就不再覆盖
+  // 接口名默认值跟随「已有接口」变化，但用户一旦手改（或编辑锁定）就不再覆盖
   useEffect(() => {
+    if (lockName) return;
     const next = defaultToolName(existingNames);
     if (toolName === autoToolName.current) setToolName(next);
     autoToolName.current = next;
-  }, [existingNames, toolName]);
+  }, [existingNames, toolName, lockName]);
 
   useEffect(() => {
     onChange({
       toolName,
+      title,
       tables: selectedTables,
       statement,
       params: parsedParams.params,
       requireAny: parsedParams.requireAny,
+      fuzzy,
       sampleValues: parsedSamples.values,
       outputColumns: columns,
     });
-  }, [onChange, toolName, selectedTables, statement, parsedParams, parsedSamples, columns]);
+  }, [onChange, toolName, title, selectedTables, statement, parsedParams, parsedSamples, fuzzy, columns]);
 
   const trimmedToolName = toolName.trim();
   const toolNameError = !trimmedToolName
@@ -84,7 +102,7 @@ export default function SqlQueryEditor({ connection, tables, existingNames, onCh
     : (!TOOL_NAME_RE.test(trimmedToolName)
         ? '接口名不合法（只允许字母、数字与下划线，且不以数字开头）'
         : '');
-  const toolNameTaken = !toolNameError && existingNames.includes(trimmedToolName);
+  const toolNameTaken = !toolNameError && !lockName && existingNames.includes(trimmedToolName);
 
   const tableOptions = tables.map(item => ({ label: item.name, value: item.name }));
   const lineCount = statement ? statement.split('\n').length : 0;
@@ -169,21 +187,34 @@ export default function SqlQueryEditor({ connection, tables, existingNames, onCh
 
   return (
     <div className="space-y-3">
-      <div>
-        <span className="text-text-muted text-xs">接口名（工具名，同名保存会覆盖已有接口）</span>
-        <Input
-          value={toolName}
-          onChange={e => setToolName(e.target.value)}
-          placeholder="如 query_purchase_summary"
-          aria-label="接口名"
-          status={toolNameError ? 'error' : undefined}
-          className="bg-dark-bg border-dark-border text-text-primary font-mono"
-        />
-        {toolNameError
-          ? <p className="text-red-400 text-xs mt-1">{toolNameError}</p>
-          : toolNameTaken
-            ? <p className="text-red-400 text-xs mt-1">已存在同名接口：保存会覆盖它（想保留请改名）</p>
-            : <p className="text-text-muted text-xs mt-1">发布后 agent 用它调用该接口，建议带上业务语义</p>}
+      <div className="flex gap-2">
+        <div className="flex-1">
+          <span className="text-text-muted text-xs">接口名（工具名，同名保存会覆盖已有接口）</span>
+          <Input
+            value={toolName}
+            onChange={e => setToolName(e.target.value)}
+            disabled={lockName}
+            placeholder="如 query_purchase_summary"
+            aria-label="接口名"
+            status={toolNameError ? 'error' : undefined}
+            className="bg-dark-bg border-dark-border text-text-primary font-mono"
+          />
+          {toolNameError
+            ? <p className="text-red-400 text-xs mt-1">{toolNameError}</p>
+            : toolNameTaken
+              ? <p className="text-red-400 text-xs mt-1">已存在同名接口：保存会覆盖它（想保留请改名）</p>
+              : <p className="text-text-muted text-xs mt-1">发布后 agent 用它调用该接口，建议带上业务语义</p>}
+        </div>
+        <div className="flex-1">
+          <span className="text-text-muted text-xs">标题（缺省「自定义 SQL 查询」）</span>
+          <Input
+            value={title}
+            onChange={e => setTitle(e.target.value)}
+            placeholder="如 按原材料汇总到货数量"
+            aria-label="查询标题"
+            className="bg-dark-bg border-dark-border text-text-primary"
+          />
+        </div>
       </div>
 
       <div>
@@ -255,6 +286,16 @@ export default function SqlQueryEditor({ connection, tables, existingNames, onCh
               <code> (:a IS NULL OR col = :a)</code>，未传的参数按 NULL 绑定）
             </p>
           )}
+          <div className="mt-2">
+            <QueryFuzzyOption
+              checked={fuzzy}
+              disabled={!fuzzyAvailable}
+              hint={fuzzyAvailable
+                ? '开启后所有 string 参数按包含匹配（语句中 = 或 LIKE 的 :参数 自动改写；空串跳过），非 string 参数保持精确匹配'
+                : '至少声明一个 string 参数后可用'}
+              onChange={setFuzzy}
+            />
+          </div>
         </div>
         <div className="flex-1">
           <span className="text-text-muted text-xs">示例值（探测输出用，JSON 对象）</span>

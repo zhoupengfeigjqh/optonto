@@ -142,6 +142,58 @@ class ChatGenerateCase(unittest.TestCase):
         self.assertIn("关联概念不存在", r.json()["message"])
         self.assertFalse(self.thread_file("requirement.yaml").exists())
 
+    def test_关系分片可引用同版本已生成的概念分片(self):
+        """单篇「关系汇总」生成时，源/目标概念与属性允许来自同版本概念分片。"""
+        thread_store.write_requirement_md(self.tid, "concept.md", "# 概念\n")
+        thread_store.write_generated_yaml(self.tid, "concept.yaml", {
+            "metadata": {"source_file": "concept.md"},
+            "concepts": [
+                {"name": "Order", "title": "订单", "attributes": [
+                    {"name": "orderId", "type": "string", "title": "订单编号"}]},
+                {"name": "OrderLine", "title": "订单行", "attributes": [
+                    {"name": "lineId", "type": "string", "title": "行编号"},
+                    {"name": "orderId", "type": "string", "title": "订单编号"}]},
+            ],
+        })
+        relation_yaml = (
+            "metadata: {}\n"
+            "object_relations:\n"
+            "- name: HasLine\n"
+            "  title: 包含订单行\n"
+            "  source: Order\n"
+            "  target: OrderLine\n"
+            "  cardinality: 1:N\n"
+            "  relation_type:\n"
+            "  - InverseFunctional\n"
+            "  source_attr: orderId\n"
+            "  target_attr: orderId\n"
+        )
+        with mock.patch("routers.chat.build_llm", return_value=_FakeLLM(relation_yaml)):
+            r = self.client.post(f"{BASE}/{self.tid}/generate-ontology", json={"filename": REQ_NAME})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["stats"]["object_relations"], 1)
+        self.assertTrue(self.thread_file("requirement.yaml").exists())
+
+    def test_关系分片缺少概念分片时仍拦截且不落盘(self):
+        relation_yaml = (
+            "metadata: {}\n"
+            "object_relations:\n"
+            "- name: HasLine\n"
+            "  title: 包含订单行\n"
+            "  source: Order\n"
+            "  target: OrderLine\n"
+            "  cardinality: 1:N\n"
+            "  relation_type:\n"
+            "  - InverseFunctional\n"
+            "  source_attr: orderId\n"
+            "  target_attr: orderId\n"
+        )
+        with mock.patch("routers.chat.build_llm", return_value=_FakeLLM(relation_yaml)):
+            r = self.client.post(f"{BASE}/{self.tid}/generate-ontology", json={"filename": REQ_NAME})
+        self.assertEqual(r.status_code, 400, r.text)
+        self.assertIn("源概念不存在", r.json()["message"])
+        self.assertFalse(self.thread_file("requirement.yaml").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

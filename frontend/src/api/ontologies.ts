@@ -10,10 +10,17 @@ export interface Ontology {
   description: string;
   creator: string;
   scenario_name?: string;
+  has_version?: boolean;
+  active_version?: string | null;
   /** 已部署版本（从 ontology.yaml metadata.deployed_version 解析，空串表示未部署） */
   deployed_version?: string;
   created_at: string;
   updated_at: string;
+}
+
+// 旧接口缺少版本字段，不能用空的部署版本判断是否待构建。
+export function hasVersion(ontology: Ontology) {
+  return ontology.has_version !== false && ontology.active_version !== null;
 }
 
 export interface OntologyData {

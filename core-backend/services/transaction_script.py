@@ -118,6 +118,8 @@ def _output_of(item: dict, steps: list[dict]) -> tuple[int, list[dict]]:
 
 def validate_script_op(item: dict) -> dict:
     """校验并归一一个事务操作声明；返回 ``{tables, params, steps, output_step, output_columns}``。"""
+    if item.get("fuzzy"):
+        raise InvalidInputError("事务接口不支持模糊查询")
     tables = _tables_of(item)
     params = normalize_params(item.get("sql_params"))
     declared = [param["name"] for param in params]

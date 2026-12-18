@@ -6,7 +6,14 @@
  */
 import { describe, it, expect } from 'vitest';
 import type { Concept, OntologyData } from '@/api/client';
-import { buildOntologyGraph, CATEGORIES, attrLabel, type GraphEdge } from './ontology-graph-model';
+import {
+  buildOntologyGraph,
+  CATEGORIES,
+  CONCEPT_CATEGORY,
+  formatNodeTooltip,
+  attrLabel,
+  type GraphEdge,
+} from './ontology-graph-model';
 
 // ─── 测试夹具 ────────────────────────────────────────────────────────────
 
@@ -225,5 +232,34 @@ describe('buildOntologyGraph — 节点属性与标题', () => {
   it('attrLabel：优先 title，缺失回退 name', () => {
     expect(attrLabel({ name: 'id', title: '编号' })).toBe('编号');
     expect(attrLabel({ name: 'id' })).toBe('id');
+  });
+});
+
+// ─── 节点悬停提示（仅概念展示） ──────────────────────────────────────────
+
+describe('formatNodeTooltip — 仅概念节点显示悬停信息', () => {
+  const data = makeData({
+    concepts: [concept('C1', { title: '订单', attributes: [{ name: 'orderId', type: 'string', title: '订单编号' }] } as any)],
+    behaviors: [{ name: 'b1', title: '创建订单', description: '', related_concept: 'C1', params: {} }],
+    rules: [{ name: 'r1', title: '数量校验', description: '', behavior: 'b1', related_functions: [] }],
+    functions: [{ name: 'f1', title: '计算数量', description: '', related_concepts: ['C1'] }],
+  });
+  const nodes = buildOntologyGraph(data, []).nodes;
+  const byId = (id: string) => nodes.find(n => n.id === id)!;
+
+  it('概念节点：返回含标题、类别、描述与属性的 HTML', () => {
+    const node = byId('concept:C1');
+    expect(node.category).toBe(CONCEPT_CATEGORY);
+    const html = formatNodeTooltip(node);
+    expect(html).toContain('订单');
+    expect(html).toContain('概念');
+    expect(html).toContain('C1 描述');
+    expect(html).toContain('订单编号 (string)');
+  });
+
+  it('行为/规则/函数节点：一律返回空字符串', () => {
+    expect(formatNodeTooltip(byId('behavior:b1'))).toBe('');
+    expect(formatNodeTooltip(byId('rule:r1'))).toBe('');
+    expect(formatNodeTooltip(byId('function:f1'))).toBe('');
   });
 });

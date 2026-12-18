@@ -15,7 +15,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Button, Input, InputNumber, Select } from 'antd';
 import type { SqlColumn, TableInfo } from '@/api/database-connections';
-import { PARAM_TYPES, parseParamsText } from './sql-query';
+import { PARAM_TYPES, formatParamsText, parseParamsText } from './sql-query';
 import {
   AFFECTED_ROWS_COLUMN,
   STEP_LABELS,
@@ -33,6 +33,10 @@ interface Props {
   /** 该连接下已存在的接口名：默认名避重 + 重名提示（同名保存即覆盖） */
   existingNames: string[];
   onChange: (draft: ScriptDraft) => void;
+  /** 编辑模式回显草稿（缺省=新建） */
+  initialDraft?: ScriptDraft | null;
+  /** 编辑模式锁定工具名（避免改名导致映射失效） */
+  lockName?: boolean;
 }
 
 const { TextArea } = Input;
@@ -40,24 +44,30 @@ const { TextArea } = Input;
 const MUTED = { fontSize: 12, color: 'var(--text-muted)' } as const;
 const INPUT_STYLE = { width: '100%' } as const;
 
-export default function TransactionScriptEditor({ tables, existingNames, onChange }: Props) {
-  const [toolName, setToolName] = useState(() => defaultScriptToolName(existingNames));
+export default function TransactionScriptEditor({
+  tables, existingNames, onChange, initialDraft, lockName = false,
+}: Props) {
+  const initial = initialDraft ?? null;
+  const [toolName, setToolName] = useState(() => initial?.toolName ?? defaultScriptToolName(existingNames));
   const autoToolName = useRef(defaultScriptToolName(existingNames));
-  const [title, setTitle] = useState('');
-  const [selectedTables, setSelectedTables] = useState<string[]>([]);
-  const [paramsText, setParamsText] = useState('');
-  const [steps, setSteps] = useState<ScriptStepDraft[]>(() => [defaultStep('update')]);
-  const [outputStep, setOutputStep] = useState(1);
-  const [columns, setColumns] = useState<SqlColumn[]>([]);
+  const [title, setTitle] = useState(() => initial?.title ?? '');
+  const [selectedTables, setSelectedTables] = useState<string[]>(() => (initial?.tables ?? []));
+  const [paramsText, setParamsText] = useState(() => formatParamsText(initial?.params ?? []));
+  const [steps, setSteps] = useState<ScriptStepDraft[]>(() => (
+    initial?.steps?.length ? initial.steps : [defaultStep('update')]
+  ));
+  const [outputStep, setOutputStep] = useState(() => initial?.outputStep ?? 1);
+  const [columns, setColumns] = useState<SqlColumn[]>(() => (initial?.outputColumns ?? []));
 
   const parsed = useMemo(() => parseParamsText(paramsText), [paramsText]);
 
-  // 默认名跟随已有接口变化；用户手改后不再覆盖
+  // 默认名跟随已有接口变化；用户手改（或编辑锁定）后不再覆盖
   useEffect(() => {
+    if (lockName) return;
     const next = defaultScriptToolName(existingNames);
     if (toolName === autoToolName.current) setToolName(next);
     autoToolName.current = next;
-  }, [existingNames, toolName]);
+  }, [existingNames, toolName, lockName]);
 
   // 步骤增删后输出步骤可能越界：收敛到最后一步
   useEffect(() => {
@@ -124,6 +134,7 @@ export default function TransactionScriptEditor({ tables, existingNames, onChang
         <div className="flex-1">
           <span style={MUTED}>接口名（工具名）</span>
           <Input value={toolName} onChange={e => setToolName(e.target.value)}
+            disabled={lockName}
             aria-label="事务接口名" placeholder="tx_xxx" />
         </div>
         <div className="flex-1">

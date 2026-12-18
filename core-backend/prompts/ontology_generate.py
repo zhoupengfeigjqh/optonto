@@ -36,16 +36,17 @@ ONTOLOGY_GENERATE_PROMPT_TEMPLATE = """你是一个本体建模专家。请根�
 - 基数只能为：1:N / N:1 / N:M / '1:1'。
 - 行为 op_type 只能为：command（命令，写操作/增删改）/ query（查询，只读），二选一。缺写或写错（如 command 写成 Command / update）会被判定为 query，写操作会退化为只读，必须逐条核对。
 - 函数 type 只能为：TRANSFORMATION / CALCULATION / DERIVATION / VALIDATION / MODEL（非训练），五选一。
-- 对象关系 relation_type 只能从 Asymmetric / Symmetric / Transitive / Functional / InverseFunctional 中多选（大驼峰；可只填一个、可留空），不得自造取值，也不得再写小写蛇形；Symmetric 与 Asymmetric 不得同选；无把握时留空。
+- 对象关系 relation_type 只能从 Asymmetric / Symmetric / Transitive / Functional / InverseFunctional 中多选；Symmetric 与 Asymmetric 不得同选；函数性按基数确定，其余特征无依据不选。
 - 规则不设类型字段：`rule_type` 已移除，禁止输出。
 
 # 三、字段纪律
-- **metadata 由系统落盘时写入**（来源文件/来源会话/创建时间/场景与本体身份共 7 项）：模板中的 metadata 占位原样保留即可，无需改写；**禁止输出 `name`**，也禁止输出 `deployed_version` / `shard_hash`（部署合并时系统自行写入）。
+- **metadata 由系统落盘时写入**：保留模板占位，不在 metadata 内输出 `name`、`deployed_version` 或 `shard_hash`。业务元素仍须按模板填写 name。
 - **属性约束统一写在 `constraint` 对象内**（键固定为 unique / required / enum / pattern / min / max，只写有意义的键，不要写空值）：unique（是否唯一）/ required（是否非空）为布尔；enum 为固定集合（字符串数组）；pattern 为匹配模式（正则，仅 string）；min/max 为取值范围（仅 number/integer，可只填其一）。无任何约束时**整块 constraint 省略**（不得写成 `constraint: ''`）；没有明确依据时不要臆造约束。未使用的键省略即可。
 - `params`（以及 `response`）项的中文名一律写入 **`title`**，`description` 只用于可选的补充说明（不得互换或自行改字段名）。
 
 # 四、分节规则
 ## concepts（含继承、术语、实例标签）
+- 自有属性按所属概念定位，不因同名强行统一不同概念的 status 枚举或局部约束。继承属性遵守下方收窄规则。
 - 有生命周期的概念必须包含且只包含一个 status 属性——英文名固定 `status`、类型固定 `string`、状态全集填 `constraint.enum` 并设 `constraint.required: true`。判断依据只看**概念自身的业务生命周期**（该对象是否会随流程改变状态）；「有效/无效」「启用/停用」这类有效性标记、以及只出现在规则描述或异常说明里的状态词，都不构成生命周期，不得据此硬建 status（例如静态主数据「原材料」「供应商」通常无 status）。禁止把状态写成 0/1、英文码或含「等」的开放表述。状态枚举的**第一个值必须是初始状态**（创建类行为的 to_status 取该值），其余按业务流转顺序排列。
 - 概念可填 `terms`（术语集数组，可为空，建议 0-5 个）——优先取需求文档第1条概念总表「术语集」列（列内多个术语以顿号「、」分隔，逐项拆成数组元素；列内为 `-` 表示无术语，留空或省略）；文档没有该列时，可按正文中用户真实说过的其他叫法提取，仍不得臆造。术语必须是**同一概念的其他叫法**，禁止写上位/下位概念或不同物料（例：原材料的术语不得写「辅料」，那是另一类物料），也不得与其他概念的名称或术语重复。
 - 概念可填 `instance_label`（实例标签，可选）——取值**必须是该概念已定义属性中的标识性文本属性（编号 / 名称类，type 为 string）英文名**，不得使用数量、金额、周期等数值属性，无合适属性则留空，不得编造不存在的属性名。
@@ -60,9 +61,9 @@ ONTOLOGY_GENERATE_PROMPT_TEMPLATE = """你是一个本体建模专家。请根�
 
 ## object_relations（对象关系）
 - 每条**对象关系**必须填写关联概念属性 source_attr / target_attr：必须是源概念和目标概念中真实存在的属性英文名，且两端属性类型一致（source_attr 填源端属性，target_attr 填目标端属性）。留空会导致实例图无法沿该关系展开，**一律不得留空**——找不到可比对的连接字段说明概念属性建模有缺口，应先补属性；关联属性优先选择 `constraint.unique: true` 的属性（编号类）；只能用非唯一属性（如名称）时，必须在 `description` 写明理由。
-- `relation_type` 必须与基数自洽（站在「源→目标」方向理解）：`N:1`→Functional、`1:N`→InverseFunctional、`1:1`→两者都有、`N:M`→留空。
-- 关系名固定为 `{{动词英文}}{{目标概念英文名}}`（如 `HasOrderDetail`），title 固定为 `{{动词中文}}{{目标概念中文名}}`（如 `拥有订单行`）；动词必须具体（禁止 有/关联/涉及/使用/管理/处理），同一动词全文只用同一个英文词；同一对概念只登记一个方向，禁止正反各一条。关系名允许重复（不同源概念可同名），系统按「源概念 + 关系名 + 目标概念」判重。
-- **关系名即对象属性名（软约束）**：同名关系在语义上是**同一个对象属性**在不同概念对上的复用（source/target 是它的使用点），因此同名行的 title、基数、关系类型必须**完全一致**；语义确实不同时，必须改用不同的关系名，不得让同名行各自带一套属性特征（导出 OWL 时无法合并，系统会拒绝保存）。
+- 从源到目标确定函数性：N:1 → Functional，1:N → InverseFunctional，1:1 两者，N:M 两者均不选。对称、非对称、传递独立判断，保留已确认特征。
+- 关系名固定为 `{{动词英文}}{{目标概念英文名}}`（如 `ContainsOrderDetail`），title 固定为 `{{动词中文}}{{目标概念中文名}}`（如 `包含订单行`）；动词必须具体（禁止 有/关联/涉及/使用/管理/处理），同一动词全文只用同一个英文词。对于同一业务事实，同一对概念只登记一个方向；不同业务事实可分别登记。关系名允许重复，按「源概念 + 关系名 + 目标概念」判重。
+- 平台约束：同名对象关系的 title、基数和关系类型必须完全一致。
 
 ## functions
 - `related_concepts` 不得为空，且必须是本本体已声明、本分片同时输出的概念。
@@ -72,18 +73,19 @@ ONTOLOGY_GENERATE_PROMPT_TEMPLATE = """你是一个本体建模专家。请根�
 
 ## behaviors
 - 关联概念为单一值（字段 `related_concept`，禁止数组），且必须是本分片已输出的概念。
-- command 行为必须填写 `to_status`，取值必须来自其关联概念 status 属性的 `constraint.enum`；**创建类行为 `from_status` 留空字符串**（对象此前不存在）；**非创建类 command 的 `from_status` 必填**（取值同样来自该枚举），若关联概念没有 status 属性，说明概念建模有缺口，必须先补 status，不得生成状态字段为空的 command 行为。query 行为 from_status / to_status 均留空。
-- `params` 的每个字段名**必须取自关联概念的属性英文名**，`type` 必须与该属性的 type 一致（概念属性为 number 时参数不得写成 integer）；query 行为的 `params` **至少有一个 `required: true`** 的字段。
+- query 和不涉及生命周期变化的 command（包括静态主数据写入）将 `from_status` 和 `to_status` 同时留空字符串，不虚构 status。仅对涉及生命周期的写入：创建类行为 `from_status` 留空字符串，`to_status` 为首个状态；非创建类 command 的 `from_status` 必填，两端均取关联概念的有效 status 枚举。
+- `params` 的每个字段名**必须取自关联概念的属性英文名**（query 与 command 同一口径），`type` 必须与该属性的 type 一致（概念属性为 number 时参数不得写成 integer）；query 行为不强制至少一个 `required: true`（条件均不填时可返回全量清单），按需求文档确认的必填性填写。
 - `response` 只描述业务数据（即行为返回信封里的 `data` 内容），每个字段必须有 `type` 与 `title`（`response.result` / `response.affected_rows` 自身也必须写 `title`）；**禁止输出 `code` / `data` / `success` / `error` / `message` / `status_code` 等包装层**。
 - `response` 顶层只能是 `result` 或 `affected_rows`，二选一，不得混用。取值由**行为名语义与数据库操作语义共同决定**（两者必须一致；保存时按行为名前缀复核，冲突会被直接拒绝）：
   - 行为名以 `Create` / `Add` / `Import` / `Insert` / `New` 开头 → `response.result` 为 `array`，`items` 用 `type: object` + `properties` 描述单条业务对象；**禁止根数组形态，禁止把业务字段平铺在 `response` 根上**；
   - 行为名以 `Update` / `Delete` / `Remove` / `Cancel` 开头 → `response.affected_rows` 为 `integer`（title 建议写「影响行数」），**禁止回显被操作对象的整行或部分字段**；
   - 名称不含上述前缀时，按需求语义判断：查询行为（`op_type: query`）与「新增/创建一条记录」用 `result`；「把某单取消/置为某状态」「删除某条记录」用 `affected_rows`。
-- 命名与返回结构冲突时**先改行为名再定结构**（例如批量导入若只能返回影响行数，不要命名为 `ImportXxx`）。数据库接口尚无回读列的情形，只能通过「改行为名 + 用 affected_rows」表达，不得出现「Create 前缀 + affected_rows」的组合。
+- 不擅自改动已确认的行为名、返回结构或绑定引用。更新（含非状态变更）和删除返回 affected_rows，不能用创建前缀。
 
 ## rules
+- 规则只能依据一个或多个关联函数的返回值判断，不限函数类型，可仅用公共函数、仅用本体函数或混用，不要求包含 VALIDATION。description 逐条件保留函数名、业务结果、比较口径和组合逻辑；保留已确认字段，不为动态结果编造路径。可用常量作比较值，不得直接用概念属性、行为入参或查询结果判断。
 - 绑定行为为单一值（字段 `behavior`，禁止数组），且必须是本分片已输出的行为。
-- 约束逻辑由 `related_functions`（关联函数列表）承载——**必须至少关联一个函数**，只能引用本本体 functions 段已声明的函数名或公共函数名（不得留空数组、不得硬凑函数、不得引用不存在的函数）；其中**本体函数且 `type=VALIDATION` 者为判断函数**（运行期返回统一信封，`data` 内携带 `{{"pass": bool, "reason": str}}`；配置层 `response` 只写该 `data` 内容，即 `pass` / `reason` 直接位于 `response` 根上）；CALCULATION 等其他类型承担取数/计算。
+- `related_functions` 必须至少关联一个函数，包含所有参与判断的函数，只能引用本分片 functions 段已声明的函数名或已确认的公共函数名。不得留空、只挂名、虚构函数或返回字段。
 - `data_supplements` 只能填本分片的 query 行为名（规则判断需额外拉取的取数行为），可留空。
 - 规则名大驼峰、只允许字母与数字（错误写法 `V01_UnitConsistency_Purchase`，正确写法 `UnitConsistencyPurchase`）；`position` 只填 `前置`（后置暂不在建模范围内）。
 - 禁止输出任何已废弃的历史字段（旧条件树、独立裁决函数字段等一律不得生成）；`rule_design`（规则设计：combine/groups/conditions 的条件组合与 pass_message/fail_message）**也不得输出**——它由设计面的「规则设计」智能生成，需求文档只承载规则的 description（详细描述）。
@@ -91,7 +93,7 @@ ONTOLOGY_GENERATE_PROMPT_TEMPLATE = """你是一个本体建模专家。请根�
 # 五、范围与分段（硬约束，最高优先级）
 - 本次允许输出的一级目录：{allowed_sections}（metadata 恒含在内）。只允许输出上述目录；**除此之外的一级目录一律禁止输出**，也不得输出其空列表。若某项写「不限」，则按需求文档实际涉及的内容自行判断。
 - 特别说明：securities（安全管控）与 data_engines（数据引擎）**不通过本流程生成**（由本体明细维护），即使模板中出现相关字样也不得输出。
-- 需求文档可能只描述了本体的某一部分（例如只讨论「行为」）。请只生成文档中**实际涉及**的顶层列表节（concepts、concept_relations、object_relations、behaviors、functions、rules）；未涉及的节直接整节省略，不得输出 `key: []`，不得虚构补全。已涉及字段的内部约束仍按上方要求执行。
+- 仅生成勾选范围内、需求文档已确认的定义。未涉及的节直接省略，不输出 `key: []`。CQ、检查报告、建议和待办不是新增定义的依据。分片仍须满足上述引用约束；不得为补依赖越界生成、虚构定义或静默改写引用。
 
 【YAML模板（已按本次勾选的一级目录裁剪，只加载下列内容）】
 {template_content}

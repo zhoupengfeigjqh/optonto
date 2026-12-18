@@ -102,7 +102,6 @@ export default function HomeDialogs({
         cancelText="取消"
       >
         <div className="space-y-3 pt-2">
-          <p className="text-text-secondary text-sm">初始版本为 <strong>v1.0</strong>。</p>
           <div>
             <label htmlFor={formId + "-new-onto-name"} className="text-text-secondary text-sm block mb-1">本体名称 *</label>
             <Input

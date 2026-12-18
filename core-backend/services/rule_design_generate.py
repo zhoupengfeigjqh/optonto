@@ -13,12 +13,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 import time
 from typing import Any
 
 from errors import InternalError, InvalidInputError, NotConfiguredError
-from llm_utils import llm_json, load_env
+from llm_utils import llm_json, read_model_config
 from prompts import RULE_DESIGN_GENERATE_PROMPT, RULE_DESIGN_GENERATE_SYSTEM_PROMPT
 from schemas import (
     RULE_OPERATOR_ARITY,
@@ -40,8 +39,6 @@ from services.rule_design import (
     truncate_message,
 )
 from services.validators import validate_rule_design
-
-load_env()
 
 logger = logging.getLogger(__name__)
 
@@ -294,14 +291,18 @@ async def generate_rule_design(rule: RuleItem, data: OntologyData) -> dict:
     """智能生成规则设计草稿（唯一入口）：不落盘，返回 {rule_design, warnings, ...}。"""
     function_info, context_warnings = build_function_context(rule, data)
     prompt = build_prompt(rule, function_info)
-    model = os.environ.get('LLM_MODEL', 'deepseek-chat')
+    config = read_model_config()
+    model = config.model
     started = time.monotonic()
 
     try:
         result, stripped = await asyncio.wait_for(
-            llm_json(RULE_DESIGN_GENERATE_SYSTEM_PROMPT, prompt, GENERATE_TEMPERATURE),
+            llm_json(RULE_DESIGN_GENERATE_SYSTEM_PROMPT, prompt, temperature=GENERATE_TEMPERATURE,
+                     model_config=config),
             timeout=GENERATE_TIMEOUT_SECONDS,
         )
+    except NotConfiguredError:
+        raise
     except asyncio.TimeoutError:
         raise InvalidInputError(f"生成超时（{GENERATE_TIMEOUT_SECONDS}s），请重试")
     except Exception as exc:  # LLM 网络/鉴权等系统级异常

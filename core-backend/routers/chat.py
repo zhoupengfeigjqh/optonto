@@ -27,7 +27,7 @@ from fastapi import APIRouter
 from fastapi.responses import StreamingResponse
 
 from errors import DomainError, InternalError, InvalidInputError, NotConfiguredError
-from llm_utils import load_env, build_llm, strip_code_fence
+from llm_utils import build_llm, strip_code_fence
 from services import context_compactor, parse_yaml_text, thread_store
 from services.function_catalog import common_functions_catalog_text
 
@@ -49,21 +49,15 @@ router = APIRouter(prefix="/api/threads", tags=["对话"])
 # 内部排序/缓存用的 updated_at 等仍统一用 UTC。
 BEIJING_TZ = timezone(timedelta(hours=8))
 
-# ─── Load .env ────────────────────────────────────────────────────────────
-load_env()
-
 
 async def _mock_stream(prompt: str) -> AsyncGenerator[str, None]:
-    """Mock streaming response for testing without an LLM API key."""
+    """Mock streaming response when the LLM dependency is unavailable."""
     import asyncio
 
     responses = [
         f"收到您的问题：{prompt[:50]}{'...' if len(prompt) > 50 else ''}\n\n",
         "这是一个模拟回复（Mock Response）。\n\n",
-        "如需接入其他模型，请设置环境变量：\n",
-        "- `LLM_API_KEY`：API 密钥（默认复用 DEEPSEEK_API_KEY）\n",
-        "- `LLM_API_URL`：API 地址（默认 DeepSeek）\n",
-        "- `LLM_MODEL`：模型名称（默认 deepseek-chat）\n\n",
+        "请检查模型依赖、`config/config.yaml` 的首个模型及 `config/.env` 中对应的密钥。\n\n",
         "当前时间：",
         datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"),
         "\n\n---\n*这是一条模拟回复*",
@@ -78,12 +72,9 @@ def _sse(payload: dict) -> str:
     return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
-def _build_system_message(business_info: str, grilling: bool = False, summary_text: str = "",
+def _build_system_message(*, grilling: bool = False, summary_text: str = "",
                           ontology_refs_text: str = "") -> str:
-    """Build system message: 本体主体 + grilling + 业务基线 + 存量本体参考 + 历史摘要段。
-
-    系统提示词主体**永不压缩**；``business_info`` 必须由调用方从**全量** messages 取首条
-    user 传入（压缩后视图里已经没有首条消息，若在此处从视图里找会静默换成别的内容）。
+    """本体主体 + grilling + 存量本体参考 + 历史摘要。用户原文只走消息视图。
 
     ``ontology_refs_text``（spec 010）为线程顶层 ``ontology_refs.prompt_text`` 的原文：
     它是每轮完全相同的**稳定前缀**，必须放在历史摘要之前，才能既保证约束优先于可变摘要，
@@ -93,10 +84,7 @@ def _build_system_message(business_info: str, grilling: bool = False, summary_te
     prompt = ANALYSIS_SYSTEM_PROMPT
     if grilling:
         prompt += GRILLING_PROMPT
-    if business_info and "{business_info}" in prompt:
-        prompt = prompt.replace("{business_info}", business_info)
-    # 公共函数清单（名称/中文名/描述）注入阶段4A：让模型知道平台已有哪些通用算力，
-    # 既不重复设计、也不臆造名字。位置固定在业务基线之前，保持「稳定前缀」不破坏前缀缓存。
+    # 阶段4A 注入公共函数精简签名，历史摘要仍置于末尾。
     if "{common_functions_catalog}" in prompt:
         prompt = prompt.replace("{common_functions_catalog}", common_functions_catalog_text())
     if ontology_refs_text:
@@ -110,7 +98,6 @@ async def _langchain_stream(
     llm,
     messages: list,
     grilling: bool = False,
-    business_info: str = "",
     summary_text: str = "",
     ontology_refs_text: str = "",
 ) -> AsyncGenerator[str, None]:
@@ -121,7 +108,9 @@ async def _langchain_stream(
     """
     from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
 
-    system_content = _build_system_message(business_info, grilling, summary_text, ontology_refs_text)
+    system_content = _build_system_message(
+        grilling=grilling, summary_text=summary_text, ontology_refs_text=ontology_refs_text,
+    )
     lc_messages = [SystemMessage(content=system_content)]
     for msg in messages:
         if msg["role"] == "user":
@@ -147,6 +136,7 @@ async def chat(thread_id: str, body: dict):
     if not user_msg:
         raise InvalidInputError("消息不能为空")
     grilling = bool(body.get("grilling", False))
+    llm = build_llm(max_tokens=LLM_MAX_TOKENS_CHAT, timeout=LLM_TIMEOUT_CHAT)
 
     # 消息按条追加到磁盘最新内容之上，不整份回写：本请求可能跨越数十秒的流式回复，
     # 期间同一对话其他窗口写入必须保留（见 thread_store.append_messages）。
@@ -156,8 +146,6 @@ async def chat(thread_id: str, body: dict):
         {"role": "assistant", "content": ""},
     ])
     assistant_id = added[-1]["id"]
-
-    llm = build_llm(max_tokens=LLM_MAX_TOKENS_CHAT, timeout=LLM_TIMEOUT_CHAT)
 
     async def generate():
         nonlocal thread
@@ -189,14 +177,11 @@ async def chat(thread_id: str, body: dict):
                         yield _sse({"status": "历史整理未完成，本轮按最近对话继续", "done": False})
 
                 view, summary_text = context_compactor.build_view(thread)
-                # 业务基线必须从全量 messages 取：压缩后视图里已没有首条 user
-                business_info = context_compactor.first_business_info(thread["messages"])
                 # 存量本体引用（spec 010）：从**线程顶层**取快照原文，不重新读源本体（FR-016）。
-                # 与 business_info 同理——不能从 messages 派生，否则历史引用会随压缩丢失。
                 refs = thread.get("ontology_refs") or {}
                 ontology_refs_text = str(refs.get("prompt_text") or "")
                 stream = _langchain_stream(
-                    llm, view, grilling, business_info, summary_text, ontology_refs_text
+                    llm, view, grilling=grilling, summary_text=summary_text, ontology_refs_text=ontology_refs_text,
                 )
 
             async for chunk in stream:
@@ -275,7 +260,8 @@ async def export_thread(thread_id: str, body: dict):
     # Get selected assistant messages
     selected_content: list[str] = []
     for idx in selected_indices:
-        if idx < len(thread["messages"]) and thread["messages"][idx]["role"] == "assistant":
+        if (idx < len(thread["messages"]) and thread["messages"][idx]["role"] == "assistant"
+                and not thread["messages"][idx].get("deleted_at")):
             msg_content = thread["messages"][idx].get("content", "").strip()
             if msg_content:
                 selected_content.append(msg_content)
@@ -394,14 +380,22 @@ async def generate_ontology(thread_id: str, body: dict):
                     ontology_dict.pop(key)
 
         # 语义校验闸：提示词是唯一质量防线，但模型未必遵守；这里按保存期同一口径拦截，
-        # 避免把「关联概念不存在 / 状态越界 / 返回结构违规」的分片写进磁盘后才发现（400 带原因）
+        # 避免把「关联概念不存在 / 状态越界 / 返回结构违规」的分片写进磁盘后才发现（400 带原因）。
+        # 引用解析需带上同本体、同版本已生成的其他分片：按需求文档分片生成时，
+        # 关系/行为/函数/规则分片会合法地引用概念分片（或行为/函数分片）里的定义。
         from services.ontology_generate_guard import validate_generated_ontology
 
-        validate_generated_ontology(OntologyData(**ontology_dict))
-
-        # Output to the SAME directory as the md: {本体名}_{内容}.yaml, 同名覆盖
         req_name = filename[:-3] if filename.endswith(".md") else filename
         yaml_filename = f"{req_name}.yaml"
+        peer_shards: list[OntologyData] = []
+        for raw in thread_store.list_sibling_shard_dicts(thread_id, exclude_yaml=yaml_filename):
+            try:
+                peer_shards.append(OntologyData(**raw))
+            except Exception:
+                logger.warning("忽略无法解析的同版本分片: %s", raw.get("metadata"))
+        validate_generated_ontology(OntologyData(**ontology_dict), peer_shards)
+
+        # Output to the SAME directory as the md: {本体名}_{内容}.yaml, 同名覆盖
         thread_store.write_generated_yaml(thread_id, yaml_filename, ontology_dict)
 
         # Update thread status
@@ -450,7 +444,8 @@ async def validate_analysis(thread_id: str, body: dict):
     # Collect selected assistant messages
     selected_content: list[str] = []
     for idx in selected_indices:
-        if idx < len(thread["messages"]) and thread["messages"][idx]["role"] == "assistant":
+        if (idx < len(thread["messages"]) and thread["messages"][idx]["role"] == "assistant"
+                and not thread["messages"][idx].get("deleted_at")):
             content = thread["messages"][idx].get("content", "").strip()
             if content:
                 selected_content.append(content)
@@ -474,13 +469,12 @@ async def validate_analysis(thread_id: str, body: dict):
             HumanMessage(content=prompt),
         ])
         result_text = response.content.strip()
-        # 临时保存最新一次分析结果到对话文件：前端「分析结果」按钮可随时回看，无需重新验证
-        thread["validate_result"] = {
+        # 临时保存最新一次分析结果：增量写单字段，避免整份覆盖期间被删/新增的消息
+        validate_result = {
             "result": result_text,
             "updated_at": datetime.now(timezone.utc).isoformat(),
         }
-        thread["updated_at"] = datetime.now(timezone.utc).isoformat()
-        thread_store.save_thread(thread)
+        thread_store.patch_thread(thread_id, validate_result=validate_result)
         return {"result": result_text}
     except DomainError:
         raise

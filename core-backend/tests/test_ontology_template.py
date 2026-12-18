@@ -16,8 +16,9 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from schemas import OntologyData  # noqa: E402
-from services import validators  # noqa: E402
+from services import slice_yaml_sections, validators  # noqa: E402
 from services.behavior_response import validate_behavior_response  # noqa: E402
+from services.inheritance import effective_map  # noqa: E402
 from services.thread_store import template_sections  # noqa: E402
 
 TEMPLATE_PATH = Path(__file__).resolve().parent.parent.parent / ".data" / "templates" / "onto_template.yaml"
@@ -32,10 +33,34 @@ EXPECTED_SECTIONS = [
 class TestOntologyTemplate(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.data = OntologyData(**yaml.safe_load(TEMPLATE_PATH.read_text(encoding="utf-8")))
+        cls.text = TEMPLATE_PATH.read_text(encoding="utf-8")
+        cls.data = OntologyData(**yaml.safe_load(cls.text))
+        cls.attrs = {
+            concept: {row.name: row.attribute for row in rows}
+            for concept, rows in effective_map(cls.data.concepts).items()
+        }
 
     def test_一级目录与生成链路一致(self) -> None:
         self.assertEqual(template_sections(), EXPECTED_SECTIONS)
+        full = yaml.safe_load(self.text)
+        for key in EXPECTED_SECTIONS:
+            self.assertEqual(yaml.safe_load(slice_yaml_sections(self.text, [key])), {key: full[key]})
+
+    def test_示例值与有效属性约束一致(self) -> None:
+        for attrs in self.attrs.values():
+            for attr in attrs.values():
+                constraint = attr.constraint
+                if constraint and constraint.pattern:
+                    self.assertRegex(attr.example, constraint.pattern)
+                if constraint and constraint.enum:
+                    self.assertIn(attr.example, constraint.enum)
+
+    def test_直接连接的唯一端与基数一致(self) -> None:
+        for rel in self.data.object_relations:
+            source = self.attrs[rel.source][rel.source_attr].constraint
+            target = self.attrs[rel.target][rel.target_attr].constraint
+            self.assertEqual(bool(source and source.unique), rel.cardinality.startswith("1:"), rel.name)
+            self.assertEqual(bool(target and target.unique), rel.cardinality.endswith(":1"), rel.name)
 
     def test_跨字段校验全部通过(self) -> None:
         for concept in self.data.concepts:
@@ -66,6 +91,12 @@ class TestOntologyTemplate(unittest.TestCase):
         for behavior in array_results:
             self.assertEqual(behavior.response["result"]["type"], "array")
             self.assertIn("items", behavior.response["result"])
+            fields = behavior.response["result"]["items"]["properties"]
+            self.assertEqual(
+                {name: spec["type"] for name, spec in fields.items()},
+                {name: attr.type for name, attr in self.attrs[behavior.related_concept].items()},
+                behavior.name,
+            )
 
     def test_函数返回只描述业务数据(self) -> None:
         for function in self.data.functions:
@@ -94,15 +125,38 @@ class TestOntologyTemplate(unittest.TestCase):
             ]
             self.assertTrue(required, f"{behavior.name} 应至少有一个 required 参数")
 
-    def test_命令行为状态跃迁落在枚举内(self) -> None:
+    def test_规则示范单计算函数和多函数判断(self) -> None:
+        functions = {fn.name: fn for fn in self.data.functions}
+        examples = []
+        for rule in self.data.rules:
+            self.assertTrue(rule.related_functions)
+            examples.append([functions[name].type for name in rule.related_functions])
+            for name in rule.related_functions:
+                self.assertTrue(any(f"{name}.{field}" in rule.description for field in functions[name].response), rule.name)
+        self.assertIn(["CALCULATION"], examples)
+        self.assertTrue(any(len(types) > 1 for types in examples))
+
+    def test_命令行为区分状态跃迁与静态资料更新(self) -> None:
+        static_updates = []
+        transitions = []
         for behavior in self.data.behaviors:
             if behavior.op_type != "command":
                 continue
             status_enum = validators.status_enum_of(self.data, behavior.related_concept)
-            self.assertTrue(status_enum, f"{behavior.name} 的关联概念应有 status 枚举")
-            for value in (behavior.from_status, behavior.to_status):
-                if value:
-                    self.assertIn(value, status_enum)
+            if not status_enum:
+                self.assertEqual((behavior.from_status, behavior.to_status), ("", ""))
+                static_updates.append(behavior.name)
+                continue
+            if not behavior.from_status and not behavior.to_status:
+                continue
+            transitions.append(behavior.name)
+            self.assertIn(behavior.to_status, status_enum)
+            if not behavior.from_status:
+                self.assertEqual(behavior.to_status, status_enum[0])
+            else:
+                self.assertIn(behavior.from_status, status_enum)
+        self.assertTrue(static_updates)
+        self.assertTrue(transitions)
 
 
 if __name__ == "__main__":

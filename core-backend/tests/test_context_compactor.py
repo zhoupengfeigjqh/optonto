@@ -1,6 +1,6 @@
 """需求对话上下文压缩（滚动摘要）的契约测试。
 
-覆盖：token 估算与截断、轮次切分（空 assistant / 报错占位）、双触发规则（>70 轮 / ≥200K）、
+覆盖：token 估算与截断、轮次切分（空 assistant / 报错占位）、双触发规则（>120 轮 / ≥200K）、
 保留窗口与触底保护、视图组装与单条截断、保真校验、digest 合并（已否决只增不减）、
 压缩成功/失败/重试三条路径，以及清空对话时摘要与要素清单连带清理。
 
@@ -83,29 +83,37 @@ class RoundSplitTest(unittest.TestCase):
 
 
 class PlanCompactionTest(unittest.TestCase):
+    def test_reference_snapshot_counts_toward_trigger(self):
+        thread = make_thread(12)
+        budget = cc._system_prompt_tokens() + cc.estimate_messages_tokens(thread['messages']) + 10
+        with patch.object(cc, 'CONTEXT_TRIGGER_TOKENS', budget):
+            self.assertIsNone(cc.plan_compaction(thread))
+            thread['ontology_refs'] = {'prompt_text': '文' * 10}
+            self.assertEqual(cc.plan_compaction(thread)['tokens_before'], budget)
+
     def test_no_trigger_when_short(self):
         self.assertIsNone(cc.plan_compaction(make_thread(30)))
 
-    def test_no_trigger_at_exact_70_rounds(self):
-        # 规则是「超过 70 轮」，70 轮本身不触发
-        self.assertIsNone(cc.plan_compaction(make_thread(70)))
+    def test_no_trigger_at_exact_120_rounds(self):
+        # 规则是「超过 120 轮」，120 轮本身不触发
+        self.assertIsNone(cc.plan_compaction(make_thread(120)))
 
     def test_round_trigger_keeps_last_40(self):
-        plan = cc.plan_compaction(make_thread(71))
+        plan = cc.plan_compaction(make_thread(121))
         self.assertIsNotNone(plan)
         self.assertEqual(plan["reason"], "rounds")
         self.assertEqual(plan["keep_rounds"], 40)
-        self.assertEqual(plan["compress_rounds"], 31)
+        self.assertEqual(plan["compress_rounds"], 81)
         self.assertEqual(plan["covered_from"], 0)
 
     def test_round_trigger_boundary_is_round_start(self):
-        thread = make_thread(71)
+        thread = make_thread(121)
         plan = cc.plan_compaction(thread)
         # covered_to 必须落在某一轮的 user 消息上（轮首），否则会切碎一轮
         self.assertEqual(thread["messages"][plan["covered_to"]]["role"], "user")
 
     def test_token_trigger_computes_by_tokens(self):
-        # 每轮 ~10k tokens：45 轮即远超 200K，但轮数不足 70
+        # 每轮 ~10k tokens：45 轮即远超 200K，但轮数不足 120
         thread = make_thread(45, content="订" * 5000)
         plan = cc.plan_compaction(thread)
         self.assertIsNotNone(plan)
@@ -125,17 +133,17 @@ class PlanCompactionTest(unittest.TestCase):
         self.assertIsNone(cc.plan_compaction(thread))
 
     def test_respects_covered_until(self):
-        # 已归档 20 条消息（10 轮），剩余 81 轮 > 70 → 仍触发，且归档起点从 20 开始
-        thread = make_thread(91)
+        # 已归档 20 条消息（10 轮），剩余 121 轮 > 120 → 仍触发，且归档起点从 20 开始
+        thread = make_thread(131)
         thread["context"] = {"covered_until": 20, "summary": "旧摘要"}
         plan = cc.plan_compaction(thread)
         self.assertIsNotNone(plan)
         self.assertEqual(plan["covered_from"], 20)
 
     def test_no_trigger_when_remaining_rounds_below_threshold(self):
-        # 71 轮但已归档 10 轮 → 剩余 61 轮，未达 70 轮且 token 未超
-        thread = make_thread(71)
-        thread["context"] = {"covered_until": 20, "summary": "旧摘要"}
+        # 131 轮但已归档 11 轮 → 剩余 120 轮，未超过 120 且 token 未超
+        thread = make_thread(131)
+        thread["context"] = {"covered_until": 22, "summary": "旧摘要"}
         self.assertIsNone(cc.plan_compaction(thread))
 
 
@@ -161,16 +169,6 @@ class BuildViewTest(unittest.TestCase):
         view, _ = cc.build_view(thread)
         self.assertLess(len(view[0]["content"]), len(thread["messages"][0]["content"]))
         self.assertTrue(view[0]["content"].endswith("完整内容见对话记录）"))
-
-
-class BusinessInfoTest(unittest.TestCase):
-    def test_first_user_message(self):
-        thread = make_thread(2)
-        thread["messages"][0]["content"] = "我们是做供应链的"
-        self.assertEqual(cc.first_business_info(thread["messages"]), "我们是做供应链的")
-
-    def test_empty_when_no_user(self):
-        self.assertEqual(cc.first_business_info([{"role": "assistant", "content": "x"}]), "")
 
 
 class VerifySummaryTest(unittest.TestCase):
@@ -225,7 +223,7 @@ class CompressThreadTest(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self._patch = patch.object(thread_store, "DEMAND_THREADS_DIR", Path(self._tmp.name))
         self._patch.start()
-        self.thread = make_thread(71)
+        self.thread = make_thread(121)
         # 压缩改为按字段增量写盘（thread_store.patch_thread），要求线程已存在于磁盘；
         # 本组用例断言的就是落盘结果，故先落盘一次。
         thread_store.save_thread(self.thread)
@@ -253,7 +251,7 @@ class CompressThreadTest(unittest.TestCase):
 
         self.assertTrue(result["ok"])
         self.assertEqual(self.thread["context"]["covered_until"], self.plan["covered_to"])
-        self.assertEqual(self.thread["context"]["archived_rounds"], 31)
+        self.assertEqual(self.thread["context"]["archived_rounds"], 81)
         self.assertEqual(self.thread["digest"]["concepts"][0]["name"], "订单")
         self.assertEqual(self.thread["digest"]["rejected"][0]["name"], "方案A")
         # 红线：messages 一个字都不能少
@@ -267,6 +265,31 @@ class CompressThreadTest(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertNotIn("context", self.thread)
         self.assertEqual(len(self.thread["messages"]), self.before_len)
+
+    def test_large_summary_preserved_with_separate_json_budget(self):
+        summary = "订单" * 1500
+        llm = AsyncMock(return_value=({"summary": summary}, ""))
+        self.assertTrue(self._run(llm)["ok"])
+        self.assertEqual(self.thread["context"]["summary"], summary)
+        self.assertEqual(llm.await_args.kwargs["max_tokens"], cc.LLM_MAX_TOKENS_SUMMARY)
+        self.assertIn(str(cc.CONTEXT_SUMMARY_MAX_TOKENS), llm.await_args.args[1])
+
+    def test_oversized_summary_retries_without_saving_a_truncated_prefix(self):
+        llm = AsyncMock(return_value=({"summary": "不完整的摘要"}, ""))
+        with patch.object(cc, "CONTEXT_SUMMARY_MAX_TOKENS", 3):
+            self.assertFalse(self._run(llm)["ok"])
+        self.assertEqual(llm.await_count, 2)
+        self.assertNotIn("context", self.thread)
+
+    def test_source_budget_advances_only_complete_rounds(self):
+        self.thread["messages"][2]["content"] = "尚未归档的采购要求"
+        budget = cc.estimate_tokens(cc.render_dialogue(self.thread["messages"][:2]))
+        llm = AsyncMock(return_value=({"summary": "第一轮"}, ""))
+        with patch.object(cc, "CONTEXT_SUMMARY_SOURCE_MAX_TOKENS", budget):
+            result = self._run(llm)
+        self.assertEqual(result["covered_until"], 2)
+        self.assertNotIn("尚未归档的采购要求", llm.await_args.args[1])
+        self.assertEqual(cc.build_view(self.thread)[0][0]["content"], "尚未归档的采购要求")
 
     def test_retry_when_summary_loses_numbers(self):
         self.thread["messages"][0]["content"] = "账期必须 30 天"

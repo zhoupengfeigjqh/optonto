@@ -21,12 +21,9 @@ from services.ontology_versions import ontology_io
 from services.entity_crud import ensure_unique, find_index
 from services.function_catalog import common_function_names
 from services.validators import validate_function_code, validate_function_concepts
-from llm_utils import load_env, llm_text
+from llm_utils import llm_text
 
 router = APIRouter(prefix="/api/ontologies/{ontology_id}/functions", tags=["函数"])
-
-
-load_env()
 
 
 # ─── 函数名全局唯一 ─────────────────────────────────────────────────────────────

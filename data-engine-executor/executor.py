@@ -11,10 +11,15 @@ HTTP 状态映射在 server.py 的 REST 层，MCP 协议层统一转 RuntimeErro
 import asyncio
 import logging
 
+from jsonschema import Draft202012Validator
+
 import data_store
-from tool_contract import engines_by_behavior, is_engine_ready, restricted_behaviors
+from tool_contract import (
+    behavior_concept_names, engines_by_behavior, is_engine_ready, params_to_input_schema,
+    related_concepts, restricted_behaviors, strip_system_params,
+)
 from envelope import AUTO, as_envelope, ok, tool_payload
-from mapper import _translate_input, _translate_output
+from mapper import _complete_mapping, _translate_input, _translate_output
 from timeouts import MCP_CALL_TIMEOUT_S
 
 logger = logging.getLogger(__name__)
@@ -140,25 +145,84 @@ def _ensure_mcp(engine: dict, data: dict) -> None:
                          f"请在映射页重新选择 MCP 服务与工具")
 
 
-async def execute_engine(ontology_id: str, engine_name: str, params: dict) -> dict:
-    """按引擎名调用（设计器连接测试路径，core /data-engines/{name}/call 转发至此）。"""
-    try:
-        data, _sc, _on = data_store.load_ontology_data_by_id(ontology_id)
-    except KeyError as e:
-        raise ValueError(str(e))
-    engine = _find_engine(data, engine_name=engine_name)
-    if engine is None:
-        raise ValueError(f"数据引擎不存在: {engine_name}")
-    _ensure_mcp(engine, data)
-    return await _call_engine_mcp(engine, params)
+def _contract_fields(value, schema: dict, mapping: dict, path: str = ""):
+    """按本体侧路径取行为契约与有效映射的交集，保留数组结构及标量原值。"""
+    if isinstance(value, dict):
+        fields = schema.get("properties", {})
+        result = {}
+        for key, item in value.items():
+            child = f"{path}.{key}" if path else key
+            if key in fields and child in mapping:
+                result[key] = _contract_fields(item, fields[key], mapping, child)
+        return result
+    if isinstance(value, list):
+        return [_contract_fields(item, schema.get("items", {}), mapping, path + "[*]") for item in value]
+    return value
 
 
-async def execute_behavior(ontology_id: str, behavior_name: str, params: dict) -> dict:
-    """按行为名调用（行为工具执行路径）：查引擎绑定 → MCP 分发。"""
+def _is_blank(value) -> bool:
+    """空值判据：None、空串、空对象、空数组视为「未填写」。"""
+    if value is None:
+        return True
+    if isinstance(value, str):
+        return value == ""
+    if isinstance(value, (dict, list)):
+        return len(value) == 0
+    return False
+
+
+def _prune_blank_optional(value, schema: dict):
+    """非必填字段的空值视为未提供：不参与契约校验，也不下发下游。
+
+    连接测试对 string 参数默认发空串；可选字段留空时不应拿 enum/pattern 去打回，
+    下游也应以「参数未传」处理（如 SQL 过滤条件不生效）。
+    """
+    if isinstance(value, dict):
+        required = set(schema.get("required") or [])
+        props = schema.get("properties") or {}
+        result = {}
+        for key, item in value.items():
+            child = _prune_blank_optional(item, props.get(key) or {})
+            if key not in required and (_is_blank(item) or _is_blank(child)):
+                continue
+            result[key] = child
+        return result
+    if isinstance(value, list):
+        return [_prune_blank_optional(item, schema.get("items") or {}) for item in value]
+    return value
+
+
+def _check_contract(value, schema: dict, label: str) -> None:
+    error = next(Draft202012Validator(schema).iter_errors(value), None)
+    if error:
+        location = error.json_path
+        if error.validator == "required":
+            missing = [k for k in error.validator_value if k not in error.instance]
+            raise ValueError(f"行为{label} {location} 缺少必填字段或有效映射：{', '.join(missing)}")
+        raise ValueError(f"行为{label} {location} 不符合契约：{error.validator}")
+
+
+async def _execute(ontology_id: str, params: dict, *, engine_name=None, behavior_name=None,
+                   location: tuple[str, str] | None = None) -> dict:
+    """设计器和正式调用均以绑定行为为准，不允许按引擎名绕过契约。
+
+    ``location`` 为调用入口已校验的行为归属 (scenario_name, ontology_name)：给出时直接读该本体，
+    避免每次调用再全库扫描一遍 id → 名称；读盘放线程池，避免阻塞事件循环。
+    """
     try:
-        data, _sc, _on = data_store.load_ontology_data_by_id(ontology_id)
+        if location is not None:
+            data = await asyncio.to_thread(data_store.load_ontology_data, location[0], location[1])
+        else:
+            data, _sc, _on = await asyncio.to_thread(data_store.load_ontology_data_by_id, ontology_id)
     except KeyError as e:
         raise ValueError(str(e))
+    if engine_name is not None:
+        selected = _find_engine(data, engine_name=engine_name)
+        if selected is None:
+            raise ValueError(f"数据引擎不存在: {engine_name}")
+        behavior_name = selected.get("behavior_name")
+    if not behavior_name:
+        raise ValueError("缺少绑定行为")
     beh = next((b for b in data.get("behaviors") or [] if isinstance(b, dict) and b.get("name") == behavior_name), None)
     if beh is None:
         raise ValueError(f"行为不存在: {behavior_name}")
@@ -166,4 +230,22 @@ async def execute_behavior(ontology_id: str, behavior_name: str, params: dict) -
     if engine is None:
         raise ValueError("该行为未绑定数据引擎，请先配置数据引擎")
     _ensure_mcp(engine, data)
-    return await _call_engine_mcp(engine, params)
+    concepts = related_concepts(data, behavior_concept_names(beh))
+    inputs, _ = params_to_input_schema(beh.get("params"), concepts, require_ontology_id=False)
+    if not isinstance(params, dict):
+        raise ValueError("行为参数必须是对象")
+    args = _contract_fields(strip_system_params(params), inputs, _complete_mapping(engine.get("input_mapping")))
+    args = _prune_blank_optional(args, inputs)
+    _check_contract(args, inputs, "输入")
+    # 返回侧只按 output_mapping 白名单换名并丢弃未映射字段；不按行为 response 契约校验/裁剪，
+    # 避免映射拿到的数据因 required/类型/嵌套结构被拦掉（校验发生在下游已执行之后）
+    return await _call_engine_mcp(engine, args)
+
+
+async def execute_engine(ontology_id: str, engine_name: str, params: dict) -> dict:
+    return await _execute(ontology_id, params, engine_name=engine_name)
+
+
+async def execute_behavior(ontology_id: str, behavior_name: str, params: dict,
+                           *, location: tuple[str, str] | None = None) -> dict:
+    return await _execute(ontology_id, params, behavior_name=behavior_name, location=location)

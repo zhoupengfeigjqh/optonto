@@ -3,8 +3,9 @@
 /**
  * 实例视图 —— LLM-free 实例关系图。
  *
- * 流程：选概念/行为查询 → 结果表格多选 →【加入视图】→ 按本体关系 BFS 顺查
- * （最多 3 阶，连接键必须在邻居查询行为参数里，否则该方向停止）→ 收敛后一次性渲染。
+ * 流程：选概念/行为查询 → 弹窗展示结果列表并多选 →【加入视图】→ 按本体关系 BFS 顺查
+ * （查询范围可选 1/2/3 阶，默认 1 阶；连接键必须在邻居查询行为参数里，否则该方向停止）→ 收敛后一次性渲染。
+ * 结果列表放弹窗，避免挤占画布空间，实例关系图始终占满视图区完整展示。
  * 实例去重合并纯靠 instanceKey 哈希（见 instance-hash.ts），visited 全程保留（累加式）。
  */
 
@@ -16,7 +17,7 @@ import * as echarts from 'echarts/core';
 import { TooltipComponent, TitleComponent } from 'echarts/components';
 import { GraphChart } from 'echarts/charts';
 import { CanvasRenderer } from 'echarts/renderers';
-import { message, Spin, Empty, Select, Button, Table, Input, InputNumber, Tag } from 'antd';
+import { message, Spin, Empty, Select, Button, Table, Input, InputNumber, Tag, Modal } from 'antd';
 import { SearchOutlined, PlusOutlined, ClearOutlined } from '@ant-design/icons';
 import {
   callBehavior,
@@ -32,6 +33,11 @@ import {
 } from './instance-graph-model';
 
 echarts.use([TooltipComponent, TitleComponent, GraphChart, CanvasRenderer]);
+
+const DEPTH_OPTIONS = Array.from({ length: MAX_DEPTH }, (_, i) => ({
+  value: i + 1,
+  label: `${i + 1}阶`,
+}));
 
 interface Props {
   ontologyId: string;
@@ -57,6 +63,8 @@ function InstanceWorkspace({ ontologyId, data, concepts }: Props & { data: Ontol
   const [querying, setQuerying] = useState(false);
   const [resultRows, setResultRows] = useState<Record<string, unknown>[] | null>(null);
   const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
+  const [resultOpen, setResultOpen] = useState(false);
+  const [maxDepth, setMaxDepth] = useState(1); // 查询范围：默认 1 阶
 
   // 图（累加式，refs 是 BFS 期间的权威数据，state 触发渲染）
   const nodesRef = useRef<Map<string, GNode>>(new Map());
@@ -101,6 +109,7 @@ function InstanceWorkspace({ ontologyId, data, concepts }: Props & { data: Ontol
   const runQuery = async () => {
     if (!behaviorName || !conceptName) return;
     setQuerying(true);
+    setResultOpen(true);
     setResultRows(null);
     setSelectedKeys([]);
     try {
@@ -141,7 +150,7 @@ function InstanceWorkspace({ ontologyId, data, concepts }: Props & { data: Ontol
     const scheduled = new Set(queriedRef.current);
     let frontier = seeds;
     try {
-      for (let depth = 1; depth <= MAX_DEPTH && frontier.length > 0; depth++) {
+      for (let depth = 1; depth <= maxDepth && frontier.length > 0; depth++) {
         if (nodes.size >= MAX_TOTAL) {
           addReason(reasons, `全图节点超过 ${MAX_TOTAL}，停止扩展`);
           break;
@@ -277,8 +286,8 @@ function InstanceWorkspace({ ontologyId, data, concepts }: Props & { data: Ontol
         }
 
         frontier = nextFrontier;
-        if (depth === MAX_DEPTH && frontier.length > 0) {
-          addReason(reasons, `已到达 ${MAX_DEPTH} 阶边界，未继续展开`);
+        if (depth === maxDepth && frontier.length > 0) {
+          addReason(reasons, `已到达 ${maxDepth} 阶边界，未继续展开`);
         }
       }
     } finally {
@@ -307,6 +316,7 @@ function InstanceWorkspace({ ontologyId, data, concepts }: Props & { data: Ontol
     }
     if (seeds.length === 0) return;
     setSelectedKeys([]);
+    setResultOpen(false);
     await expandFrom(seeds);
   };
 
@@ -366,7 +376,7 @@ function InstanceWorkspace({ ontologyId, data, concepts }: Props & { data: Ontol
           style={{ width: 180 }}
           placeholder="选择概念"
           value={conceptName}
-          onChange={v => { setConceptName(v); setBehaviorName(null); setParamValues({}); setResultRows(null); setSelectedKeys([]); }}
+          onChange={v => { setConceptName(v); setBehaviorName(null); setParamValues({}); setResultRows(null); setSelectedKeys([]); setResultOpen(false); }}
           options={startConcepts.map(c => ({ value: c.name, label: c.title || c.name }))}
         />
         <Select
@@ -406,42 +416,22 @@ function InstanceWorkspace({ ontologyId, data, concepts }: Props & { data: Ontol
           disabled={!behaviorName}
         >
           查询
-        </Button>        <div className="flex-1" />
+        </Button>
+        <span className="text-xs text-text-muted shrink-0">查询范围</span>
+        <Select
+          aria-label="查询范围"
+          style={{ width: 92 }}
+          value={maxDepth}
+          onChange={setMaxDepth}
+          options={DEPTH_OPTIONS}
+        />
+        <div className="flex-1" />
         <Button size="small" icon={<ClearOutlined />} onClick={clearGraph} disabled={nodeCount === 0 || expanding}>
           清空视图
         </Button>
       </div>
 
-      {/* ── 结果表格 ── */}
-      {resultRows && (
-        <div className="shrink-0">
-          <Table
-            size="small"
-            rowKey={(r: Record<string, unknown>) => instanceKey(conceptName!, r) ?? JSON.stringify(r)}
-            columns={resultColumns}
-            dataSource={resultRows}
-            pagination={false}
-            locale={{ emptyText: '查询结果为空' }}
-            rowSelection={{
-              selectedRowKeys: selectedKeys,
-              onChange: keys => setSelectedKeys(keys as string[]),
-            }}
-            scroll={{ y: 158 }}
-          />
-          <div className="mt-2 flex items-center gap-2">
-            <Button
-              type="primary"
-              icon={<PlusOutlined />}
-              onClick={addToGraph}
-              disabled={selectedKeys.length === 0 || expanding}
-            >
-              加入视图（已选 {selectedKeys.length}）
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {/* ── 实例图（Spin 包裹会截断高度链，改用绝对定位遮罩） ── */}
+      {/* ── 实例图（占满视图区；Spin 包裹会截断高度链，改用绝对定位遮罩） ── */}
       <div className="flex-1 bg-dark-card border border-dark-border rounded-xl overflow-hidden relative" style={{ minHeight: 0 }}>
         {nodeCount === 0 ? (
           <div className="flex items-center justify-center h-full">
@@ -452,7 +442,7 @@ function InstanceWorkspace({ ontologyId, data, concepts }: Props & { data: Ontol
             ref={chartRef}
             echarts={echarts}
             option={chartOption}
-            style={{ height: '100%' }}
+            style={{ height: '100%', width: '100%' }}
             notMerge
             lazyUpdate
           />
@@ -475,6 +465,49 @@ function InstanceWorkspace({ ontologyId, data, concepts }: Props & { data: Ontol
           {skipReasons.map((r, i) => <Tag key={i} color="orange" className="text-xs">{r}</Tag>)}
         </div>
       )}
+
+      {/* ── 查询结果弹窗：列表多选 → 加入视图 ── */}
+      <Modal
+        title={`查询结果${conceptName ? ` - ${conceptMap.get(conceptName)?.title || conceptName}` : ''}${currentBehavior ? ` / ${currentBehavior.title || currentBehavior.name}` : ''}`}
+        open={resultOpen}
+        onCancel={() => setResultOpen(false)}
+        closable
+        width={960}
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button onClick={() => setResultOpen(false)}>关闭</Button>
+            <Button
+              type="primary"
+              icon={<PlusOutlined />}
+              onClick={addToGraph}
+              loading={expanding}
+              disabled={selectedKeys.length === 0 || expanding || querying}
+            >
+              加入视图（已选 {selectedKeys.length}）
+            </Button>
+          </div>
+        }
+      >
+        <div className="flex flex-col gap-2">
+          {!querying && resultRows && (
+            <span className="text-text-muted text-xs">共 {resultRows.length} 条，勾选一个或多个实例后加入视图</span>
+          )}
+          <Table
+            size="small"
+            loading={querying}
+            rowKey={(r: Record<string, unknown>) => instanceKey(conceptName!, r) ?? JSON.stringify(r)}
+            columns={resultColumns}
+            dataSource={resultRows ?? []}
+            pagination={false}
+            locale={{ emptyText: querying ? '查询中…' : '查询结果为空' }}
+            rowSelection={{
+              selectedRowKeys: selectedKeys,
+              onChange: keys => setSelectedKeys(keys as string[]),
+            }}
+            scroll={{ x: 'max-content', y: 320 }}
+          />
+        </div>
+      </Modal>
     </div>
   );
 }

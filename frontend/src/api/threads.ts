@@ -14,11 +14,13 @@ export interface ThreadSummary {
 }
 
 export interface ThreadMessage {
-  /** 消息稳定标识：后端按 id 回填流式回复，历史消息可能缺失该字段 */
+  /** 消息稳定标识：后端按 id 回填流式回复，历史消息缺失时由 getThread 回填 */
   id?: string;
   role: string;
   content: string;
   timestamp: string;
+  /** 软删除时间：有值表示该消息所属轮次已删除，不再展示/不再进入后续上下文 */
+  deleted_at?: string;
 }
 
 /** 上下文归档状态：早期对话被压缩成摘要后注入系统提示词（messages 全量仍在后端） */
@@ -143,6 +145,10 @@ export const updateThread = (id: string, data: { title?: string; status?: string
 
 export const clearChat = (id: string) =>
   request<{ message: string }>(`/api/threads/${id}/clear`, { method: 'POST' });
+
+/** 删除某条消息所在的一整轮对话（软删，返回更新后的线程详情） */
+export const deleteRound = (threadId: string, messageId: string) =>
+  request<Thread>(`/api/threads/${threadId}/messages/${encodeURIComponent(messageId)}`, { method: 'DELETE' });
 
 export const validateAnalysis = (threadId: string, selectedIndices: number[]) =>
   request<{ result: string }>(`/api/threads/${threadId}/validate`, { method: 'POST', body: JSON.stringify({ selected_indices: selectedIndices }) });

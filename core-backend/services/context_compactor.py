@@ -7,10 +7,10 @@
 1. ``thread["messages"]`` **永不改写**——它是 ``/export``、``/validate`` 的
    ``selected_indices`` 索引基准，删元素会让导出/校验静默错位。压缩只产出「prompt 视图」，
    原文全量留在磁盘。
-2. 触发：未压轮数 > 70 或 估算 tokens（system + 摘要 + 未压原文）≥ 200K。
-3. 轮数触发保留最近 40 轮（稳态每次归档约 30 轮）；token 触发按 40K tokens 反推保留窗口，
+2. 触发：未压轮数 > 120 或 估算 tokens（system + 摘要 + 未压原文）≥ 200K。
+3. 轮数触发保留最近 40 轮（稳态每次归档约 80 轮）；token 触发按 40K tokens 反推保留窗口，
    且不少于 8 轮（触底保护，防模型对当前讨论"断片"）。
-4. 摘要 ≤ 2000 tokens，由调用方拼进 system prompt 末尾；``digest`` 只增不减，抵抗多次
+4. 摘要受 CONTEXT_SUMMARY_MAX_TOKENS 限制，由调用方拼进 system prompt 末尾；``digest`` 抵抗多次
    摘要累积后的要素漂移。
 5. 任何失败（超时 / JSON 非法 / 保真校验不过 / 写盘异常）一律不推进 ``covered_until``，
    调用方退回窗口截断——不阻塞对话，也不丢内容。
@@ -37,7 +37,7 @@ from config import (
     LLM_MAX_TOKENS_SUMMARY,
     LLM_TIMEOUT_SUMMARY,
 )
-from llm_utils import llm_json, llm_text
+from llm_utils import llm_json
 from services import thread_store
 from services.function_catalog import common_functions_catalog_text
 
@@ -46,9 +46,6 @@ logger = logging.getLogger(__name__)
 # 现网会把 LLM 异常文本当作 assistant 内容落盘（历史数据里已存在），归档时必须剔除
 _ERROR_PREFIX = "[调用出错"
 _ARCHIVED_MARK = "…（该条过长，已截断发送；完整内容见对话记录）"
-
-# 摘要按小节保留的必须项：超长时二次压缩只允许压缩叙述，不允许删这两节
-_PROTECTED_SECTIONS = ("【规则与约束】", "【已否决方案】")
 
 _NUMBER_RE = re.compile(r"\d+(?:\.\d+)?%?")
 _QUOTED_RE = re.compile(r"[「『“\"《]([^」』”\"》]{2,20})[」』”\"》]")
@@ -76,8 +73,14 @@ def estimate_tokens(text: str) -> int:
     return cjk + (len(text) - cjk + 3) // 4
 
 
+def is_deleted_message(msg) -> bool:
+    """软删除标记：被删轮次保留数组占位，但不参与 prompt / 压缩 / 轮次计数。"""
+    return bool(isinstance(msg, dict) and msg.get("deleted_at"))
+
+
 def estimate_messages_tokens(messages: list[dict]) -> int:
-    return sum(estimate_tokens(str(m.get("content") or "")) for m in messages)
+    return sum(estimate_tokens(str(m.get("content") or "")) for m in messages
+               if not is_deleted_message(m))
 
 
 def truncate_to_tokens(text: str, max_tokens: int) -> str:
@@ -115,7 +118,9 @@ def is_error_message(msg: dict) -> bool:
 
 
 def is_usable_message(msg: dict) -> bool:
-    """可进入 prompt / 归档原文的消息：非空、且不是历史遗留的报错占位。"""
+    """可进入 prompt / 归档原文的消息：未软删、非空、且不是历史遗留的报错占位。"""
+    if is_deleted_message(msg):
+        return False
     if not str(msg.get("content") or "").strip():
         return False
     return not is_error_message(msg)
@@ -155,14 +160,6 @@ def _context_of(thread: dict) -> tuple[int, str]:
     return max(0, min(covered, len(messages))), str(ctx.get("summary") or "")
 
 
-def first_business_info(messages: list[dict]) -> str:
-    """首条 user 消息（业务基线）；过长时截断，避免 system prompt 被打爆。"""
-    for msg in messages:
-        if msg.get("role") == "user" and str(msg.get("content") or "").strip():
-            return truncate_to_tokens(str(msg["content"]).strip(), CONTEXT_SINGLE_MSG_MAX_TOKENS)
-    return ""
-
-
 # ─── 压缩计划 ────────────────────────────────────────────────────────────────
 
 def plan_compaction(thread: dict) -> dict | None:
@@ -179,7 +176,8 @@ def plan_compaction(thread: dict) -> dict | None:
         return None
 
     pending = messages[covered:]
-    system_tok = _system_prompt_tokens()
+    refs = (thread.get("ontology_refs") or {}).get("prompt_text") or ""
+    system_tok = _system_prompt_tokens() + estimate_tokens(str(refs))
     summary_tok = estimate_tokens(summary)
     total = system_tok + summary_tok + estimate_messages_tokens(pending)
 
@@ -191,7 +189,7 @@ def plan_compaction(thread: dict) -> dict | None:
     round_tokens = [estimate_messages_tokens(messages[s:e]) for s, e in spans]
 
     if by_rounds:
-        # 轮数规则：保留最近 40 轮，其余归档（71 轮触发时归档 31 轮，稳态 30-31 轮）
+        # 轮数规则：保留最近 40 轮，其余归档（121 轮触发时归档 81 轮，稳态 80-81 轮）
         keep = min(CONTEXT_KEEP_ROUNDS, rounds - 1)
     else:
         # token 规则：从最新一轮向前累加到 KEEP_TOKENS，压缩轮次由 token 反推（变量）
@@ -337,41 +335,28 @@ def merge_digest(old: dict | None, diff: dict | None) -> dict:
 
 # ─── 压缩执行（唯一副作用） ──────────────────────────────────────────────────
 
-async def _shrink_summary(summary: str) -> str:
-    """摘要超上限时二次压缩：只压叙述，保留【规则与约束】【已否决方案】。"""
-    if estimate_tokens(summary) <= CONTEXT_SUMMARY_MAX_TOKENS:
-        return summary
-    prompt = (
-        f"请把下面的摘要压缩到 {CONTEXT_SUMMARY_MAX_TOKENS} tokens 以内。\n"
-        f"要求：保留全部 8 个固定小节；{'、'.join(_PROTECTED_SECTIONS)} 中的条目必须逐条保留；"
-        "只输出摘要正文，不要 JSON、不要解释。\n\n"
-        f"{summary}"
-    )
-    text, _ = await llm_text(
-        CONTEXT_SUMMARY_SYSTEM_PROMPT,
-        prompt,
-        temperature=0.2,
-        max_tokens=LLM_MAX_TOKENS_SUMMARY,
-        timeout=LLM_TIMEOUT_SUMMARY,
-    )
-    if text and estimate_tokens(text) <= CONTEXT_SUMMARY_MAX_TOKENS:
-        return text
-    return truncate_to_tokens(summary, CONTEXT_SUMMARY_MAX_TOKENS) + _ARCHIVED_MARK
-
-
 async def compress_thread(thread_id: str, thread: dict, plan: dict) -> dict:
     """执行一次归档压缩并落盘；失败不推进 covered_until（返回 ok=False）。
 
     调用方负责：压缩结束后重新 ``load_thread``，因为本函数会写盘。
     """
     try:
-        source = thread["messages"][plan["covered_from"]:plan["covered_to"]]
-        dialogue = render_dialogue(source)
-        if not dialogue.strip():
-            return {"ok": False, "reason": "待归档区间无可压缩内容"}
-
-        if estimate_tokens(dialogue) > CONTEXT_SUMMARY_SOURCE_MAX_TOKENS:
-            dialogue = truncate_to_tokens(dialogue, CONTEXT_SUMMARY_SOURCE_MAX_TOKENS) + _ARCHIVED_MARK
+        # 只推进实际送入摘要的完整轮次，避免截断后把未读的消息也标成已归档。
+        start = plan["covered_from"]
+        source = thread["messages"][start:plan["covered_to"]]
+        parts = []
+        remaining = CONTEXT_SUMMARY_SOURCE_MAX_TOKENS
+        for begin, end in round_spans(source):
+            part = render_dialogue(source[begin:end])
+            cost = estimate_tokens(part) + (1 if parts else 0)
+            if cost > remaining:
+                break
+            parts.append(part)
+            remaining -= cost
+            covered_to = start + end
+        if not parts:
+            return {"ok": False, "reason": "摘要预算内无可归档的完整轮次"}
+        dialogue = "\n\n".join(parts)
 
         previous = _context_of(thread)[1]
         missing_note = ""
@@ -397,6 +382,9 @@ async def compress_thread(thread_id: str, thread: dict, plan: dict) -> dict:
             if not summary:
                 missing_note = "\n- 上一次输出的 summary 为空，请重新生成。"
                 continue
+            if estimate_tokens(summary) > CONTEXT_SUMMARY_MAX_TOKENS:
+                missing_note = "\n- 上一次 summary 超过预算，请压缩讨论过程，保留已确认定义和进度。"
+                continue
             missing = verify_summary(summary, dialogue)
             if missing:
                 missing_note = "\n- 上一次摘要遗漏了以下原文字段，请补全后再输出：" + "、".join(missing[:20])
@@ -410,9 +398,6 @@ async def compress_thread(thread_id: str, thread: dict, plan: dict) -> dict:
             return {"ok": False, "reason": "摘要生成失败或保真校验未通过"}
 
         summary, digest_diff = payload
-        summary = await _shrink_summary(summary)
-
-        covered_to = plan["covered_to"]
         archived_rounds = round_count(thread["messages"], 0) - round_count(thread["messages"], covered_to)
         now = datetime.now(timezone.utc).isoformat()
         ctx = dict(thread.get("context") or {})
@@ -437,7 +422,7 @@ async def compress_thread(thread_id: str, thread: dict, plan: dict) -> dict:
 
         logger.info(
             "需求对话归档完成 thread=%s 归档轮数=%s 摘要tokens=%s",
-            thread_id, plan.get("compress_rounds"), estimate_tokens(summary),
+            thread_id, len(parts), estimate_tokens(summary),
         )
         return {
             "ok": True,

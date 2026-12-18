@@ -24,6 +24,9 @@ import DatabaseConfig from './DatabaseConfig';
 import SkillManagement from './SkillManagement';
 
 export interface DesignContentProps {
+  hasVersion: boolean;
+  deployedVersion?: string;
+  onVersionChange: () => Promise<void>;
   ontologyId: string;
   activeSection: string;
   activeTab: string;
@@ -34,16 +37,11 @@ export interface DesignContentProps {
 }
 
 export default function DesignContent({
+  hasVersion, deployedVersion, onVersionChange,
   ontologyId, activeSection, activeTab, threadParam, scenarioName, ontologyName,
 }: DesignContentProps) {
   return (
     <div className="h-full">
-      {/* ── 本体展示：轻量，保留 display:none ── */}
-      <div style={{ display: activeSection === 'view' && activeTab === 'view' ? '' : 'none' }} className="h-full"><OntologyGraph key={ontologyId} ontologyId={ontologyId} active={activeSection === 'view' && activeTab === 'view'} /></div>
-      <div style={{ display: activeSection === 'view' && activeTab === 'instance' ? '' : 'none' }} className="h-full">
-        <InstanceGraph key={ontologyId} ontologyId={ontologyId} active={activeSection === 'view' && activeTab === 'instance'} />
-      </div>
-
       {/* ── 本体构建（需求）：条件渲染，避免常驻内存 ── */}
       {activeSection === 'requirements' && activeTab === 'requirements' && (
         <ConversationManager activeTab={activeTab} initialThreadId={threadParam} scenarioName={scenarioName} ontologyName={ontologyName} />
@@ -52,8 +50,26 @@ export default function DesignContent({
         <RequirementSummary ontologyId={ontologyId} activeTab={activeTab} scenarioName={scenarioName || ''} ontologyName={ontologyName || ''} />
       )}
       {activeSection === 'requirements' && activeTab === 'deployment' && (
-        <OntologyDeployer ontologyId={ontologyId} activeTab={activeTab} />
+        <OntologyDeployer ontologyId={ontologyId} activeTab={activeTab} hasVersion={hasVersion} onVersionChange={onVersionChange} />
       )}
+
+      {activeSection === 'data-engine' && activeTab === 'database-config' && <DatabaseConfig />}
+      {!hasVersion && activeSection === 'data-engine' && activeTab !== 'database-config' && (
+        <p className="py-10 text-center text-text-muted">本体待构建，请先在「本体部署」中合并首个完整版本。</p>
+      )}
+      {hasVersion && <VersionContent key={deployedVersion} ontologyId={ontologyId} activeSection={activeSection} activeTab={activeTab} />}
+    </div>
+  );
+}
+
+function VersionContent({ ontologyId, activeSection, activeTab }: Pick<DesignContentProps, 'ontologyId' | 'activeSection' | 'activeTab'>) {
+  return (
+    <>
+      {/* ── 本体展示：轻量，保留 display:none ── */}
+      <div style={{ display: activeSection === 'view' && activeTab === 'view' ? '' : 'none' }} className="h-full"><OntologyGraph key={ontologyId} ontologyId={ontologyId} active={activeSection === 'view' && activeTab === 'view'} /></div>
+      <div style={{ display: activeSection === 'view' && activeTab === 'instance' ? '' : 'none' }} className="h-full">
+        <InstanceGraph key={ontologyId} ontologyId={ontologyId} active={activeSection === 'view' && activeTab === 'instance'} />
+      </div>
 
       {/* ── 本体明细（设计）：display:none，保留编辑状态 ── */}
       <div style={{ display: activeSection === 'design' && activeTab === 'concepts' ? '' : 'none' }}><ConceptTable ontologyId={ontologyId} activeTab={activeTab} /></div>
@@ -77,12 +93,9 @@ export default function DesignContent({
       {activeSection === 'data-engine' && activeTab === 'mcp-publish' && (
         <MCPPublish ontologyId={ontologyId} />
       )}
-      {activeSection === 'data-engine' && activeTab === 'database-config' && (
-        <DatabaseConfig />
-      )}
       {activeSection === 'agent' && activeTab === 'skill-management' && (
         <SkillManagement ontologyId={ontologyId} activeTab={activeTab} />
       )}
-    </div>
+    </>
   );
 }

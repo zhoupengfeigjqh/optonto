@@ -23,7 +23,11 @@ export interface TablePayloadInput {
   ops: InterfaceOp[];
   fields: FieldSelection;
   requireMode: 'none' | 'all' | 'any';
+  /** 查询接口：是否开启模糊查询（缺省 false，不下发） */
+  fuzzy?: boolean;
   overwrite: boolean;
+  /** 编辑模式：锁定原工具名与标题（创建模式缺省交给后端生成） */
+  identity?: { tool_name: string; title?: string };
 }
 
 /**
@@ -31,13 +35,17 @@ export interface TablePayloadInput {
  * 与改造前逐字一致（`table` + `ops[]` + 可选 `params`/`output_fields`/`require`）。
  */
 export function buildTablePayload(
-  { schemaTable, ops, fields, requireMode, overwrite }: TablePayloadInput,
+  { schemaTable, ops, fields, requireMode, fuzzy = false, overwrite, identity }: TablePayloadInput,
 ): PayloadResult {
   if (!schemaTable) return { payload: null, error: '请先选择数据表' };
   if (ops.length === 0) return { payload: null, error: '请至少选择一个操作' };
 
   const list: OpInput[] = ops.map(op => {
     const item: OpInput = { op };
+    if (identity) {
+      item.tool_name = identity.tool_name;
+      if (identity.title?.trim()) item.title = identity.title.trim();
+    }
     const picked = fields[op];
     if (picked.params.length > 0) item.params = picked.params;
     if (picked.output.length > 0) item.output_fields = picked.output;
@@ -45,6 +53,8 @@ export function buildTablePayload(
     if (op === 'query' && requireMode !== 'none' && picked.params.length > 0) {
       item.require = { mode: requireMode };
     }
+    // 模糊查询：只在查询操作且开启时下发（缺省即关闭）
+    if (op === 'query' && fuzzy) item.fuzzy = true;
     return item;
   });
   return { payload: { table: schemaTable, ops: list, overwrite }, error: null };

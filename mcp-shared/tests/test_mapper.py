@@ -4,7 +4,7 @@
 （与其它模块同约定：tests/ 目录 + sys.path 注入模块根）
 
 覆盖口径（2026-09-30 容器补齐）：
-- 输入向（本体路径 → 目标路径）原地换名不改结构，未映射字段**透传**（非白名单）；
+- 输入向（本体路径 → 目标路径）换名不改结构，未映射字段丢弃；
 - 输出向（目标路径 → 本体名）白名单，未映射字段丢弃；
 - 容器路径自动补齐：只声明叶子/元素行时，祖先容器（`data[*].lines → result[*].items`）
   一并换名——否则容器名会停在目标侧名字（`items`），静默破坏本体契约（`lines`）；
@@ -24,18 +24,23 @@ def test_平铺输入换名():
     assert _translate_input({"原材料名称": "钢"}, {"原材料名称": "rawMaterialName"}) == {"rawMaterialName": "钢"}
 
 
-def test_输入未映射字段原样透传():
-    # 输入向非白名单：下游可能还需要除本体参数以外的字段（既有口径，勿改）
-    assert _translate_input({"a": 1, "b": 2}, {"a": "x"}) == {"x": 1, "b": 2}
+def test_输入仅发送有效映射的字段():
+    assert _translate_input({"a": 1, "x": 2, "b": 3, "c": 4}, {"a": "x", "b": "", "c": "  "}) == {"x": 1}
+    assert _translate_input({"a": 1}, {}) == {}
+    assert _translate_input({"a": False, "b": 0, "c": ""}, {"a": "x", "b": "y", "c": "z"}) == {
+        "x": False, "y": 0, "z": ""}
+    assert _translate_input({"rows": [{"qty": 0, "extra": 1}]}, {"rows[*].qty": "items[*].n"}) == {
+        "items": [{"n": 0}]}
 
 
 def test_输出换名并白名单丢弃():
     assert _translate_output({"rawMaterialId": "RM-1", "extra": "丢"}, {"材料编号": "rawMaterialId"}) == {"材料编号": "RM-1"}
 
 
-def test_输出映射为空时原样返回():
+def test_输出映射为空时不透传():
     data = {"a": 1, "b": [{"c": 2}]}
-    assert _translate_output(data, {}) is data
+    assert _translate_output(data, {}) == {}
+    assert _translate_output(data, {"a": "  "}) == {}
 
 
 def test_空串映射值不参与白名单_该本体键不出现在结果中():
@@ -168,6 +173,6 @@ def test_补齐对平铺映射无副作用():
 
 
 def test_补齐跳过空值并容忍空映射():
-    assert _complete_mapping({"a.b": "", "c": "z"}) == {"a.b": "", "c": "z"}
+    assert _complete_mapping({"a.b": "", "c": "z"}) == {"c": "z"}
     assert _complete_mapping({}) == {}
     assert _complete_mapping(None) == {}

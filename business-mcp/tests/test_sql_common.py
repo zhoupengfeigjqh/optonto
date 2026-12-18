@@ -85,3 +85,8 @@ def test_strip_trailing_semicolon_only_tail():
 def test_strip_nulls_recurses():
     payload = {"a": None, "b": [{"c": None, "d": 1}], "e": 0}
     assert sql_common.strip_nulls(payload) == {"b": [{"d": 1}], "e": 0}
+
+
+def test_escape_like_escapes_wildcards_and_backslash():
+    assert sql_common.escape_like("100%_\\a") == "100\\%\\_\\\\a"
+    assert sql_common.like_pattern("a%b") == "%a\\%b%"

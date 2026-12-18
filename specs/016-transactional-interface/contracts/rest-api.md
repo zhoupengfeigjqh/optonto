@@ -219,13 +219,19 @@ POST /api/database-connections/onto_material/interfaces/preview
     { "op": "update", "statement": "UPDATE ...", "expect_affected": 1 }
   ],
   "tables": ["inventory", "purchase_record"],
-  "output_count": 1
+  "output_count": 1,
+  "sql": {                               // 2026-12-17：原始落盘配置，供编辑弹窗回显
+    "mode": "script", "tables": ["inventory", "purchase_record"],
+    "params": [], "steps": [], "output_step": 2,
+    "output_columns": [{ "name": "affected_rows", "type": "integer" }]
+  }
 }
 ```
 
 - `mode` 供前端选择详情渲染分支与卡片分组；`steps` 供详情展示（FR-016）；两者均为**新增可选字段**，
   013 的既有解析不受影响；
-- `output_count` 对 script **只统计 `result.items.properties`**，`steps` 不计入输出列数。
+- `output_count` 对 script **只统计 `result.items.properties`**，`steps` 不计入输出列数；
+- `sql` 为 2026-12-17 追加的编辑回显字段（三模式同权），前端编辑事务时从 `sql.steps/output_step/output_columns` 还原草稿，保存仍走 `POST .../interfaces` + `overwrite: true`。
 
 ### 7.2 `GET /api/database-interfaces/summary` 追加
 

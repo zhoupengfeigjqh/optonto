@@ -77,6 +77,9 @@ export default defineConfig({
         // 全部 co-located 单测后登记（章程 III：新增核心逻辑模块必须进门禁）
         'src/components/Design/database-config/InterfacesModal.tsx',
         'src/components/Design/database-config/CreateInterfacesModal.tsx',
+        'src/components/Design/database-config/InterfacePreviewPanel.tsx',
+        // 2026-12-17 接口编辑回显纯逻辑（表/自定义/事务三模式草稿还原），配齐单测后进门禁
+        'src/components/Design/database-config/interface-edit.ts',
         'src/components/Design/database-config/SqlQueryEditor.tsx',
         'src/components/Design/database-config/sql-query.ts',
         // 2026-12-10 自定义 SQL 的零依赖着色输入（词法切分 + 覆盖层，章程 III：抽出即进门禁）
@@ -90,8 +93,12 @@ export default defineConfig({
         'src/components/Design/database-config/TransactionScriptEditor.tsx',
         'src/components/Design/database-config/transaction-script.ts',
         'src/components/Design/database-config/interface-payload.ts',
+        // 2026-12-18 查询接口模糊查询开关控件（表模式 + 自定义 SQL 共用），配齐单测后进门禁
+        'src/components/Design/database-config/QueryOptionsFields.tsx',
         // 2026-12-11 部署合并体检文案（同名丢弃 / 跨字段校验问题），纯函数配齐单测
         'src/components/Design/deploy-merge.ts',
+        // 2026-12-18 聊天轮次切分（删除对话轮次），纯函数配齐单测后进门禁
+        'src/components/Design/conversation-rounds.ts',
       ],
       exclude: ['src/**/*.{test,spec}.{ts,tsx}', 'src/test/**'],
       thresholds: {

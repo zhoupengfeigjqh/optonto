@@ -87,6 +87,51 @@ def test_custom_require_any_accepted_when_valid(tmp_path):
 # ─── interfaces.yaml ────────────────────────────────────────────────────────
 
 
+def test_query_fuzzy_decl_accepted(tmp_path):
+    ok = _query(sql={"connection": "c", "op": "query", "table": "a", "select": ["x"],
+                     "where": ["x"], "fuzzy": True, "fuzzy_fields": ["x"]})
+    assert set(load_interface_decls(_write(tmp_path, [ok]))) == {"query_a"}
+
+
+def test_custom_fuzzy_decl_accepted(tmp_path):
+    ok = _custom()
+    ok["sql"] = {**ok["sql"], "fuzzy": True}
+    assert set(load_interface_decls(_write(tmp_path, [ok]))) == {"query_custom"}
+
+
+def test_fuzzy_must_be_boolean(tmp_path):
+    bad = _query(sql={"connection": "c", "op": "query", "table": "a", "select": ["x"], "fuzzy": "yes"})
+    with pytest.raises(ValueError, match="sql.fuzzy 必须是布尔值"):
+        load_interface_decls(_write(tmp_path, [bad]))
+
+
+def test_fuzzy_only_for_query(tmp_path):
+    bad = _query(name="create_a", sql={"connection": "c", "op": "create", "table": "a",
+                                       "write": ["x"], "select": [], "fuzzy": True})
+    with pytest.raises(ValueError, match="只有查询接口支持模糊查询"):
+        load_interface_decls(_write(tmp_path, [bad]))
+
+
+def test_fuzzy_fields_must_be_subset_of_where(tmp_path):
+    bad = _query(sql={"connection": "c", "op": "query", "table": "a", "select": ["x"],
+                      "where": ["x"], "fuzzy": True, "fuzzy_fields": ["y"]})
+    with pytest.raises(ValueError, match="fuzzy_fields 含未声明的过滤字段"):
+        load_interface_decls(_write(tmp_path, [bad]))
+
+
+def test_script_decl_rejects_fuzzy(tmp_path):
+    decl = _custom(name="tx_a")
+    decl["sql"] = {
+        "connection": "c", "op": "query", "mode": "script", "tables": ["a"],
+        "params": [{"name": "p", "type": "string"}],
+        "steps": [{"op": "update", "statement": "UPDATE a SET x = :p", "expect_affected": 1}],
+        "output_step": 1, "output_columns": [],
+        "fuzzy": True,
+    }
+    with pytest.raises(ValueError, match="事务接口不允许出现 fuzzy"):
+        load_interface_decls(_write(tmp_path, [decl]))
+
+
 def test_missing_file_means_empty(tmp_path):
     assert load_interface_decls(tmp_path / "nope.yaml") == {}
 

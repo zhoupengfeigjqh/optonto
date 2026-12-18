@@ -9,6 +9,7 @@ import { getDeployedOntology } from '@/api/client';
 interface Props {
   ontologyId: string;
   deployedVersion: string;
+  hasVersion?: boolean;
   /** 小尺寸（用于卡片） */
   compact?: boolean;
 }
@@ -26,7 +27,7 @@ const META_FIELDS: Array<[string, string]> = [
 ];
 
 /** 已部署版本标签：绿色可点击，点击弹出已部署本体的基本元数据（不展示完整 YAML） */
-export default function DeployedVersionBadge({ ontologyId, deployedVersion, compact }: Props) {
+export default function DeployedVersionBadge({ ontologyId, deployedVersion, compact, hasVersion = true }: Props) {
   const [meta, setMeta] = useState<Record<string, unknown>>({});
   const [show, setShow] = useState(false);
 
@@ -48,10 +49,10 @@ export default function DeployedVersionBadge({ ontologyId, deployedVersion, comp
     }
   };
 
-  if (!deployedVersion) {
+  if (!hasVersion || !deployedVersion) {
     return (
       <span className={`px-2 py-0.5 text-xs rounded-full bg-gray-500/15 text-gray-400 border border-gray-500/30 ${compact ? '' : ''}`}>
-        未部署
+        {hasVersion ? '未部署' : '待构建'}
       </span>
     );
   }

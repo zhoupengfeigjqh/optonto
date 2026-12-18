@@ -71,6 +71,15 @@ describe('buildTablePayload', () => {
       .toEqual({ payload: null, error: '请至少选择一个操作' });
   });
 
+  it('查询开启模糊查询时下发 fuzzy=true，其它操作不带', () => {
+    const { payload } = buildTablePayload({
+      schemaTable: 'purchase_record', ops: ['query', 'create'], fields,
+      requireMode: 'none', fuzzy: true, overwrite: false,
+    });
+    expect(payload?.ops[0]).toMatchObject({ op: 'query', fuzzy: true });
+    expect(payload?.ops[1]).not.toHaveProperty('fuzzy');
+  });
+
   it('表模式载荷不含 custom/script 的键', () => {
     const { payload } = buildTablePayload({
       schemaTable: 'purchase_record', ops: ['query'], fields, requireMode: 'none', overwrite: false,
@@ -101,6 +110,13 @@ describe('buildCustomPayload', () => {
     });
     expect(payload?.ops[0]).not.toHaveProperty('steps');
     expect(payload?.ops[0]).not.toHaveProperty('table');
+  });
+
+  it('自定义 SQL 开启模糊查询时下发 fuzzy=true（关闭时不下发）', () => {
+    const withFuzzy = buildCustomPayload({ draft: { ...customDraft, fuzzy: true }, overwrite: false });
+    expect(withFuzzy.payload?.ops[0].fuzzy).toBe(true);
+    const without = buildCustomPayload({ draft: customDraft, overwrite: false });
+    expect(without.payload?.ops[0]).not.toHaveProperty('fuzzy');
   });
 
   it('草稿缺失时返回错误', () => {

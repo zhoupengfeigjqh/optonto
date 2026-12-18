@@ -6,7 +6,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import type { DatabaseConnection, TableSchema } from '@/api/database-connections';
+import type { DatabaseConnection, DatabaseInterface, TableSchema } from '@/api/database-connections';
 
 vi.mock('@/api/database-connections', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/database-connections')>();
@@ -22,8 +22,12 @@ vi.mock('@/api/database-connections', async (importOriginal) => {
 
 // 自定义 SQL 编辑器有自己的单测；这里用桩验证「载荷怎么流出去」
 vi.mock('./SqlQueryEditor', () => ({
-  default: ({ onChange }: { onChange: (draft: unknown) => void }) => (
-    <div data-testid="sql-editor">
+  default: ({ onChange, initialDraft, lockName }: {
+    onChange: (draft: unknown) => void;
+    initialDraft?: unknown;
+    lockName?: boolean;
+  }) => (
+    <div data-testid="sql-editor" data-initial={initialDraft ? 'yes' : 'no'} data-locked={lockName ? 'yes' : 'no'}>
       <button onClick={() => onChange({
         toolName: 'query_custom',
         tables: ['purchase_record'],
@@ -39,8 +43,12 @@ vi.mock('./SqlQueryEditor', () => ({
 
 // 事务编辑器同理：只验证「草稿怎么流出去」，编辑器自身另有单测
 vi.mock('./TransactionScriptEditor', () => ({
-  default: ({ onChange }: { onChange: (draft: unknown) => void }) => (
-    <div data-testid="script-editor">
+  default: ({ onChange, initialDraft, lockName }: {
+    onChange: (draft: unknown) => void;
+    initialDraft?: unknown;
+    lockName?: boolean;
+  }) => (
+    <div data-testid="script-editor" data-initial={initialDraft ? 'yes' : 'no'} data-locked={lockName ? 'yes' : 'no'}>
       <button onClick={() => onChange({
         toolName: 'tx_confirm',
         title: '确认到货',
@@ -240,6 +248,20 @@ describe('CreateInterfacesModal — 表模式', () => {
     expect(screen.getByText('先选过滤字段，再设置必填方式')).toBeInTheDocument();
     const selector = document.querySelector('[aria-label="查询必填方式"]')?.closest('.ant-select');
     expect(selector?.className).toContain('ant-select-disabled');
+    expect((screen.getByLabelText('模糊查询') as HTMLInputElement).disabled).toBe(true);
+  });
+
+  it('查询接口开启模糊查询：载荷带 fuzzy=true', async () => {
+    setup();
+    await pickTable();
+    pickColumns('查询参数字段', ['purchaseOrderId']);
+    fireEvent.click(screen.getByLabelText('模糊查询'));
+    fireEvent.click(screen.getByRole('button', { name: '预 览' }));
+    await waitFor(() => expect(api.previewInterfaces).toHaveBeenCalledWith('onto_material', {
+      table: 'purchase_record',
+      ops: [{ op: 'query', params: ['purchaseOrderId'], fuzzy: true }],
+      overwrite: false,
+    }));
   });
 
   it('预览展示入参与必填口径（必传 / 至少传一个）', async () => {
@@ -415,5 +437,119 @@ describe('CreateInterfacesModal — 自定义事务分支', () => {
     await waitFor(() => expect(api.previewInterfaces).toHaveBeenCalledWith('onto_material', {
       table: 'purchase_record', ops: [{ op: 'query' }], overwrite: false,
     }));
+  });
+});
+
+describe('CreateInterfacesModal — 编辑模式', () => {
+  const baseItem: DatabaseInterface = {
+    name: 'query_purchase_record', title: '查询采购记录', description: '',
+    op: 'query', mode: 'table', tables: ['purchase_record'], connection: 'onto_material',
+    param_count: 1, output_count: 1, created_at: '', updated_at: '',
+    inputSchema: { type: 'object' }, outputSchema: { type: 'object' },
+  };
+
+  it('表模式：回显原配置与标题，保存走同名覆盖并带 tool_name/title', async () => {
+    const editTarget: DatabaseInterface = {
+      ...baseItem,
+      sql: {
+        table: 'purchase_record', op: 'query',
+        select: ['purchaseOrderId'], where: ['arrivalQuantity'], require_all: ['arrivalQuantity'],
+      },
+    };
+    setup({ editTarget });
+    expect(await screen.findByText('编辑数据库接口 - query_purchase_record')).toBeInTheDocument();
+    expect(screen.queryByText(/使用自定义 SQL 查询/)).toBeNull();
+    await waitFor(() => expect(api.getTableSchema).toHaveBeenCalledWith('onto_material', 'purchase_record'));
+
+    const titleInput = screen.getByLabelText('接口标题') as HTMLInputElement;
+    expect(titleInput.value).toBe('查询采购记录');
+    expect((screen.getByLabelText('接口名') as HTMLInputElement).disabled).toBe(true);
+    expect(screen.getByText('所选过滤字段全部必传')).toBeInTheDocument();
+
+    const save = screen.getByRole('button', { name: '保存修改' });
+    await waitFor(() => expect(save).not.toBeDisabled());
+    fireEvent.click(save);
+    await waitFor(() => expect(api.createInterfaces).toHaveBeenCalledWith('onto_material', {
+      table: 'purchase_record',
+      ops: [{
+        op: 'query',
+        tool_name: 'query_purchase_record',
+        title: '查询采购记录',
+        params: ['arrivalQuantity'],
+        output_fields: ['purchaseOrderId'],
+        require: { mode: 'all' },
+      }],
+      overwrite: true,
+    }));
+  });
+
+  it('表模式：回显模糊查询开关，保存时原样带回 fuzzy=true', async () => {
+    const editTarget: DatabaseInterface = {
+      ...baseItem,
+      sql: {
+        table: 'purchase_record', op: 'query',
+        select: ['purchaseOrderId'], where: ['arrivalQuantity'],
+        fuzzy: true, fuzzy_fields: ['arrivalQuantity'],
+      },
+    };
+    setup({ editTarget });
+    await waitFor(() => expect(api.getTableSchema).toHaveBeenCalledWith('onto_material', 'purchase_record'));
+    const checkbox = await waitFor(() => {
+      const input = screen.getByLabelText('模糊查询') as HTMLInputElement;
+      expect(input.checked).toBe(true);
+      return input;
+    });
+    expect(checkbox.checked).toBe(true);
+    const save = screen.getByRole('button', { name: '保存修改' });
+    await waitFor(() => expect(save).not.toBeDisabled());
+    fireEvent.click(save);
+    await waitFor(() => expect(api.createInterfaces).toHaveBeenCalledWith('onto_material',
+      expect.objectContaining({
+        ops: [expect.objectContaining({ op: 'query', params: ['arrivalQuantity'], fuzzy: true })],
+        overwrite: true,
+      })));
+  });
+
+  it('自定义 SQL：传入初始草稿并锁定名称，保存固定 overwrite=true', async () => {
+    const editTarget: DatabaseInterface = {
+      ...baseItem,
+      name: 'query_custom', title: '自定义查询', mode: 'custom',
+      sql: { mode: 'custom', tables: ['purchase_record'], statement: 'SELECT 1 AS x FROM purchase_record' },
+    };
+    setup({ editTarget });
+    const editor = await screen.findByTestId('sql-editor');
+    expect(editor.getAttribute('data-initial')).toBe('yes');
+    expect(editor.getAttribute('data-locked')).toBe('yes');
+    expect(screen.queryByText(/使用自定义 SQL 查询/)).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'stub-draft' }));
+    fireEvent.click(screen.getByRole('button', { name: '保存修改' }));
+    await waitFor(() => expect(api.createInterfaces).toHaveBeenCalledWith('onto_material',
+      expect.objectContaining({ overwrite: true })));
+  });
+
+  it('事务：传入初始草稿并锁定名称，写操作修改需二次确认后覆盖保存', async () => {
+    const editTarget: DatabaseInterface = {
+      ...baseItem,
+      name: 'tx_confirm', title: '确认到货', mode: 'script',
+      sql: {
+        mode: 'script', tables: ['purchase_record'], params: [],
+        steps: [{ op: 'update', statement: 'UPDATE purchase_record SET arrivalQuantity = 1', expect_affected: 1 }],
+        output_step: 1, output_columns: [{ name: 'affected_rows', type: 'integer' }],
+      },
+    };
+    setup({ editTarget });
+    const editor = await screen.findByTestId('script-editor');
+    expect(editor.getAttribute('data-initial')).toBe('yes');
+    expect(editor.getAttribute('data-locked')).toBe('yes');
+    expect(screen.queryByText(/使用自定义事务/)).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: '保存修改' }));
+    expect((await screen.findAllByText('确认保存接口修改？')).length).toBeGreaterThan(0);
+    expect(api.createInterfaces).not.toHaveBeenCalled();
+    const buttons = document.querySelectorAll('.ant-modal-confirm-btns button');
+    fireEvent.click(buttons[buttons.length - 1] as HTMLElement);
+    await waitFor(() => expect(api.createInterfaces).toHaveBeenCalledWith('onto_material',
+      expect.objectContaining({ overwrite: true })));
   });
 });

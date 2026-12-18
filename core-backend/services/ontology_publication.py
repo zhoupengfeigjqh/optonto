@@ -4,8 +4,8 @@ import uuid
 from pathlib import Path
 
 from repositories import fs_store
+from version_paths import DEPLOY_FILES
 
-DEPLOY_FILES = ("ontology.yaml", "securities.yaml", "data_engines.yaml")
 STATE = ".publication.json"
 
 

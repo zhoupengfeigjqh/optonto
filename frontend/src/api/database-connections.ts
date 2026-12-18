@@ -181,6 +181,32 @@ export interface JsonSchemaNode {
   items?: JsonSchemaNode;
 }
 
+/** 已落盘的接口原始配置（列表投影的 `sql` 字段，供编辑弹窗回显） */
+export interface DatabaseInterfaceSql {
+  connection?: string;
+  op?: InterfaceOp;
+  mode?: OpMode;
+  /** 表模式 */
+  table?: string;
+  select?: string[];
+  write?: string[];
+  where?: string[];
+  pk?: string[];
+  require_all?: string[];
+  require_any?: string[];
+  /** 查询接口：模糊查询开关（缺省 false）与参与模糊的字符串过滤字段（表模式） */
+  fuzzy?: boolean;
+  fuzzy_fields?: string[];
+  /** 自定义 SQL / 事务 */
+  tables?: string[];
+  statement?: string;
+  params?: SqlParamDeclaration[];
+  /** 事务模式 */
+  steps?: ScriptStepInput[];
+  output_step?: number;
+  output_columns?: SqlColumn[];
+}
+
 /** 一条已保存的接口（列表投影，带 schema 供详情/预览） */
 export interface DatabaseInterface {
   name: string;
@@ -200,6 +226,8 @@ export interface DatabaseInterface {
   updated_at: string;
   /** 已不存在的表（结构性风险，仅当表检查成功时出现；缺省表示未知） */
   missing_tables?: string[];
+  /** 原始落盘配置（编辑回显用；旧响应可能缺省） */
+  sql?: DatabaseInterfaceSql;
   inputSchema: JsonSchemaNode;
   outputSchema: JsonSchemaNode;
 }
@@ -257,6 +285,8 @@ export interface OpInput {
   params?: string[];
   /** 表模式 query：入参必填方式（缺省 none = 全可选）；fields 缺省 = 全部已选过滤字段 */
   require?: { mode: 'none' | 'all' | 'any'; fields?: string[] };
+  /** 查询接口：开启后所有字符串输入参数支持模糊查询（缺省 false） */
+  fuzzy?: boolean;
   /** 表模式：返回列（缺省=全列；显式空数组=不返回行） */
   output_fields?: string[];
   mode?: OpMode;

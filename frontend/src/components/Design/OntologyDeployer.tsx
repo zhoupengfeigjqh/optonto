@@ -16,6 +16,8 @@ import { splitDoc, ALL, KEY_LABELS } from '@/utils/yaml-segments';
 import { formatMergeSkipped, MergeSkipped } from './deploy-merge';
 
 interface Props {
+  hasVersion?: boolean;
+  onVersionChange?: () => Promise<void>;
   ontologyId: string;
   activeTab?: string;
 }
@@ -27,7 +29,7 @@ const STAT_LABELS: Record<string, string> = {
   behaviors: '行为', rules: '规则',
 };
 
-export default function OntologyDeployer({ ontologyId, activeTab }: Props) {
+export default function OntologyDeployer({ ontologyId, activeTab, hasVersion = true, onVersionChange }: Props) {
   const [versions, setVersions] = useState<DeployVersion[]>([]);
   const [version, setVersion] = useState<string>('');
   const [deployedVersion, setDeployedVersion] = useState<string>('');
@@ -157,6 +159,7 @@ export default function OntologyDeployer({ ontologyId, activeTab }: Props) {
             versions/{version}/
           </p>
           <p className="text-text-muted">合并会覆盖该版本的本体、权限和数据引擎配置，已保存的人工修改也会被替换。</p>
+          {!hasVersion && <p>首个完整版本合并后会自动激活，后续版本需手动部署。</p>}
         </div>
       ),
       okText: '确认合并', cancelText: '取消',
@@ -166,7 +169,7 @@ export default function OntologyDeployer({ ontologyId, activeTab }: Props) {
           const res = await saveVersionToDisk(ontologyId, version);
           message.success(res.message);
           // 刷新版本列表：存档状态（archived）与健康标志都来自这里
-          await loadVersions();
+          await Promise.all([loadVersions(), onVersionChange?.()]);
         } catch (e) {
           message.error('合并失败: ' + errorMessage(e));
         } finally {
@@ -197,6 +200,7 @@ export default function OntologyDeployer({ ontologyId, activeTab }: Props) {
           const res = await deployOntology(ontologyId, version);
           message.success(res.message);
           setDeployedVersion(version);
+          await onVersionChange?.();
         } catch (e) {
           message.error('部署失败: ' + errorMessage(e));
         } finally {
@@ -259,7 +263,7 @@ export default function OntologyDeployer({ ontologyId, activeTab }: Props) {
         </div>
       </div>
 
-      <p className="text-text-muted text-xs mb-3">{renderHint()}</p>
+      <p className="text-text-muted text-xs mb-3">{renderHint()}{!hasVersion && '首个完整版本合并后会自动激活，后续版本需手动部署。'}</p>
 
       {loadingVersions || loadingPreview ? (
         <div className="flex items-center justify-center h-64"><Spin /></div>

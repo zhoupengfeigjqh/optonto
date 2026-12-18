@@ -14,6 +14,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from errors import InternalError, InvalidInputError, NotConfiguredError  # noqa: E402
+from llm_utils import ModelConfig  # noqa: E402
 from schemas import FunctionItem, OntologyData, RuleItem  # noqa: E402
 from services.rule_design_generate import (  # noqa: E402
     build_function_context,
@@ -224,6 +225,10 @@ class TestRepair(unittest.TestCase):
 class TestGenerate(unittest.IsolatedAsyncioTestCase):
     """LLM 分支：正常/非 JSON/无 Key/超时/系统异常/无有效条件；且只读不落盘"""
 
+    def setUp(self):
+        self.config = ModelConfig("configured-model", "TEST_KEY", "https://example.test")
+        self.enterContext(patch("services.rule_design_generate.read_model_config", return_value=self.config))
+
     async def _run(self, llm, rule=None):
         with patch("services.rule_design_generate.read_common_functions", return_value=[]), \
                 patch("services.rule_design_generate.llm_json", llm):
@@ -232,11 +237,13 @@ class TestGenerate(unittest.IsolatedAsyncioTestCase):
     async def test_正常生成(self) -> None:
         captured = {}
 
-        async def fake_llm(system, prompt, temperature=0.3):
+        async def fake_llm(system, prompt, temperature=0.3, *, model_config):
+            self.assertIs(model_config, self.config)
             captured["prompt"] = prompt
             return _payload(), "text"
 
         result = await self._run(fake_llm)
+        self.assertEqual(result["model"], self.config.model)
         self.assertIn("rule_design", result)
         self.assertEqual(result["dropped_conditions"], 0)
         self.assertGreaterEqual(result["elapsed_ms"], 0)
@@ -246,7 +253,7 @@ class TestGenerate(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("otherFn", captured["prompt"])
 
     async def test_生成结果无需二次校验_字段来自清单(self) -> None:
-        async def fake_llm(system, prompt, temperature=0.3):
+        async def fake_llm(system, prompt, **kwargs):
             return _payload(groups=[{
                 "combine": "and",
                 "conditions": [_cond(function="sumQty", field="sumNotArrivalQty",
@@ -258,7 +265,7 @@ class TestGenerate(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((condition.function, condition.field, condition.operator), ("sumQty", "sumNotArrivalQty", "lt"))
 
     async def test_非JSON返回400(self) -> None:
-        async def fake_llm(system, prompt, temperature=0.3):
+        async def fake_llm(system, prompt, **kwargs):
             return None, "这不是 JSON"
 
         with self.assertRaises(InvalidInputError) as ctx:
@@ -267,8 +274,8 @@ class TestGenerate(unittest.IsolatedAsyncioTestCase):
 
     async def test_未配置Key返回503(self) -> None:
         """未配置是部署缺配置（调用方没传错参数），故 503 而非 500/400（errors.py 口径）。"""
-        async def fake_llm(system, prompt, temperature=0.3):
-            return None, None
+        async def fake_llm(system, prompt, **kwargs):
+            raise NotConfiguredError("未配置 LLM API Key")
 
         with self.assertRaises(NotConfiguredError) as ctx:
             await self._run(fake_llm)
@@ -278,7 +285,7 @@ class TestGenerate(unittest.IsolatedAsyncioTestCase):
     async def test_超时(self) -> None:
         import asyncio
 
-        async def fake_llm(system, prompt, temperature=0.3):
+        async def fake_llm(system, prompt, **kwargs):
             raise asyncio.TimeoutError()
 
         with self.assertRaises(InvalidInputError) as ctx:
@@ -286,7 +293,7 @@ class TestGenerate(unittest.IsolatedAsyncioTestCase):
         self.assertIn("超时", str(ctx.exception))
 
     async def test_系统异常包装为500(self) -> None:
-        async def fake_llm(system, prompt, temperature=0.3):
+        async def fake_llm(system, prompt, **kwargs):
             raise RuntimeError("network down")
 
         with self.assertRaises(InternalError) as ctx:
@@ -294,7 +301,7 @@ class TestGenerate(unittest.IsolatedAsyncioTestCase):
         self.assertIn("生成失败", str(ctx.exception))
 
     async def test_无有效条件返回400(self) -> None:
-        async def fake_llm(system, prompt, temperature=0.3):
+        async def fake_llm(system, prompt, **kwargs):
             return _payload(groups=[{"combine": "and", "conditions": [_cond(function="otherFn")]}]), "text"
 
         with self.assertRaises(InvalidInputError) as ctx:
@@ -306,7 +313,7 @@ class TestGenerate(unittest.IsolatedAsyncioTestCase):
         import services as services_pkg
         import tempfile
 
-        async def fake_llm(system, prompt, temperature=0.3):
+        async def fake_llm(system, prompt, **kwargs):
             return _payload(), "text"
 
         with tempfile.TemporaryDirectory() as tmp:

@@ -2,7 +2,7 @@
 """MCP 分发器单测（_call_engine_mcp）——引擎唯一形态=MCP，engine_type 已删出 schema。
 
 mcp 客户端连接（_mcp_call_tool）整体打桩——单测只锁定分发器的本责：
-target 校验、输入映射翻译（换名，未映射字段透传）、输出映射翻译（白名单）、错误穿透、
+target 校验、输入输出双向白名单、错误穿透、
 target.headers 鉴权头透传、已删除类型（SQL/HTTP）显式标注的报错兜底。
 """
 import asyncio
@@ -14,7 +14,7 @@ import pytest
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(_REPO_ROOT / "mcp-shared"))
-sys.path.insert(0, str(_REPO_ROOT / "data-engine-mcp"))
+sys.path.insert(0, str(_REPO_ROOT / "data-engine-executor"))
 
 import executor
 
@@ -51,8 +51,7 @@ def test_dispatch_translates_input_and_output(monkeypatch):
 
     assert captured["server_url"] == "http://optonto-business-mcp:8004/mcp"
     assert captured["tool_name"] == "query_raw_materials"
-    # 输入映射：换名，未映射字段原样透传（与 HTTP 型同口径——_translate_input 非白名单）
-    assert captured["arguments"] == {"rawMaterialName": "高强度钢板", "未映射字段": "不进下游"}
+    assert captured["arguments"] == {"rawMaterialName": "高强度钢板"}
     # 输出映射：换名 + 白名单（extra 未映射被丢弃）；出口包统一信封
     assert result == {"success": True, "data": {"材料编号": "RM-001", "单位": "吨"}, "error": None}
 
@@ -80,6 +79,25 @@ def test_execute_behavior_routes_mcp_engine(monkeypatch):
 
     monkeypatch.setattr(executor, "_mcp_call_tool", fake_call)
     result = asyncio.run(executor.execute_behavior(1, "queryRawMaterial", {}))
+    assert result["success"] is True
+
+
+def test_location路径直接读本体跳过id全库扫描(monkeypatch):
+    """入口已校验归属位置时不再全库扫描 id → 名称；直接按位置读本体。"""
+    data = {
+        "behaviors": [{"name": "queryRawMaterial", "params": {}}],
+        "data_engines": [_de()],
+    }
+    monkeypatch.setattr(executor.data_store, "load_ontology_data_by_id",
+                        lambda *_: pytest.fail("不应触发 id 全库扫描"))
+    monkeypatch.setattr(executor.data_store, "load_ontology_data", lambda sc, on: data)
+
+    async def fake_call(server_url, tool_name, arguments, headers=None):
+        return {}
+
+    monkeypatch.setattr(executor, "_mcp_call_tool", fake_call)
+    result = asyncio.run(executor.execute_behavior(
+        "1", "queryRawMaterial", {}, location=("生产调度", "原材料采购和库存")))
     assert result["success"] is True
 
 
@@ -133,7 +151,7 @@ def test_正常白名单过滤不误报零命中(monkeypatch, caplog):
     monkeypatch.setattr(executor, "_mcp_call_tool", fake_call)
     with caplog.at_level(logging.WARNING):
         asyncio.run(executor._call_engine_mcp(_de(), {}))          # 部分命中
-        asyncio.run(executor._call_engine_mcp(_de(output_mapping={}), {}))  # 无映射：原样返回
+        assert asyncio.run(executor._call_engine_mcp(_de(output_mapping={}), {}))["data"] == {}
     assert "输出映射未命中任何字段" not in caplog.text
 
 
@@ -201,12 +219,119 @@ def test_duplicate_binding_never_dispatches_first_engine(monkeypatch):
     monkeypatch.setattr(executor, "_mcp_call_tool", lambda *_a, **_kw: pytest.fail("unexpected dispatch"))
     with pytest.raises(ValueError, match="多个数据引擎"):
         asyncio.run(executor.execute_behavior("1", "queryRawMaterial", {}))
+    with pytest.raises(ValueError, match="多个数据引擎"):
+        asyncio.run(executor.execute_engine("1", "second", {}))
+
+
+@pytest.mark.parametrize("entry", [executor.execute_behavior, executor.execute_engine])
+def test_both_entries_enforce_contract_and_mapping(monkeypatch, entry):
+    engine = _de(input_mapping={}, output_mapping={})
+    behavior = {"name": engine["behavior_name"], "params": {}, "response": {}}
+    data = {"behaviors": [behavior], "data_engines": [engine]}
+    monkeypatch.setattr(executor.data_store, "load_ontology_data_by_id", lambda _: (data, "s", "o"))
+    calls = []
+
+    async def fake_call(server_url, tool_name, arguments, headers=None):
+        calls.append(arguments)
+        return {"rows": [{"count": 0, "extra": 123, "private": True}]}
+
+    monkeypatch.setattr(executor, "_mcp_call_tool", fake_call)
+    name = engine["behavior_name"] if entry == executor.execute_behavior else engine["name"]
+
+    def call(params):
+        return asyncio.run(entry("1", name, params))["data"]
+
+    assert call({}) == {}
+    assert call({"ignored": 1}) == {}
+    assert calls == [{}, {}]
+    spec = {"type": "array", "items": {"type": "object", "properties": {
+        "qty": {"type": "integer", "required": True}, "note": {"type": "string"},
+    }}}
+    behavior["params"] = {"lines": {**spec, "required": True}, "active": {"type": "boolean"}}
+    behavior["response"] = {"result": spec}
+    params = {"lines": [{"qty": 0, "note": "not mapped", "hidden": 3}], "active": False, "extra": 42}
+    with pytest.raises(ValueError, match="lines"):
+        call(params)
+    engine["input_mapping"] = {"lines[*].qty": "items[*].count", "lines[*].hidden": "items[*].private",
+                               "active": "enabled", "extra": "other"}
+    engine["output_mapping"] = {"result[*].qty": "rows[*].count", "result[*].hidden": "rows[*].private"}
+    with pytest.raises(ValueError, match="qty"):
+        call({"lines": [{}]})
+    with pytest.raises(ValueError, match="type"):
+        call({"lines": [{"qty": "bad"}]})
+    assert len(calls) == 2
+    # 返回只按 output_mapping 白名单换名/丢弃未映射字段：映射了但行为 response 没声明的 hidden 也保留
+    assert call(params) == {"result": [{"qty": 0, "hidden": True}]}
+    assert calls[-1] == {"items": [{"count": 0}], "enabled": False}
+    # 不按行为 response 契约校验/裁剪：类型不符（期望 integer 实际 bool）不报错
+    engine["output_mapping"] = {"result[*].qty": "rows[*].private"}
+    assert call(params) == {"result": [{"qty": True}]}
 
 
 def test_whitespace_target_is_not_callable(monkeypatch):
     monkeypatch.setattr(executor, "_mcp_call_tool", lambda *_a, **_kw: pytest.fail("unexpected dispatch"))
     with pytest.raises(ValueError, match="server_url"):
         asyncio.run(executor._call_engine_mcp(_de(target={"server_url": " ", "tool_name": "tool"}), {}))
+
+
+def test_blank_optional_params_skip_contract_check(monkeypatch):
+    """非必填留空（空串/空对象）不触发 enum/pattern，也不下发下游；必填空串仍拦。"""
+    engine = _de(
+        name="查询设备", behavior_name="QueryDevice",
+        input_mapping={"deviceId": "device_id", "deviceType": "device_type",
+                       "status": "status", "filters": "filters"},
+        output_mapping={},
+    )
+    behavior = {
+        "name": "QueryDevice",
+        "related_concept": "Device",
+        "params": {
+            "deviceId": {"type": "string", "required": False},
+            "deviceType": {"type": "string", "required": False},
+            "status": {"type": "string", "required": False},
+            "filters": {"type": "object", "required": False,
+                        "properties": {"keyword": {"type": "string"}}},
+        },
+        "response": {},
+    }
+    concepts = [{
+        "name": "Device",
+        "attributes": [
+            {"name": "deviceId", "constraint": {"pattern": "^[A-Za-z0-9-]{1,32}$"}},
+            {"name": "deviceType", "constraint": {"enum": ["堆垛机", "输送机"]}},
+            {"name": "status", "constraint": {"enum": ["停机", "运行", "维护"]}},
+        ],
+    }]
+    data = {"behaviors": [behavior], "concepts": concepts, "data_engines": [engine]}
+    monkeypatch.setattr(executor.data_store, "load_ontology_data_by_id", lambda _: (data, "s", "o"))
+    calls = []
+
+    async def fake_call(server_url, tool_name, arguments, headers=None):
+        calls.append(arguments)
+        return {}
+
+    monkeypatch.setattr(executor, "_mcp_call_tool", fake_call)
+
+    # 全部留空：不触发 enum/pattern，空字段不下发下游
+    asyncio.run(executor.execute_behavior("1", "QueryDevice", {
+        "deviceId": "", "deviceType": "", "status": "", "filters": {}}))
+    assert calls[-1] == {}
+
+    # 已填写的合法值照常校验并下发；留空的字段不下发
+    asyncio.run(executor.execute_behavior("1", "QueryDevice", {
+        "deviceId": "DEV-001", "deviceType": "堆垛机", "status": ""}))
+    assert calls[-1] == {"device_id": "DEV-001", "device_type": "堆垛机"}
+
+    # 非法值仍拦
+    with pytest.raises(ValueError, match="pattern"):
+        asyncio.run(executor.execute_behavior("1", "QueryDevice", {"deviceId": "DEV_001"}))
+    with pytest.raises(ValueError, match="enum"):
+        asyncio.run(executor.execute_behavior("1", "QueryDevice", {"deviceType": "堆垛机 "}))
+
+    # 必填字段为空串仍拦（minLength）
+    behavior["params"]["deviceId"]["required"] = True
+    with pytest.raises(ValueError, match="不符合契约"):
+        asyncio.run(executor.execute_behavior("1", "QueryDevice", {"deviceId": ""}))
 
 
 @pytest.mark.parametrize("scope", ["disable", ["disable"], ["team"]])

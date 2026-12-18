@@ -1,9 +1,9 @@
 'use client';
 
 import { errorMessage } from '@/lib/values';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { PlusOutlined, FolderOutlined, EditOutlined, DeleteOutlined } from '@ant-design/icons';
-import { message, Button, Empty } from 'antd';
+import { message, Button, Empty, Spin } from 'antd';
 import {
   getScenarios, createScenario, updateScenario,
   getOntologies, createOntology, updateOntology, deleteOntology,
@@ -11,6 +11,7 @@ import {
   Scenario, Ontology,
 } from '@/api/client';
 import DeployedVersionBadge from '@/components/DeployedVersionBadge';
+import { hasVersion } from '@/api/ontologies';
 import HomeDialogs from './home-dialogs';
 
 export default function HomePage() {
@@ -19,6 +20,9 @@ export default function HomePage() {
   const [selectedScenarioId, setSelectedScenarioId] = useState<string | null>(null);
   const [ontologies, setOntologies] = useState<Ontology[]>([]);
   const [ontoCounts, setOntoCounts] = useState<Record<string, {concepts:number; object_relations:number; behaviors:number; rules:number}>>({});
+  // 已加载完成的场景 id：与 selectedScenarioId 不一致即处于切换加载态（点击后首帧立即生效）
+  const [loadedScenarioId, setLoadedScenarioId] = useState<string | null>(null);
+  const loadSeqRef = useRef(0);
 
   // Dialogs
   const [showNewScenario, setShowNewScenario] = useState(false);
@@ -52,14 +56,26 @@ export default function HomePage() {
     }
   };
 
-  const loadOntologies = async () => {
-    if (!selectedScenarioId) return;
+  const loadOntologies = async (scenarioId?: string, opts: { clear?: boolean } = {}) => {
+    const target = scenarioId ?? selectedScenarioId;
+    if (!target) return;
+    const seq = ++loadSeqRef.current;
+    if (opts.clear) {
+      setOntologies([]);
+      setOntoCounts({});
+      setLoadedScenarioId(null);
+    }
     try {
-      const list = await getOntologies(selectedScenarioId);
+      const list = await getOntologies(target);
+      if (seq !== loadSeqRef.current) return;
+      // 列表先展示卡片，统计在后台异步补齐（卡片统计位先占位），避免等所有本体数据返回才显示
       setOntologies(list);
-      const dataList = await Promise.allSettled(list.map(o => getOntologyData(o.id)));
+      setLoadedScenarioId(target);
+      const available = list.filter(hasVersion);
+      const dataList = await Promise.allSettled(available.map(o => getOntologyData(o.id)));
+      if (seq !== loadSeqRef.current) return;
       const counts: Record<string, {concepts:number; object_relations:number; behaviors:number; rules:number}> = {};
-      list.forEach((o, i) => {
+      available.forEach((o, i) => {
         const r = dataList[i];
         if (r.status === 'fulfilled') {
           const d = r.value;
@@ -75,14 +91,31 @@ export default function HomePage() {
       });
       setOntoCounts(counts);
     } catch (e) {
+      if (seq !== loadSeqRef.current) return;
+      setOntologies([]);
+      setOntoCounts({});
+      setLoadedScenarioId(target);
       message.error('加载本体列表失败: ' + errorMessage(e));
     }
   };
 
   useEffect(() => { loadScenarios(); }, []);
-  useEffect(() => { loadOntologies(); }, [selectedScenarioId]);
+  useEffect(() => {
+    if (!selectedScenarioId) {
+      setOntologies([]);
+      setOntoCounts({});
+      setLoadedScenarioId(null);
+      return;
+    }
+    loadOntologies(selectedScenarioId, { clear: true });
+    return () => {
+      // 场景切换/卸载时作废旧请求：晚到的旧场景响应不得覆盖当前场景
+      loadSeqRef.current += 1;
+    };
+  }, [selectedScenarioId]);
 
   const selectedScenario = scenarios.find(s => s.id === selectedScenarioId);
+  const isScenarioSwitching = !!selectedScenarioId && loadedScenarioId !== selectedScenarioId;
 
   // ── New Scenario ──
   const handleCreateScenario = async () => {
@@ -263,7 +296,12 @@ export default function HomePage() {
               </div>
 
               {/* Ontology card list */}
-              {ontologies.length === 0 ? (
+              {isScenarioSwitching ? (
+                <div role="status" className="flex flex-col items-center justify-center gap-3 py-20 text-text-muted text-sm">
+                  <Spin />
+                  <span>加载中...</span>
+                </div>
+              ) : ontologies.length === 0 ? (
                 <Empty
                   description={<span className="text-text-muted">该业务场景下暂无本体</span>}
                   className="mt-20"
@@ -287,7 +325,7 @@ export default function HomePage() {
                             </a>
                           </h3>
                           <div className="relative shrink-0">
-                            <DeployedVersionBadge ontologyId={onto.id} deployedVersion={onto.deployed_version || ''} compact />
+                            <DeployedVersionBadge ontologyId={onto.id} hasVersion={hasVersion(onto)} deployedVersion={onto.deployed_version || ''} compact />
                           </div>
                         </div>
                         <div className="relative flex shrink-0">
@@ -323,20 +361,20 @@ export default function HomePage() {
                       {onto.creator && (
                         <p className="text-text-muted text-xs mb-3">创建人: {onto.creator}</p>
                       )}
-                      <div className="flex flex-nowrap gap-1 text-xs">
+                      {hasVersion(onto) && <div className="flex flex-nowrap gap-1 text-xs">
                         <span className="px-1.5 py-0.5 rounded bg-accent-blue/10 text-accent-blue whitespace-nowrap">
-                          Concept:{ontoCounts[onto.id]?.concepts ?? 0}
+                          Concept:{ontoCounts[onto.id]?.concepts ?? '…'}
                         </span>
                         <span className="px-1.5 py-0.5 rounded bg-accent-purple/10 text-accent-purple whitespace-nowrap">
-                          ObjectRelation:{ontoCounts[onto.id]?.object_relations ?? 0}
+                          ObjectRelation:{ontoCounts[onto.id]?.object_relations ?? '…'}
                         </span>
                         <span className="px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-400 whitespace-nowrap">
-                          Rule:{ontoCounts[onto.id]?.rules ?? 0}
+                          Rule:{ontoCounts[onto.id]?.rules ?? '…'}
                         </span>
                         <span className="px-1.5 py-0.5 rounded bg-accent-green/10 text-accent-green whitespace-nowrap">
-                          Action:{ontoCounts[onto.id]?.behaviors ?? 0}
+                          Action:{ontoCounts[onto.id]?.behaviors ?? '…'}
                         </span>
-                      </div>
+                      </div>}
                     </div>
                   ))}
                 </div>

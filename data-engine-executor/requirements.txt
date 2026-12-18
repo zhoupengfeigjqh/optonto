@@ -3,3 +3,4 @@ uvicorn>=0.34.0
 starlette>=0.41.0
 PyYAML>=6.0
 httpx>=0.28.0
+jsonschema>=4.20,<5

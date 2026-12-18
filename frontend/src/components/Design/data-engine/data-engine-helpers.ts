@@ -166,7 +166,8 @@ export function buildConnectFormValues(
     const targetKey = inputMapping[k] || k;
     const targetSpec = targetParams[targetKey];
     if (isRecord(targetSpec)) {
-      required[k] = targetSpec.required !== false;
+      // JSON Schema 语义：只有出现在 `required` 里的字段才是必填，缺省即可选
+      required[k] = targetSpec.required === true;
     }
     if (typeof v === 'string') {
       params[k] = '';

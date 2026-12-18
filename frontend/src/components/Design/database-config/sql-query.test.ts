@@ -7,6 +7,7 @@ import { describe, it, expect } from 'vitest';
 import {
   buildCustomOp,
   defaultToolName,
+  formatParamsText,
   parseParamsText,
   parseSampleValues,
   sqlPayload,
@@ -138,6 +139,11 @@ describe('buildCustomOp', () => {
     expect(op?.require).toEqual({ mode: 'any', fields: ['p', 'q'] });
   });
 
+  it('开启模糊查询时下发 fuzzy=true，关闭时不下发', () => {
+    expect(buildCustomOp({ ...draft, fuzzy: true }).op?.fuzzy).toBe(true);
+    expect(buildCustomOp(draft).op?.fuzzy).toBeUndefined();
+  });
+
   it('无 # any 组时不下发 require（保持存量载荷）', () => {
     expect(buildCustomOp(draft).op?.require).toBeUndefined();
   });
@@ -153,5 +159,36 @@ describe('sqlPayload', () => {
   it('校验/探测共用最小载荷（语句去首尾空格）', () => {
     expect(sqlPayload({ tables: ['a'], statement: ' select 1 ', params: [] }))
       .toEqual({ tables: ['a'], statement: 'select 1', params: [] });
+  });
+});
+
+describe('formatParamsText', () => {
+  it('输出 name:type[:required] 与 # any 指令，可被 parseParamsText 原样解析', () => {
+    const params = [
+      { name: 'a', type: 'string' as const, required: true },
+      { name: 'b', type: 'integer' as const },
+    ];
+    const text = formatParamsText(params, ['a', 'b']);
+    expect(text).toBe('a:string:required\nb:integer\n# any: a, b');
+    expect(parseParamsText(text)).toEqual({
+      params: [
+        { name: 'a', type: 'string', required: true },
+        { name: 'b', type: 'integer' },
+      ],
+      requireAny: ['a', 'b'],
+      error: null,
+    });
+    expect(formatParamsText([])).toBe('');
+  });
+});
+
+describe('buildCustomOp — 标题', () => {
+  it('标题非空时写入 title；空标题不下发（由后端缺省）', () => {
+    const draft = {
+      toolName: 'query_custom', tables: ['a'], statement: 'SELECT 1', params: [],
+      requireAny: [], sampleValues: {}, outputColumns: [{ name: 'x', type: 'string' }],
+    };
+    expect(buildCustomOp({ ...draft, title: ' 汇总 ' }).op?.title).toBe('汇总');
+    expect(buildCustomOp({ ...draft, title: '   ' }).op?.title).toBeUndefined();
   });
 });

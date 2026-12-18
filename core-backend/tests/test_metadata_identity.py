@@ -102,6 +102,16 @@ class IdentityCase(unittest.TestCase):
         got = [o["ontology_name"] for o in metadata.list_ontologies_by_scenario("场景甲")]
         self.assertEqual(got, ["一本"])
 
+    def test_meta缓存随写入失效_场景更新立即可见(self) -> None:
+        self.write_scenario("场景甲", sid=1)
+        self.write_ontology("场景甲", "一本", oid=1, sid=1)
+        self.assertEqual(metadata.list_ontologies_by_scenario("场景甲")[0]["ontology_name"], "一本")
+        metadata.update_scenario("1", description="新描述")
+        self.assertEqual(metadata.get_scenario_by_id("1")["description"], "新描述")
+        metadata.update_ontology("1", description="本体新描述")
+        rows = metadata.list_ontologies_by_scenario("场景甲")
+        self.assertEqual(rows[0]["description"], "本体新描述")
+
     # ─── 身份回刷（改名/部署）─────────────────────────────────────────────────
     def test_回刷身份_metadata(self) -> None:
         # 目录已按新名/新场景就位，但 metadata 还是旧值（模拟改名后未刷新的状态）

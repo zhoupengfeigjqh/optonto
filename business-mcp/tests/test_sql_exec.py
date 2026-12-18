@@ -177,6 +177,53 @@ def test_require_groups_absent_keeps_filters_optional(monkeypatch):
     assert log[0][0] == "SELECT `x`, `y` FROM `a` LIMIT %s"
 
 
+# ─── 模糊查询（2026-12-18）─────────────────────────────────────────────────
+
+FUZZY_QUERY = {"name": "query_fuzzy", "sql": {
+    "connection": "c", "op": "query", "table": "a", "select": ["x", "y"],
+    "where": ["x", "y"], "fuzzy": True, "fuzzy_fields": ["x"],
+}}
+
+
+def test_fuzzy_query_uses_like_for_string_fields_only(monkeypatch):
+    """只有声明在 fuzzy_fields 里的字符串列走 LIKE；其余过滤列保持等值。"""
+    log, _ = stub(monkeypatch, responses=[[{"x": "ab", "y": 1}]])
+    payload = sql_exec.execute(FUZZY_QUERY, {"x": "a", "y": 1}, "/cfg")
+    statement, params = log[0]
+    assert statement == (
+        "SELECT `x`, `y` FROM `a` WHERE `x` LIKE %s AND `y` = %s LIMIT %s")
+    assert params == ["%a%", 1, 100]
+    assert payload["success"] is True
+
+
+def test_fuzzy_query_escapes_like_wildcards(monkeypatch):
+    log, _ = stub(monkeypatch)
+    sql_exec.execute(FUZZY_QUERY, {"x": "a%b_c\\d"}, "/cfg")
+    _, params = log[0]
+    assert params == ["%a\\%b\\_c\\\\d%", 100]
+
+
+def test_fuzzy_query_skips_empty_string_filter(monkeypatch):
+    """空串按未传处理：跳过条件，不能变成 LIKE '%%' 匹配所有行。"""
+    log, _ = stub(monkeypatch)
+    sql_exec.execute(FUZZY_QUERY, {"x": "", "y": 2}, "/cfg")
+    statement, params = log[0]
+    assert statement == "SELECT `x`, `y` FROM `a` WHERE `y` = %s LIMIT %s"
+    assert params == [2, 100]
+
+
+def test_fuzzy_require_all_treats_empty_string_as_missing(monkeypatch):
+    log, _ = stub(monkeypatch)
+    decl = {"name": "query_fuzzy_required", "sql": {
+        **FUZZY_QUERY["sql"], "require_all": ["x"],
+    }}
+    payload = sql_exec.execute(decl, {"x": ""}, "/cfg")
+    assert payload["success"] is False
+    assert payload["error"]["code"] == "400"
+    assert "缺少必填过滤参数" in payload["error"]["message"]
+    assert log == []
+
+
 # ─── 新增 / 修改 / 删除 ────────────────────────────────────────────────────
 
 

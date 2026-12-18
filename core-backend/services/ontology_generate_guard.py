@@ -48,6 +48,43 @@ def _names(data: OntologyData) -> set[str]:
     return {c.name for c in data.concepts if c.name}
 
 
+def _reference_view(data: OntologyData, peer_shards: list[OntologyData] | None) -> OntologyData:
+    """合并当前分片与同版本兄弟分片的可引用定义（概念/行为/函数），供跨分片引用解析。
+
+    只扩展引用池，不参与本分片的逐项校验：``data`` 与关系节仍保持当前分片内容，
+    避免把兄弟分片的条目重复校验、或触发跨分片的重复/冲突误报。
+    """
+    if not peer_shards:
+        return data
+
+    concepts = list(data.concepts)
+    concept_names = {c.name for c in concepts if c.name}
+    behaviors = list(data.behaviors)
+    behavior_names = {b.name for b in behaviors if b.name}
+    functions = list(data.functions)
+    function_names = {f.name for f in functions if f.name}
+
+    for peer in peer_shards:
+        for concept in peer.concepts:
+            if concept.name and concept.name not in concept_names:
+                concepts.append(concept)
+                concept_names.add(concept.name)
+        for behavior in peer.behaviors:
+            if behavior.name and behavior.name not in behavior_names:
+                behaviors.append(behavior)
+                behavior_names.add(behavior.name)
+        for function in peer.functions:
+            if function.name and function.name not in function_names:
+                functions.append(function)
+                function_names.add(function.name)
+
+    return data.model_copy(update={
+        "concepts": concepts,
+        "behaviors": behaviors,
+        "functions": functions,
+    })
+
+
 def _check(errors: list[str], fn, *args, **kwargs) -> None:
     """执行单项校验，捕获 ``InvalidInputError`` 收集文案（不中断后续检查）。"""
     try:
@@ -56,9 +93,9 @@ def _check(errors: list[str], fn, *args, **kwargs) -> None:
         errors.append(str(e))
 
 
-def _check_concepts(data: OntologyData, errors: list[str]) -> None:
+def _check_concepts(data: OntologyData, lookup: OntologyData, errors: list[str]) -> None:
     seen: set[str] = set()
-    effective = effective_map(data.concepts)
+    effective = effective_map(lookup.concepts)
     for concept in data.concepts:
         if not concept.name:
             errors.append("概念缺少 name")
@@ -68,8 +105,8 @@ def _check_concepts(data: OntologyData, errors: list[str]) -> None:
         seen.add(concept.name)
 
         _check(errors, validate_status_attribute, concept.attributes)
-        _check(errors, validate_sub_class_of, concept, data)
-        _check(errors, validate_restrictions, concept, data)
+        _check(errors, validate_sub_class_of, concept, lookup)
+        _check(errors, validate_restrictions, concept, lookup)
 
         parent = (concept.sub_class_of or "").strip()
         if parent:
@@ -97,9 +134,9 @@ def _check_concepts(data: OntologyData, errors: list[str]) -> None:
                 )
 
 
-def _check_concept_relations(data: OntologyData, errors: list[str]) -> None:
+def _check_concept_relations(data: OntologyData, lookup: OntologyData, errors: list[str]) -> None:
     for relation in data.concept_relations:
-        _check(errors, validate_concept_relation, relation, data, exclude_name=relation.name)
+        _check(errors, validate_concept_relation, relation, lookup, exclude_name=relation.name)
         if relation.relation_type != "SubClassOf":
             continue
         if not (relation.source_attr and relation.target_attr):
@@ -112,9 +149,9 @@ def _check_concept_relations(data: OntologyData, errors: list[str]) -> None:
             errors.append(f"概念关系 {relation.name}：SubClassOf 的 name 必须固定为 {expected}")
 
 
-def _check_object_relations(data: OntologyData, errors: list[str]) -> None:
+def _check_object_relations(data: OntologyData, lookup: OntologyData, errors: list[str]) -> None:
     for relation in data.object_relations:
-        _check(errors, validate_object_relation, relation, data)
+        _check(errors, validate_object_relation, relation, lookup)
         if not (relation.source_attr and relation.target_attr):
             errors.append(
                 f"对象关系 {relation.name}：必须同时填写 source_attr / target_attr"
@@ -124,7 +161,7 @@ def _check_object_relations(data: OntologyData, errors: list[str]) -> None:
         _check(
             errors,
             validate_link_attributes,
-            data,
+            lookup,
             relation.source,
             relation.target,
             relation.source_attr,
@@ -146,15 +183,15 @@ def _check_object_relations(data: OntologyData, errors: list[str]) -> None:
             errors.append(f"对象关系 {relation.name}：Symmetric 与 Asymmetric 不得同选")
 
 
-def _check_behaviors(data: OntologyData, errors: list[str]) -> None:
-    concept_names = _names(data)
-    effective = effective_map(data.concepts)
+def _check_behaviors(data: OntologyData, lookup: OntologyData, errors: list[str]) -> None:
+    concept_names = _names(lookup)
+    effective = effective_map(lookup.concepts)
     for behavior in data.behaviors:
         if not behavior.related_concept:
             errors.append(f"行为 {behavior.name}：缺少关联概念（related_concept）")
         elif behavior.related_concept not in concept_names:
             errors.append(f"行为 {behavior.name}：关联概念不存在 {behavior.related_concept}")
-        _check(errors, validate_behavior_status, behavior, data)
+        _check(errors, validate_behavior_status, behavior, lookup)
         _check(errors, validate_op_type, behavior)
         _check(errors, validate_behavior_response, behavior)
 
@@ -162,7 +199,6 @@ def _check_behaviors(data: OntologyData, errors: list[str]) -> None:
             ra.attribute.name: (ra.attribute.type or "")
             for ra in effective.get(behavior.related_concept, [])
         }
-        required_count = 0
         for param_name, spec in (behavior.params or {}).items():
             if param_name not in attrs:
                 errors.append(
@@ -170,16 +206,13 @@ def _check_behaviors(data: OntologyData, errors: list[str]) -> None:
                 )
                 continue
             if isinstance(spec, dict):
-                if bool(spec.get("required")):
-                    required_count += 1
                 declared = str(spec.get("type") or "")
                 if declared and attrs[param_name] and declared != attrs[param_name]:
                     errors.append(
                         f"行为 {behavior.name}：参数「{param_name}」类型为 {declared}，"
                         f"与概念属性类型 {attrs[param_name]} 不一致"
                     )
-        if behavior.op_type == "query" and required_count == 0:
-            errors.append(f"行为 {behavior.name}：query 行为至少要有一个 required 参数")
+        # query 行为允许全选填（条件均不填时返回全量清单），不强制至少一个 required。
 
 
 def _check_response_spec(function_name: str, spec, path: str, errors: list[str]) -> None:
@@ -206,8 +239,8 @@ def _check_function_response(function_name: str, response: dict, errors: list[st
         _check_response_spec(function_name, spec, str(field_name), errors)
 
 
-def _check_functions(data: OntologyData, errors: list[str]) -> None:
-    concept_names = _names(data)
+def _check_functions(data: OntologyData, lookup: OntologyData, errors: list[str]) -> None:
+    concept_names = _names(lookup)
     seen: set[str] = set()
     for function in data.functions:
         if not function.name:
@@ -240,11 +273,11 @@ def _check_functions(data: OntologyData, errors: list[str]) -> None:
             )
 
 
-def _check_rules(data: OntologyData, errors: list[str]) -> None:
-    behaviors = {b.name for b in data.behaviors if b.name}
-    query_behaviors = {b.name for b in data.behaviors if b.name and b.op_type == "query"}
+def _check_rules(data: OntologyData, lookup: OntologyData, errors: list[str]) -> None:
+    behaviors = {b.name for b in lookup.behaviors if b.name}
+    query_behaviors = {b.name for b in lookup.behaviors if b.name and b.op_type == "query"}
     common = {str(cf.get("name")) for cf in read_common_functions() if isinstance(cf, dict)}
-    available = {f.name for f in data.functions if f.name} | common
+    available = {f.name for f in lookup.functions if f.name} | common
 
     for rule in data.rules:
         if not rule.behavior:
@@ -254,7 +287,7 @@ def _check_rules(data: OntologyData, errors: list[str]) -> None:
 
         if not rule.related_functions:
             errors.append(f"规则 {rule.name}：必须至少关联一个函数（本体函数或公共函数）")
-        _check(errors, validate_related_functions, rule, data, extra_available=common)
+        _check(errors, validate_related_functions, rule, lookup, extra_available=common)
         for name in rule.related_functions or []:
             if name not in available:
                 errors.append(f"规则 {rule.name}：关联函数不存在 {name}")
@@ -268,18 +301,27 @@ def _check_rules(data: OntologyData, errors: list[str]) -> None:
                 errors.append(f"规则 {rule.name}：data_supplements 只能引用 query 行为，{name} 不满足")
 
 
-def validate_generated_ontology(data: OntologyData) -> None:
+def validate_generated_ontology(
+    data: OntologyData,
+    peer_shards: list[OntologyData] | None = None,
+) -> None:
     """校验 AI 生成的需求分片；不通过时抛 ``InvalidInputError``（→ 400）。
 
     逐节检查，全部问题一次性回报（最多 ``MAX_REPORTED`` 条）。
+
+    ``peer_shards`` 是同本体、同版本下已生成的其他分片（如概念汇总），
+    仅作为引用解析上下文：关系/行为/函数/规则里对概念、行为、函数的引用
+    允许命中兄弟分片，避免按「关系汇总」「行为汇总」等拆分文档生成时
+    被误判为悬空引用。当前分片自身的约束仍按原口径严格校验。
     """
+    lookup = _reference_view(data, peer_shards)
     errors: list[str] = []
-    _check_concepts(data, errors)
-    _check_concept_relations(data, errors)
-    _check_object_relations(data, errors)
-    _check_behaviors(data, errors)
-    _check_functions(data, errors)
-    _check_rules(data, errors)
+    _check_concepts(data, lookup, errors)
+    _check_concept_relations(data, lookup, errors)
+    _check_object_relations(data, lookup, errors)
+    _check_behaviors(data, lookup, errors)
+    _check_functions(data, lookup, errors)
+    _check_rules(data, lookup, errors)
     if not errors:
         return
     detail = "；".join(errors[:MAX_REPORTED])

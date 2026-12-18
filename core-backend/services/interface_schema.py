@@ -51,6 +51,8 @@ def source_tables(sql: dict) -> list[str]:
 # ─── 类型映射（data-model §3 / §3.1）─────────────────────────────────────────
 
 _STRING_TYPES = frozenset({"char", "varchar", "tinytext", "text", "mediumtext", "longtext"})
+# 模糊查询只支持字符串列（enum 的取值本身是字符串，也按字符串处理；decimal/date 等不参与）
+_FUZZY_TYPES = _STRING_TYPES | frozenset({"enum"})
 _INT_TYPES = frozenset({"tinyint", "smallint", "mediumint", "int", "integer", "bigint"})
 _DECIMAL_TYPES = frozenset({"decimal", "numeric"})
 _FLOAT_TYPES = frozenset({"float", "double", "real"})
@@ -147,6 +149,20 @@ def json_schema_of_column(column: dict) -> dict:
     return schema
 
 
+def is_fuzzy_column(column: dict) -> bool:
+    """该列是否支持模糊查询（仅字符串类列；数值/日期/小数等仍走精确匹配）。"""
+    return str(column.get("data_type") or "").strip().lower() in _FUZZY_TYPES
+
+
+def normalize_fuzzy(value) -> bool:
+    """模糊查询开关：缺省 False，显式传值必须是布尔（避免「"false"」这类字符串被当成真）。"""
+    if value is None:
+        return False
+    if not isinstance(value, bool):
+        raise InvalidInputError("模糊查询开关必须是布尔值")
+    return value
+
+
 def json_schema_of_type_code(type_code) -> dict:
     """探测结果的驱动类型码 → JSON Schema（与 ``json_schema_of_column`` 分开，避免误用）。"""
     try:
@@ -217,8 +233,16 @@ def _affected_rows_schema() -> dict:
 
 
 def _input_schema(op: str, fields: list[str], by_name: dict, required: list[str],
-                  require_any: list[str] | None = None) -> dict:
-    properties = {name: json_schema_of_column(by_name[name]) for name in fields}
+                  require_any: list[str] | None = None,
+                  fuzzy_fields: list[str] | None = None) -> dict:
+    fuzzy = set(fuzzy_fields or [])
+    properties: dict = {}
+    for name in fields:
+        prop = json_schema_of_column(by_name[name])
+        if name in fuzzy:
+            note = "模糊匹配（包含）"
+            prop["description"] = f"{prop['description']}；{note}" if prop.get("description") else note
+        properties[name] = prop
     if op == "query":
         properties["limit"] = {"type": "integer", "minimum": 1, "maximum": MAX_ROWS, "default": DEFAULT_LIMIT}
         properties["offset"] = {"type": "integer", "minimum": 0, "default": 0}
@@ -329,6 +353,10 @@ def build_tools(connection_name: str, schema: dict, ops: list[dict]) -> tuple[li
         required: list[str] = []
         require_all: list[str] = []
         require_any: list[str] = []
+        fuzzy = normalize_fuzzy(item.get("fuzzy"))
+        fuzzy_fields: list[str] = []
+        if fuzzy and op != "query":
+            raise InvalidInputError("只有查询接口支持模糊查询")
 
         if op == "query":
             select = _ensure_columns(_pick(item, "output_fields", [c["name"] for c in columns]), by_name, table)
@@ -337,6 +365,8 @@ def build_tools(connection_name: str, schema: dict, ops: list[dict]) -> tuple[li
                 raise InvalidInputError("查询接口至少需要选择一个返回列")
             # 必填方式（缺省全可选）：none / all（required）/ any（anyOf，只支持一组）
             require_all, require_any = _require_groups(item.get("require"), where, table)
+            if fuzzy:
+                fuzzy_fields = [name for name in where if is_fuzzy_column(by_name[name])]
         elif op == "create":
             write = _ensure_columns(
                 _pick(item, "params", [c["name"] for c in columns if not c.get("auto_increment")]), by_name, table)
@@ -375,7 +405,14 @@ def build_tools(connection_name: str, schema: dict, ops: list[dict]) -> tuple[li
                 sql["require_all"] = list(require_all)
             if require_any:
                 sql["require_any"] = list(require_any)
-            input_schema = _input_schema(op, where, by_name, require_all, require_any)
+            if fuzzy:
+                sql["fuzzy"] = True
+                if fuzzy_fields:
+                    sql["fuzzy_fields"] = list(fuzzy_fields)
+                else:
+                    warnings.append("过滤字段中没有字符串类型的列，模糊查询不会生效")
+            input_schema = _input_schema(
+                op, where, by_name, require_all, require_any, fuzzy_fields=fuzzy_fields)
             output_schema = _result_schema(select, by_name)
         elif op == "create":
             input_schema = _input_schema(op, write, by_name, required)
@@ -387,13 +424,16 @@ def build_tools(connection_name: str, schema: dict, ops: list[dict]) -> tuple[li
             input_schema = _input_schema(op, pk, by_name, required)
             output_schema = _affected_rows_schema()
 
+        description = _DESCRIPTIONS[op].format(
+            table=table, conn=connection_name, limit=DEFAULT_LIMIT,
+            filters=_filter_note(require_all, require_any),
+        )
+        if op == "query" and fuzzy_fields:
+            description += f"模糊查询已开启：字符串过滤字段 {'、'.join(fuzzy_fields)} 按包含匹配（空串视为未传）。"
         tools.append({
             "name": name,
             "title": title,
-            "description": _DESCRIPTIONS[op].format(
-                table=table, conn=connection_name, limit=DEFAULT_LIMIT,
-                filters=_filter_note(require_all, require_any),
-            ),
+            "description": description,
             "sql": sql,
             "inputSchema": input_schema,
             "outputSchema": output_schema,
@@ -488,7 +528,8 @@ def custom_require_any(spec, params: list[dict]) -> list[str]:
     return list(dict.fromkeys(names))
 
 
-def params_input_schema(params: list[dict], require_any: list[str] | None = None) -> dict:
+def params_input_schema(params: list[dict], require_any: list[str] | None = None,
+                        fuzzy: bool = False) -> dict:
     properties: dict = {}
     required: list[str] = []
     for param in params:
@@ -496,6 +537,9 @@ def params_input_schema(params: list[dict], require_any: list[str] | None = None
         for key in ("description", "format", "enum"):
             if param.get(key):
                 prop[key] = param[key]
+        if fuzzy and param["type"] == "string":
+            note = "模糊匹配（包含）"
+            prop["description"] = f"{prop['description']}；{note}" if prop.get("description") else note
         properties[param["name"]] = prop
         if param.get("required"):
             required.append(param["name"])

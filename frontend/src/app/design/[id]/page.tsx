@@ -16,6 +16,7 @@ import {
   SafetyOutlined,
 } from '@ant-design/icons';
 import { getOntology, Ontology } from '@/api/client';
+import { hasVersion } from '@/api/ontologies';
 import DeployedVersionBadge from '@/components/DeployedVersionBadge';
 import DesignContent from '@/components/Design/DesignContent';
 
@@ -38,9 +39,12 @@ function isSection(value: string): value is Section {
 
 export default function DesignPage() {
   const params = useParams();
-  const router = useRouter();
   const ontologyId = String(params.id);   // id 全链路为数字字符串（不做 Number 强转）
+  return <Workspace key={ontologyId} ontologyId={ontologyId} />;
+}
 
+function Workspace({ ontologyId }: { ontologyId: string }) {
+  const router = useRouter();
   const [ontology, setOntology] = useState<Ontology | null>(null);
   const [loading, setLoading] = useState(true);
   const [activeSection, setActiveSection] = useState<Section>('design');
@@ -62,40 +66,48 @@ export default function DesignPage() {
   };
 
   useEffect(() => {
-    (async () => {
-      try {
-        const onto = await getOntology(ontologyId);
-        setOntology(onto);
-        document.title = `${onto.name} - OPTONTO`;
-        setLoading(false);
-      } catch (e) {
-        message.error('加载本体失败: ' + errorMessage(e));
-        setLoading(false);
-      }
-    })();
-    // 从 URL 查询参数恢复标签页状态
+    let cancelled = false;
+    let section: Section = 'design';
+    let tabKey = 'concepts';
     const params = new URLSearchParams(window.location.search);
     const sec = params.get('section');
     const tab = params.get('tab');
     const tid = params.get('thread');
     if (tid) {
       setThreadParam(tid);
-      setExpandedSection('requirements');
-      setActiveSection('requirements');
-      setActiveTab('requirements');
+      section = 'requirements';
+      tabKey = 'requirements';
     } else if (sec && tab) {
-      // 旧链接归位（页面下线后不让书签白屏）：
-      // - 2026-10-04 语义更名：MCP服务 → MCP发布
-      // - 2026-12-04 下线：MCP配置（含更早挂在「智能体」下的旧链接）→ 接口映射；智能体应用 → 技能管理
-      let sec2 = sec;
-      let tab2 = tab === 'mcp-service' ? 'mcp-publish' : tab;
-      if (tab === 'mcp-config') { sec2 = 'data-engine'; tab2 = 'api-mapping'; }
-      if (tab === 'agent-app') { sec2 = 'agent'; tab2 = 'skill-management'; }
-      if (!isSection(sec2)) return;
-      setActiveSection(sec2);
-      setActiveTab(tab2);
-      setExpandedSection(sec2);
+      // 旧书签归位后再检查目标栏目是否可用。
+      if (tab === 'mcp-config') { section = 'data-engine'; tabKey = 'api-mapping'; }
+      else if (tab === 'agent-app') { section = 'agent'; tabKey = 'skill-management'; }
+      else if (isSection(sec)) {
+        section = sec;
+        tabKey = tab === 'mcp-service' ? 'mcp-publish' : tab;
+      }
     }
+    (async () => {
+      try {
+        const onto = await getOntology(ontologyId);
+        if (cancelled) return;
+        const buildTab = section === 'requirements' && ['requirements', 'requirement-summary', 'deployment'].includes(tabKey);
+        if (!hasVersion(onto) && !buildTab && section !== 'data-engine') {
+          navigateTo('requirements', 'requirements', { expand: 'requirements' });
+        } else {
+          setActiveSection(section);
+          setActiveTab(tabKey);
+          setExpandedSection(section);
+        }
+        setOntology(onto);
+        document.title = `${onto.name} - OPTONTO`;
+        setLoading(false);
+      } catch (e) {
+        if (cancelled) return;
+        message.error('加载本体失败: ' + errorMessage(e));
+        setLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
   }, [ontologyId]);
 
   if (loading) {
@@ -114,8 +126,25 @@ export default function DesignPage() {
     );
   }
 
+  const available = hasVersion(ontology);
+  const versionNav = (label: string) => ({
+    disabled: !available,
+    'aria-label': label,
+    title: available ? label : `${label}：请先在本体构建中合并首个完整版本`,
+  });
+  const refreshOntology = async () => {
+    try {
+      setOntology(await getOntology(ontologyId));
+    } catch (e) {
+      message.error('刷新本体状态失败: ' + errorMessage(e));
+    }
+  };
+
   const renderContent = () => (
     <DesignContent
+      deployedVersion={ontology.deployed_version}
+      hasVersion={available}
+      onVersionChange={refreshOntology}
       ontologyId={ontologyId}
       activeSection={activeSection}
       activeTab={activeTab}
@@ -137,13 +166,14 @@ export default function DesignPage() {
           <button
             className="text-text-muted hover:text-text-primary transition-colors mx-auto"
             onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+            aria-label={sidebarCollapsed ? '展开侧栏' : '折叠侧栏'}
           >
             {sidebarCollapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
           </button>
         </div>
 
         {/* Main nav */}
-        <nav className="flex-1 overflow-y-auto p-2 space-y-1">
+        <nav className="flex-1 overflow-y-auto p-2 space-y-1 [&_button:disabled]:opacity-50 [&_button:disabled]:cursor-not-allowed">
           {/* 本体构建 */}
           <div>
             <button
@@ -208,7 +238,7 @@ export default function DesignPage() {
               onClick={() => {
                   setExpandedSection(expandedSection === 'design' ? null : 'design');
                 }}
-              title="本体明细"
+              {...versionNav('本体明细')}
             >
               <DatabaseOutlined />
               {!sidebarCollapsed && <span>本体明细</span>}
@@ -245,7 +275,7 @@ export default function DesignPage() {
               onClick={() => {
                   setExpandedSection(expandedSection === 'security' ? null : 'security');
                 }}
-              title="权限控制"
+              {...versionNav('权限控制')}
             >
               <SafetyOutlined />
               {!sidebarCollapsed && <span>权限控制</span>}
@@ -342,7 +372,7 @@ export default function DesignPage() {
               onClick={() => {
                   setExpandedSection(expandedSection === 'view' ? null : 'view');
                 }}
-              title="本体展示"
+              {...versionNav('本体展示')}
             >
               <NodeIndexOutlined />
               {!sidebarCollapsed && <span>本体展示</span>}
@@ -385,7 +415,7 @@ export default function DesignPage() {
               onClick={() => {
                   setExpandedSection(expandedSection === 'agent' ? null : 'agent');
                 }}
-              title="智能体"
+              {...versionNav('智能体')}
             >
               <RobotOutlined />
               {!sidebarCollapsed && <span>智能体</span>}
@@ -432,7 +462,7 @@ export default function DesignPage() {
               : activeTab === 'instance' ? '实例视图' : '本体视图'}
           </span>
           <div className="flex items-center gap-3">
-            <DeployedVersionBadge ontologyId={ontologyId} deployedVersion={ontology.deployed_version || ''} />
+            <DeployedVersionBadge ontologyId={ontologyId} hasVersion={available} deployedVersion={ontology.deployed_version || ''} />
             <button
               className="flex items-center gap-1 text-text-muted hover:text-accent-blue transition-colors text-sm"
               onClick={() => router.push('/')}

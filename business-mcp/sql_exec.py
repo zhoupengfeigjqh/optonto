@@ -21,10 +21,12 @@ from sql_common import (
     DEFAULT_LIMIT,
     MAX_ROWS,
     Reject,
+    bind_fuzzy_named_params,
     bind_named_params,
     clamp_int,
     classify_error,
     connect,
+    like_pattern,
     quote,
     resolve_connection,
     strip_nulls,
@@ -41,6 +43,25 @@ def _required(arguments: dict, names: list[str], label: str) -> list:
     return [arguments[name] for name in names]
 
 
+def _fuzzy_fields_of(sql: dict) -> set[str]:
+    """当前声明中参与模糊查询的字段：表模式取设计的 ``fuzzy_fields``，自定义取 string 参数。"""
+    if not sql.get("fuzzy"):
+        return set()
+    mode = str(sql.get("mode") or "table").strip().lower()
+    if mode == "custom":
+        return {
+            str(param.get("name")) for param in sql.get("params") or []
+            if str(param.get("type")) == "string"
+        }
+    return {str(name) for name in sql.get("fuzzy_fields") or []}
+
+
+def _is_missing(arguments: dict, name: str, fuzzy_fields: set[str]) -> bool:
+    """未传；模糊模式下字符串字段的空串也按未传处理（不能变成 LIKE '%%' 匹配所有）。"""
+    value = arguments.get(name)
+    return value is None or (name in fuzzy_fields and value == "")
+
+
 def _check_require_groups(sql: dict, arguments: dict) -> None:
     """入参必填组合（设计面声明的 ``require_all`` / ``require_any``）的运行期硬校验。
 
@@ -48,13 +69,14 @@ def _check_require_groups(sql: dict, arguments: dict) -> None:
     所以这里按同一份声明真拒：缺 ``require_all`` 任一 → 400；``require_any`` 一个都没给 → 400。
     声明缺失即按「全可选」处理（存量接口零改动）。
     """
+    fuzzy_fields = _fuzzy_fields_of(sql)
     required_all = sql.get("require_all") or []
-    missing = [name for name in required_all if arguments.get(name) is None]
+    missing = [name for name in required_all if _is_missing(arguments, name, fuzzy_fields)]
     if missing:
         raise Reject(400, f"缺少必填过滤参数：{'、'.join(missing)}")
 
     require_any = sql.get("require_any") or []
-    if require_any and all(arguments.get(name) is None for name in require_any):
+    if require_any and all(_is_missing(arguments, name, fuzzy_fields) for name in require_any):
         raise Reject(400, f"过滤参数至少需提供以下之一：{'、'.join(require_any)}")
 
 
@@ -87,8 +109,12 @@ def build(decl: dict, arguments: dict) -> tuple[str, list, str, tuple | None]:
     if str(sql.get("mode") or "table").lower() == "custom":
         _check_require_groups(sql, arguments)
         optional = {str(param.get("name")) for param in sql.get("params") or [] if not param.get("required")}
-        statement, params = bind_named_params(
-            strip_trailing_semicolon(str(sql.get("statement") or "")), arguments, optional)
+        raw_statement = strip_trailing_semicolon(str(sql.get("statement") or ""))
+        if sql.get("fuzzy"):
+            statement, params = bind_fuzzy_named_params(
+                raw_statement, arguments, sql.get("params") or [], optional)
+        else:
+            statement, params = bind_named_params(raw_statement, arguments, optional)
         return f"SELECT * FROM ({statement}) AS _q LIMIT {MAX_ROWS}", params, "rows", None
 
     table = quote(sql.get("table"))
@@ -100,10 +126,19 @@ def build(decl: dict, arguments: dict) -> tuple[str, list, str, tuple | None]:
         statement = f"SELECT {', '.join(quote(column) for column in select)} FROM {table}"
         params: list = []
         conditions = []
+        fuzzy_fields = _fuzzy_fields_of(sql)
         for column in sql.get("where") or []:
-            if arguments.get(column) is not None:
+            value = arguments.get(column)
+            if value is None:
+                continue
+            if column in fuzzy_fields:
+                if value == "":
+                    continue
+                conditions.append(f"{quote(column)} LIKE %s")
+                params.append(like_pattern(value))
+            else:
                 conditions.append(f"{quote(column)} = %s")
-                params.append(arguments[column])
+                params.append(value)
         if conditions:
             statement += " WHERE " + " AND ".join(conditions)
         limit = clamp_int(arguments.get("limit"), default=DEFAULT_LIMIT, low=1, high=MAX_ROWS)

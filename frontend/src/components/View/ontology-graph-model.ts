@@ -61,6 +61,31 @@ export const CATEGORIES: GraphCategory[] = [
 
 export const CATEGORY_LABELS = CATEGORIES.map(c => c.name);
 
+/** 概念节点 category 值（仅概念允许悬停提示与点击详情） */
+export const CONCEPT_CATEGORY = 0;
+
+/** 节点悬停提示 HTML：仅概念节点返回内容，行为/规则/函数一律返回空串。 */
+export function formatNodeTooltip(node: GraphNode): string {
+  if (node.category !== CONCEPT_CATEGORY) return '';
+  let html = `<div style="font-size:13px;color:#e2e8f0">`;
+  html += `<strong style="font-size:14px">${node.title}</strong>`;
+  if (node.title !== node.name) {
+    html += `<br/><span style="color:#64748b;font-size:11px">${node.name}</span>`;
+  }
+  html += `<br/><span style="color:#94a3b8">${CATEGORY_LABELS[node.category] || ''}</span>`;
+  if (node.description) {
+    html += `<br/><span style="color:#94a3b8">${node.description}</span>`;
+  }
+  if (node.attributes && node.attributes.length > 0) {
+    html += `<br/><br/><span style="color:#64748b">属性：</span>`;
+    node.attributes.forEach(a => {
+      html += `<br/><span style="color:#94a3b8">  ${attrLabel(a)} (${a.type})</span>`;
+    });
+  }
+  html += '</div>';
+  return html;
+}
+
 // ─── 纯函数 ──────────────────────────────────────────────────────────────
 
 const getTitle = (item: { name: string; title?: string }): string =>

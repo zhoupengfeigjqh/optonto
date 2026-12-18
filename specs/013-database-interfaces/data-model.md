@@ -40,6 +40,8 @@ TargetSchema（设计期映射：params ← inputSchema，dataSchema ← 剥信�
 | `sql.where` | string[] | 条件 | 用户选过滤列 | `query` 可空（空即无条件，但有行数上限） |
 | `sql.require_all` | string[] | 否 | `ops[].require.mode=all` | `query` 用；必须是 `where` 的子集，全部必传（生成 `inputSchema.required`） |
 | `sql.require_any` | string[] | 否 | `ops[].require.mode=any` | `query` 用 `where` 子集、`custom` 用 `params[].name` 子集，且至少 2 个；至少传一个（生成 `inputSchema.anyOf`）。与 `require_all` 互斥 |
+| `sql.fuzzy` | bool | 否 | `ops[].fuzzy` | 仅查询接口（`query` / `custom`）可用；缺省 `false`。开启后所有字符串输入参数按包含匹配（`LIKE`，参数值转义 `%`/`_`/`\`），空串按未传跳过（不匹配所有行），非字符串参数保持精确匹配 |
+| `sql.fuzzy_fields` | string[] | 条件 | 表模式生成（字符串过滤列） | 仅表模式且 `sql.fuzzy=true` 时落盘；必须是 `sql.where` 的子集，运行期只对这些列走 `LIKE` |
 | `sql.pk` | string[] | 条件 | 主键列 | `update` / `delete` 必填；`create` 回读时用于定位 |
 | `sql.mode` | enum | 否 | 缺省 `table` | `table`（单表）/ `custom`（自定义 SQL） |
 | `sql.tables` | string[] | 条件 | 用户勾选 | `custom` 必填；本次可用表/视图，同时作为**表白名单** |
@@ -74,7 +76,10 @@ TargetSchema（设计期映射：params ← inputSchema，dataSchema ← 剥信�
   「过滤条件 a、b 必传 / 至少需传一个」——`anyOf` 常被调用方忽略，只靠 schema 拦不住；
 - 自增列在 `create` 中不出现；
 - `custom`：每个 `params` 项生成一个属性（`type` 必填，`format`/`enum` 可选，`description` 取自声明），
-  `required` 取声明中 `required: true` 的集合；未声明类型的参数不得保存。
+  `required` 取声明中 `required: true` 的集合；未声明类型的参数不得保存；
+- 模糊查询（2026-12-18）：`sql.fuzzy=true` 时，参与模糊的字符串参数/列在 `description` 追加
+  「模糊匹配（包含）」，工具 `description` 同步说明；运行期 `=` 与直接 `LIKE :p` 改为包含匹配
+  （`LIKE %转义值%`），非字符串列/参数与其它比较符（`>=` 等）保持原语义；空串视为未传。
 
 ### 2.3 outputSchema 生成细则
 

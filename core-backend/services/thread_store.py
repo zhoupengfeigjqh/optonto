@@ -179,10 +179,7 @@ def delete_thread_dir(thread_id: str) -> None:
 
 
 def resolve_ids(scenario_name: str, ontology_name: str) -> tuple[Optional[str], Optional[str]]:
-    """(scenario_id, ontology_id)：**身份唯一来源 = ontology.yaml.metadata**；不可信时 (None, None)。
-
-    线程/对话记录要落 id 时统一走这里（与清单、依赖注入同一口径），不读 meta.json/目录名。
-    """
+    """构建线程通过注册表解析待构建工作区；已有本体只使用可信的 YAML 身份。"""
     try:
         ident = ontology_identity_by_name(scenario_name, ontology_name)
         if not ident:
@@ -199,6 +196,8 @@ def next_thread_version(scenario_name: str, ontology_name: str) -> str:
             raise InvalidInputError("请提供有效场景和本体名称")
     versions = stored_versions(scenario_name, ontology_name)
     versions.extend(t["version"] for t in list_threads(scenario_name, ontology_name))
+    if not versions:
+        return "v1.0"
     major, minor = max([(1, 0)] + [version_number(str(v)) for v in versions])
     return f"v{major}.{minor + 1}"
 
@@ -273,6 +272,20 @@ def list_threads(scenario: str = "", ontology: str = "") -> list[dict]:
     return threads
 
 
+def _ensure_message_ids(thread_id: str) -> tuple[dict, str, str]:
+    """旧线程消息缺少稳定 id 时回填并落盘（不改变 updated_at，避免列表排序跳动）。"""
+    with _write_lock:
+        data, sc, onto = load_thread(thread_id)
+        changed = False
+        for msg in data.get("messages") or []:
+            if isinstance(msg, dict) and not msg.get("id"):
+                msg["id"] = uuid.uuid4().hex
+                changed = True
+        if changed:
+            save_thread(data)
+        return data, sc, onto
+
+
 def get_thread(thread_id: str, scenario: str = "", ontology: str = "") -> dict:
     """线程详情；给定场景/本体时校验归属（不符 → 404）；旧线程补 id。"""
     data, sc, onto = load_thread(thread_id)
@@ -280,6 +293,8 @@ def get_thread(thread_id: str, scenario: str = "", ontology: str = "") -> dict:
         raise NotFoundError("对话不存在")
     if ontology and onto != ontology:
         raise NotFoundError("对话不存在")
+    if any(isinstance(m, dict) and not m.get("id") for m in data.get("messages") or []):
+        data, sc, onto = _ensure_message_ids(thread_id)
     data["scenario_name"] = sc
     data["ontology_name"] = onto
     if "scenario_id" not in data or "ontology_id" not in data:
@@ -298,6 +313,64 @@ def update_thread(thread_id: str, *, title=None, status=None) -> dict:
         if status is not None:
             data["status"] = status
         data["updated_at"] = datetime.now(timezone.utc).isoformat()
+        save_thread(data)
+        return data
+
+
+def _is_visible_round_user(msg) -> bool:
+    """可切轮的用户消息：非空、未软删（与 context_compactor.round_spans 同口径）。"""
+    return (
+        isinstance(msg, dict)
+        and msg.get("role") == "user"
+        and bool(str(msg.get("content") or "").strip())
+        and not msg.get("deleted_at")
+    )
+
+
+def delete_round(thread_id: str, message_id: str) -> dict:
+    """软删除指定消息所在的一整轮对话，返回更新后的线程完整数据。
+
+    规则（spec 017）：
+    - 轮 = 目标消息之前最近一条可用 user 消息起，至下一条可用 user 消息之前；
+    - 只打 ``deleted_at`` 标记、不删数组元素，保证 ``/export`` ``/validate`` 的
+      ``selected_indices`` 下标基准不漂移；
+    - 已归档轮次（起始下标 < ``context.covered_until``）禁止删除，避免摘要残留原文内容；
+    - 清理 ``validate_result``（可能基于被删轮内容生成）；
+    - 消息不存在或已删除 → 404；消息不属于任何轮次 → 400。
+    """
+    with _write_lock:
+        data, _, _ = load_thread(thread_id)
+        messages = data.get("messages") or []
+        target_idx = next(
+            (i for i, m in enumerate(messages) if isinstance(m, dict) and m.get("id") == message_id),
+            None,
+        )
+        if target_idx is None or messages[target_idx].get("deleted_at"):
+            raise NotFoundError("消息不存在或已删除")
+        start = None
+        for i in range(target_idx, -1, -1):
+            if _is_visible_round_user(messages[i]):
+                start = i
+                break
+        if start is None:
+            raise InvalidInputError("该消息不属于任何对话轮次")
+        try:
+            covered = int((data.get("context") or {}).get("covered_until") or 0)
+        except (TypeError, ValueError):
+            covered = 0
+        if start < covered:
+            raise InvalidInputError("已归档的对话轮次不支持删除")
+        end = len(messages)
+        for i in range(start + 1, len(messages)):
+            if _is_visible_round_user(messages[i]):
+                end = i
+                break
+        now = datetime.now(timezone.utc).isoformat()
+        for msg in messages[start:end]:
+            if isinstance(msg, dict):
+                msg["deleted_at"] = now
+        data.pop("validate_result", None)
+        data["updated_at"] = now
         save_thread(data)
         return data
 
@@ -439,6 +512,44 @@ def write_generated_yaml(thread_id: str, yaml_filename: str, doc: dict) -> Path:
     path = thread_dir(thread_id) / yaml_filename
     fs_store.write_yaml(path, doc)
     return path
+
+
+def list_sibling_shard_dicts(thread_id: str, exclude_yaml: str = "") -> list[dict]:
+    """读取同场景/同本体/同版本下其他已生成分片的 yaml 字典。
+
+    用于生成期语义校验的引用解析（如关系分片引用概念分片里的概念/属性）。
+    匹配口径与部署合并一致：只认「需求 md 对应的 yaml」（同名优先 + source_file 回退）；
+    排除当前即将被覆盖的同名 yaml，避免拿旧内容自证。
+    版本号缺失时只在当前线程目录内取兄弟分片，不跨线程猜测。
+    """
+    data, sc, onto = load_thread(thread_id)
+    version = (data.get("version") or "").strip()
+    current_dir = thread_dir(thread_id)
+    shards: list[dict] = []
+    for tdir in iter_thread_dirs():
+        tdata = read_thread_json(tdir)
+        if not tdata:
+            continue
+        if tdata.get("ontology_name") != onto or tdata.get("scenario_name") != sc:
+            continue
+        if version:
+            if (tdata.get("version") or "").strip() != version:
+                continue
+        elif tdir != current_dir:
+            continue
+
+        source_map = yaml_source_map(tdir)
+        for md in list_md_files(tdir):
+            req_name = md.name[:-3]
+            matched = match_ontology_yaml(tdir, req_name, md.name, source_map)
+            if not matched:
+                continue
+            if tdir == current_dir and matched == exclude_yaml:
+                continue
+            raw = read_yaml_dict(tdir / matched)
+            if raw:
+                shards.append(raw)
+    return shards
 
 
 def list_requirements(scenario: str = "", ontology: str = "") -> list[dict]:

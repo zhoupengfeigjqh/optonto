@@ -1,7 +1,7 @@
 """映射翻译（迁自 core-backend services/data_engine.py；http_call 已随阶段五 HTTP 型删除而移除）。
 
-映射本质是字典：运行期只换名不校验 schema，字段清单仅为设计期参照。
-_translate_input：本体路径 → 目标路径（原地换名不改结构，递归，含 [*] 数组路径）。
+映射层只放行有效映射的字段；行为契约由执行器检查。
+_translate_input：本体路径 → 目标路径（递归换名不改结构，含 [*] 数组路径）。
 _translate_output：目标路径 → 本体名，白名单语义（未映射字段丢弃不透传）。
 
 容器路径自动补齐（2026-09-30）：映射只声明叶子/元素行时（如
@@ -25,10 +25,10 @@ def _complete_mapping(mapping: dict) -> dict:
     `data[*].lines → result[*].items`（递归至根）。显式声明优先（setdefault 不覆盖），
     空串映射值（本体属性在目标无来源）不产生路径、不参与补齐。
     """
-    completed = dict(mapping or {})
-    for key, value in (mapping or {}).items():
-        if not value:
-            continue
+    valid = {key: value.strip() for key, value in (mapping or {}).items()
+             if key and isinstance(value, str) and value.strip()}
+    completed = valid.copy()
+    for key, value in valid.items():
         container, target_container = _strip_leaf(key), _strip_leaf(value)
         while container and target_container:
             completed.setdefault(container, target_container)
@@ -44,13 +44,15 @@ def _translate_input(params: dict, input_mapping: dict, _onto_path: str = "") ->
     {"order.lines[*].prod": "order.items[*].prod_name", "order.lines": "order.items"}
     """
     if not input_mapping or not params:
-        return params
+        return {}
     if not _onto_path:  # 根调用：补齐祖先容器映射一次（递归层复用，避免重复补齐）
         input_mapping = _complete_mapping(input_mapping)
     result = {}
     for k, v in params.items():
         onto_path = f"{_onto_path}.{k}" if _onto_path else k
-        target_full = input_mapping.get(onto_path, k)
+        target_full = input_mapping.get(onto_path)
+        if not target_full or not k or '.' in k or '[*]' in k:
+            continue
         new_key = target_full.rsplit(".", 1)[-1]
         result[new_key] = _translate_input_value(v, input_mapping, onto_path)
     return result
@@ -74,13 +76,17 @@ def _translate_output(data, output_mapping: dict, _orig_path: str = "", _ctx: tu
 
     白名单语义：映射非空时，未被任何映射目标路径覆盖（精确命中或作为祖先前缀）的字段
     一律丢弃，不再原样透传——实例视图/连接测试/智能体应用三端同口径，只暴露本体契约字段。
-    映射为空（设计期尚未配映射）时不过滤，原样返回。空串映射值（"本体属性在目标无来源"）
+    映射为空时不返回业务字段。空串映射值（"本体属性在目标无来源"）
     不产生目标路径，天然不参与白名单。
     """
-    if not output_mapping or not data:
+    if not output_mapping:
+        return {}
+    if not data:
         return data
     if _ctx is None:
         reverse_map = {v: k for k, v in _complete_mapping(output_mapping).items() if v}
+        if not reverse_map:
+            return {}
         _ctx = (reverse_map, set(reverse_map.keys()))
     reverse_map, target_paths = _ctx
 
@@ -94,7 +100,7 @@ def _translate_output(data, output_mapping: dict, _orig_path: str = "", _ctx: tu
         result = {}
         for k, v in data.items():
             orig_path = f"{_orig_path}.{k}" if _orig_path else k
-            if not _covered(orig_path):
+            if not _covered(orig_path) or '.' in k or '[*]' in k:
                 continue  # 未映射字段：丢弃，不透传
             onto_full = reverse_map.get(orig_path, k)
             new_key = onto_full.rsplit(".", 1)[-1]

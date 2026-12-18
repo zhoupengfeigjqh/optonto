@@ -15,13 +15,9 @@ from dependencies import get_ontology_names
 from schemas import DataEngineItem
 from services import load_ontology_data
 from services.engine_bindings import apply_analysis, remove_binding, save_binding
-from llm_utils import load_env, llm_json
+from llm_utils import llm_json
 
 router = APIRouter(prefix="/api/ontologies/{ontology_id}/data-engines", tags=["数据引擎"])
-
-
-# ─── Load .env ────────────────────────────────────────────────────────────
-load_env()
 
 
 # ─── CRUD ──────────────────────────────────────────────────────────────────────

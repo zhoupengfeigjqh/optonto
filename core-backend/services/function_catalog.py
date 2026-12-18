@@ -7,8 +7,11 @@
 分层（章程 II）：本模块属业务层；文件读写经数据访问层 ``repositories.fs_store``。
 """
 
+import json
+
 from config import DATA_DIR
 from repositories import fs_store
+from services.rule_design import field_paths, resolve_field
 
 # 公共函数目录与清单（平台通用算力名册；缺失/损坏按空清单降级，口径同 fs_store.read_json）
 COMMON_FUNCTIONS_DIR = DATA_DIR / "common_functions"
@@ -32,18 +35,48 @@ def available_function_names(data) -> set[str]:
     return {f.name for f in data.functions if f.name} | common_function_names()
 
 
-def common_functions_catalog_text() -> str:
-    """公共函数清单摘要（名称 / 中文名 / 描述），注入需求分析提示词供规则设计参考。
+def _signature(schema: dict, *, is_input: bool) -> str:
+    """与规则设计共用字段路径；必填性取自字段所在对象（含数组元素）。"""
+    fields = []
+    for path in field_paths(schema):
+        node = resolve_field(schema, path)
+        if not node:
+            continue
+        kind = node.get('type') or '未声明类型'
+        items = node.get('items')
+        if kind == 'array' and isinstance(items, dict) and items.get('type'):
+            kind = f"array<{items['type']}>"
+        text = f"{path}: {kind}"
+        if is_input:
+            parent_path, _, name = path.rpartition('.')
+            parent = resolve_field(schema, parent_path) if parent_path else schema
+            required = (parent or {}).get('required')
+            text += ' 必填' if isinstance(required, list) and name in required else ' 选填'
+        if node.get('title'):
+            text += f" {node['title']}"
+        if isinstance(node.get('enum'), list) and node['enum']:
+            text += ' ' + json.dumps(node['enum'], ensure_ascii=False, separators=(',', ':'))
+        fields.append(text)
+    if fields:
+        return '；'.join(fields)
+    if is_input and schema.get('properties') == {}:
+        return '无参数'
+    if schema.get('type') == 'object':
+        return 'object（未声明固定字段）'
+    return str(schema.get('type') or '未声明')
 
-    只注入定位信息，不注入参数与返回结构（完整契约走 ``/api/common-functions``）：
-    系统提示词是每轮复用的缓存前缀，注入越少越省 token。缺失/损坏按空清单降级，
-    与 ``read_common_functions`` 同一读取口径。
-    """
-    lines = [
-        f"- {e['name']}（{e.get('title') or e['name']}）：{e.get('description') or '无描述'}"
-        for e in read_common_functions()
-        if isinstance(e, dict) and e.get("name")
-    ]
+
+def common_functions_catalog_text() -> str:
+    """构建每轮复用的公共函数签名，不注入完整 Schema、示例或源码。"""
+    lines = []
+    for fn in read_common_functions():
+        if not isinstance(fn, dict) or not fn.get('name'):
+            continue
+        lines.append(f"- {fn['name']}（{fn.get('title') or fn['name']}）：{fn.get('description') or '无描述'}")
+        for key, label in (('inputSchema', '输入'), ('response', '返回')):
+            schema = fn.get(key)
+            if isinstance(schema, dict) and schema:
+                lines.append(f"  {label}：{_signature(schema, is_input=key == 'inputSchema')}")
     return "\n".join(lines) if lines else "（当前平台未配置公共函数）"
 
 

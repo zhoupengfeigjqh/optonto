@@ -13,7 +13,6 @@ from dependencies import get_ontology_names
 from schemas import OntologyData
 from services import (
     deployed_version_of,
-    ensure_ontology_dir,
     load_ontology_data,
     ontology_registry,
     save_ontology_data,
@@ -25,7 +24,7 @@ router = APIRouter(prefix="/api/ontologies", tags=["本体"])
 @router.get("")
 async def list_all_ontologies_api():
     """列出所有本体（跨场景全量列表）。"""
-    return ontology_registry.list_all_ontologies()
+    return ontology_registry.list_all_ontologies(include_pending=True)
 
 
 @router.get("/by-scenario/{scenario_id}")
@@ -59,11 +58,7 @@ async def create_ontology_api(data: dict):
     if not result:
         raise NotFoundError("场景不存在")
 
-    # Create YAML directory and initialize data
-    ensure_ontology_dir(scenario["name"], name)
-    save_ontology_data(scenario["name"], name, OntologyData())
-
-    return result
+    return {**result, "has_version": False, "deployed_version": ""}
 
 
 @router.get("/{ontology_id}")
@@ -72,6 +67,7 @@ async def get_ontology_api(ontology_id: str):
     ontology["scenario_name"] = scenario_name
     # deployed_version 与清单口径同源（services.deployed_version_of 读 ontology.yaml.metadata）
     ontology["deployed_version"] = deployed_version_of(scenario_name, ontology_name)
+    ontology["has_version"] = ontology_registry.has_active_version(scenario_name, ontology_name, ontology)
     return ontology
 
 

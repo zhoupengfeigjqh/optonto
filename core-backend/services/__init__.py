@@ -14,7 +14,7 @@ from typing import Optional
 from config import ONTO_MARKET_DIR
 from services.ontology_publication import STATE, publish_files as _publish_files
 from services.ontology_versions import serialized_ontology_io, active_dir, ontology_root
-from errors import InternalError
+from errors import ConflictError, InternalError
 from repositories import fs_store
 from schemas import DataEngineItem, OntologyData, SecurityItem
 
@@ -54,7 +54,10 @@ def slice_yaml_sections(text: str, keep: list[str]) -> str:
 
 def get_ontology_dir(scenario_name: str, ontology_name: str) -> Path:
     """Get the directory path for an ontology's YAML files."""
-    return active_dir(ontology_root(scenario_name, ontology_name))
+    directory = active_dir(ontology_root(scenario_name, ontology_name))
+    if directory is None:
+        raise ConflictError("本体尚未构建，请先合并首个版本")
+    return directory
 
 
 def _get_data_engines_path(scenario_name: str, ontology_name: str) -> Path:

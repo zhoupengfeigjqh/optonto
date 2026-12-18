@@ -14,9 +14,10 @@
  * 未选表 / 未选操作时保存禁用，且禁用原因可见（章程 IV：不静默失效）。
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Button, Checkbox, Modal, Select, Tag, message } from 'antd';
+import { Button, Checkbox, Input, Modal, Select, message } from 'antd';
 import type {
   DatabaseConnection,
+  DatabaseInterface,
   InterfaceCreatePayload,
   InterfaceOp,
   InterfacePreview,
@@ -37,27 +38,13 @@ import TransactionScriptEditor from './TransactionScriptEditor';
 import { buildCustomPayload, buildScriptPayload, buildTablePayload } from './interface-payload';
 import type { CustomDraft } from './sql-query';
 import type { ScriptDraft } from './transaction-script';
-import { summarizeInputSchema, describeRequirement } from './interface-schema-view';
-
-const OP_ORDER: InterfaceOp[] = ['query', 'create', 'update', 'delete'];
-const OP_LABELS: Record<InterfaceOp, string> = {
-  query: '查询', create: '新增', update: '修改', delete: '删除',
-};
-
-/** 查询入参必填方式（and / or）：none=全部可选，all=全部必传，any=至少传一个 */
-type RequireMode = 'none' | 'all' | 'any';
-const REQUIRE_OPTIONS: { label: string; value: RequireMode }[] = [
-  { label: '全部可选', value: 'none' },
-  { label: '全部必传（and）', value: 'all' },
-  { label: '至少传一个（or）', value: 'any' },
-];
-/** 每类操作需要选的两组字段（label 随操作变化；delete 不需要） */
-const FIELD_LABELS: Record<InterfaceOp, { params: string; output: string } | null> = {
-  query: { params: '过滤字段（可空=全部可选）', output: '返回字段（缺省=全列）' },
-  create: { params: '写入字段（缺省=全部可写列）', output: '返回字段（留空只返回影响行数）' },
-  update: { params: '可改字段（缺省=全部非主键列）', output: '' },
-  delete: null,
-};
+import InterfacePreviewPanel from './InterfacePreviewPanel';
+import QueryOptionsFields from './QueryOptionsFields';
+import { customEditDraft, scriptEditDraft, tableEditState } from './interface-edit';
+import {
+  EMPTY_FIELDS, FIELD_LABELS, OP_LABELS, OP_ORDER,
+  type FieldState, type RequireMode,
+} from './interface-options';
 
 interface Props {
   conn: DatabaseConnection | null;
@@ -65,18 +52,14 @@ interface Props {
   onClose: () => void;
   /** 保存成功（容器刷新列表与计数） */
   onCreated: () => void;
+  /** 编辑目标（非空 = 编辑模式：回显原配置、锁定工具名、覆盖保存） */
+  editTarget?: DatabaseInterface | null;
 }
 
-type FieldState = Record<InterfaceOp, { params: string[]; output: string[] }>;
-
-const EMPTY_FIELDS: FieldState = {
-  query: { params: [], output: [] },
-  create: { params: [], output: [] },
-  update: { params: [], output: [] },
-  delete: { params: [], output: [] },
-};
-
-export default function CreateInterfacesModal({ conn, open, onClose, onCreated }: Props) {
+export default function CreateInterfacesModal({
+  conn, open, onClose, onCreated, editTarget = null,
+}: Props) {
+  const isEdit = Boolean(editTarget);
   const [tables, setTables] = useState<TableInfo[]>([]);
   const [tablesLoading, setTablesLoading] = useState(false);
   const [table, setTable] = useState('');
@@ -85,6 +68,8 @@ export default function CreateInterfacesModal({ conn, open, onClose, onCreated }
   const [ops, setOps] = useState<InterfaceOp[]>(['query']);
   const [fields, setFields] = useState<FieldState>(EMPTY_FIELDS);
   const [requireMode, setRequireMode] = useState<RequireMode>('none');
+  const [queryFuzzy, setQueryFuzzy] = useState(false);
+  const [tableTitle, setTableTitle] = useState('');
   /** 三种模式互斥：`none` = 原有表操作流程（016） */
   const [editorMode, setEditorMode] = useState<InterfaceMode>('none');
   const [customDraft, setCustomDraft] = useState<CustomDraft | null>(null);
@@ -95,38 +80,16 @@ export default function CreateInterfacesModal({ conn, open, onClose, onCreated }
   const [previewing, setPreviewing] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  // 打开即重置：取消不落任何状态（与连接弹窗同一口径）
-  useEffect(() => {
-    if (!open || !conn) return;
-    setTables([]);
-    setTable('');
-    setSchema(null);
-    setOps(['query']);
-    setFields(EMPTY_FIELDS);
-    setRequireMode('none');
-    setEditorMode('none');
-    setCustomDraft(null);
-    setScriptDraft(null);
-    setExistingNames([]);
-    setPreview(null);
-    setPreviewing(false);
-    setSaving(false);
-  }, [open, conn]);
-
-  useEffect(() => {
-    if (!open || !conn) return;
-    let cancelled = false;
-    setTablesLoading(true);
-    listTables(conn.name)
-      .then(result => { if (!cancelled) setTables(result.tables); })
-      .catch(e => { if (!cancelled) message.error(errorText(e)); })
-      .finally(() => { if (!cancelled) setTablesLoading(false); });
-    // 已有接口名只为「自定义 SQL 默认名避重」服务：取不到就退回空列表（不阻断建接口）
-    listInterfaces(conn.name)
-      .then(result => { if (!cancelled) setExistingNames(result.interfaces.map(item => item.name)); })
-      .catch(() => { if (!cancelled) setExistingNames([]); });
-    return () => { cancelled = true; };
-  }, [open, conn]);
+  // 编辑回显草稿从目标同步推导（不依赖渲染后的 effect）；子编辑器按打开态换 key 强制重挂载
+  const editCustomDraft = useMemo(
+    () => (editTarget ? customEditDraft(editTarget) : null), [editTarget],
+  );
+  const editScriptDraft = useMemo(
+    () => (editTarget ? scriptEditDraft(editTarget) : null), [editTarget],
+  );
+  const editTable = useMemo(
+    () => (editTarget ? tableEditState(editTarget) : null), [editTarget],
+  );
 
   const loadSchema = useCallback(async (target: string) => {
     if (!conn || !target) {
@@ -145,7 +108,67 @@ export default function CreateInterfacesModal({ conn, open, onClose, onCreated }
     }
   }, [conn]);
 
+  // 打开即重置：取消不落任何状态（与连接弹窗同一口径）；编辑模式按目标回显原配置
+  useEffect(() => {
+    if (!open || !conn) return;
+    setTables([]);
+    setTable('');
+    setSchema(null);
+    setOps(['query']);
+    setFields(EMPTY_FIELDS);
+    setRequireMode('none');
+    setQueryFuzzy(false);
+    setTableTitle('');
+    setEditorMode('none');
+    setCustomDraft(null);
+    setScriptDraft(null);
+    setExistingNames([]);
+    setPreview(null);
+    setPreviewing(false);
+    setSaving(false);
+    if (editTarget?.mode === 'custom' && editCustomDraft) {
+      setEditorMode('custom');
+      setCustomDraft(editCustomDraft);
+      return;
+    }
+    if (editTarget?.mode === 'script' && editScriptDraft) {
+      setEditorMode('script');
+      setScriptDraft(editScriptDraft);
+      return;
+    }
+    if (editTable) {
+      setTable(editTable.table);
+      setOps([editTable.op]);
+      setFields(editTable.fields);
+      setRequireMode(editTable.requireMode);
+      setQueryFuzzy(editTable.fuzzy);
+      setTableTitle(editTable.title);
+    }
+  }, [open, conn, editTarget, editCustomDraft, editScriptDraft, editTable]);
+
+  // 编辑表模式：打开时自动加载原表结构（过滤/返回字段选项依赖它）
+  useEffect(() => {
+    if (!open || !conn || !editTable) return;
+    void loadSchema(editTable.table);
+  }, [open, conn, editTable, loadSchema]);
+
+  useEffect(() => {
+    if (!open || !conn) return;
+    let cancelled = false;
+    setTablesLoading(true);
+    listTables(conn.name)
+      .then(result => { if (!cancelled) setTables(result.tables); })
+      .catch(e => { if (!cancelled) message.error(errorText(e)); })
+      .finally(() => { if (!cancelled) setTablesLoading(false); });
+    // 已有接口名只为「自定义 SQL 默认名避重」服务：取不到就退回空列表（不阻断建接口）
+    listInterfaces(conn.name)
+      .then(result => { if (!cancelled) setExistingNames(result.interfaces.map(item => item.name)); })
+      .catch(() => { if (!cancelled) setExistingNames([]); });
+    return () => { cancelled = true; };
+  }, [open, conn]);
+
   const handleTableChange = (value: string) => {
+    if (isEdit) return;
     setTable(value);
     setFields(EMPTY_FIELDS);
     setRequireMode('none');
@@ -169,6 +192,7 @@ export default function CreateInterfacesModal({ conn, open, onClose, onCreated }
   };
 
   const toggleOp = (next: InterfaceOp[]) => {
+    if (isEdit) return;
     setOps(next);
     setPreview(null);
   };
@@ -180,18 +204,37 @@ export default function CreateInterfacesModal({ conn, open, onClose, onCreated }
 
   /** 切换模式时清空另一模式的草稿：避免「切走再切回」拿到上一次的残留 */
   const handleModeChange = (mode: InterfaceMode) => {
+    if (isEdit) return;
     setEditorMode(mode);
     setPreview(null);
     if (mode !== 'custom') setCustomDraft(null);
     if (mode !== 'script') setScriptDraft(null);
   };
 
+  // 回调保持稳定：子编辑器 effect 依赖 onChange，每次渲染换函数会反复上报草稿
+  const handleCustomChange = useCallback((draft: CustomDraft) => {
+    setCustomDraft(draft);
+    setPreview(null);
+  }, []);
+  const handleScriptChange = useCallback((draft: ScriptDraft) => {
+    setScriptDraft(draft);
+    setPreview(null);
+  }, []);
+
   const buildPayload = (): { payload: InterfaceCreatePayload | null; error: string | null } => {
-    // 覆盖与否由预览冲突决定，三种模式同口径
-    const overwrite = (preview?.conflicts.length ?? 0) > 0;
+    // 编辑模式固定覆盖同名接口；新建由预览冲突决定，三种模式同口径
+    const overwrite = isEdit || (preview?.conflicts.length ?? 0) > 0;
     if (editorMode === 'custom') return buildCustomPayload({ draft: customDraft, overwrite });
     if (editorMode === 'script') return buildScriptPayload({ draft: scriptDraft, overwrite });
-    return buildTablePayload({ schemaTable: schema?.table ?? null, ops, fields, requireMode, overwrite });
+    return buildTablePayload({
+      schemaTable: schema?.table ?? null,
+      ops,
+      fields,
+      requireMode,
+      fuzzy: queryFuzzy,
+      overwrite,
+      identity: isEdit && editTarget ? { tool_name: editTarget.name, title: tableTitle } : undefined,
+    });
   };
 
   const handlePreview = async () => {
@@ -247,16 +290,17 @@ export default function CreateInterfacesModal({ conn, open, onClose, onCreated }
     const destructive = editorMode === 'script' || writeOps.length > 0;
     if (destructive) {
       Modal.confirm({
-        title: <span style={{ color: '#fff' }}>确认生成写接口？</span>,
+        title: <span style={{ color: '#fff' }}>{isEdit ? '确认保存接口修改？' : '确认生成写接口？'}</span>,
         content: (
           <span style={{ color: '#fff' }}>
+            {isEdit && '保存将覆盖同名接口并重启 business-mcp。'}
             {editorMode === 'script'
               ? '该事务接口按步骤顺序执行写操作，任一步失败（含期望行数不符）整体回滚。'
-              : `将生成会写入业务数据的接口（${writeOps.map(op => OP_LABELS[op]).join('、')}），`}
-            发布后经映射即可被 Agent 调用。
+              : `该接口会写入业务数据（${writeOps.map(op => OP_LABELS[op]).join('、')}），`}
+            {isEdit ? '修改后的配置将生效。' : '发布后经映射即可被 Agent 调用。'}
           </span>
         ),
-        okText: '确认生成',
+        okText: isEdit ? '确认保存' : '确认生成',
         cancelText: '取消',
         okButtonProps: { danger: true },
         onOk: () => submit(payload),
@@ -273,7 +317,7 @@ export default function CreateInterfacesModal({ conn, open, onClose, onCreated }
 
   return (
     <Modal
-      title={conn ? `新建数据库接口 - ${conn.name}` : '新建数据库接口'}
+      title={editTarget ? `编辑数据库接口 - ${editTarget.name}` : (conn ? `新建数据库接口 - ${conn.name}` : '新建数据库接口')}
       open={open}
       onCancel={onClose}
       width={860}
@@ -284,43 +328,76 @@ export default function CreateInterfacesModal({ conn, open, onClose, onCreated }
         </Button>,
         <Button key="save" type="primary" onClick={handleSave} loading={saving}
           disabled={!built || previewing}>
-          {preview && preview.conflicts.length > 0 ? '覆盖并保存' : '保存'}
+          {isEdit ? '保存修改' : (preview && preview.conflicts.length > 0 ? '覆盖并保存' : '保存')}
         </Button>,
       ]}
       forceRender
     >
       <div className="space-y-3">
-        <InterfaceModeSelector
-          allowCustomSql={Boolean(conn?.allow_custom_sql)}
-          value={editorMode}
-          onChange={handleModeChange}
-        />
+        {!isEdit && (
+          <InterfaceModeSelector
+            allowCustomSql={Boolean(conn?.allow_custom_sql)}
+            value={editorMode}
+            onChange={handleModeChange}
+          />
+        )}
 
         {editorMode === 'custom' ? (
           conn && (
             <SqlQueryEditor
+              key={`custom-${open ? (editTarget?.name ?? 'new') : 'closed'}`}
               connection={conn}
               tables={tables}
               existingNames={existingNames}
+              initialDraft={editCustomDraft}
+              lockName={isEdit}
               // 改内容即失效预览：否则「预览时无冲突 → 改成已存在的名字 → 保存」会按 overwrite=false 撞 409
-              onChange={draft => { setCustomDraft(draft); setPreview(null); }}
+              onChange={handleCustomChange}
             />
           )
         ) : editorMode === 'script' ? (
           conn && (
             <TransactionScriptEditor
+              key={`script-${open ? (editTarget?.name ?? 'new') : 'closed'}`}
               tables={tables}
               existingNames={existingNames}
-              onChange={draft => { setScriptDraft(draft); setPreview(null); }}
+              initialDraft={editScriptDraft}
+              lockName={isEdit}
+              onChange={handleScriptChange}
             />
           )
         ) : (
           <>
+            {isEdit && (
+              <div className="flex gap-2">
+                <div className="flex-1">
+                  <span className="text-text-muted text-xs">接口名（工具名，编辑时不可修改）</span>
+                  <Input
+                    value={editTarget?.name ?? ''}
+                    disabled
+                    aria-label="接口名"
+                    className="bg-dark-bg border-dark-border text-text-primary font-mono"
+                  />
+                </div>
+                <div className="flex-1">
+                  <span className="text-text-muted text-xs">标题</span>
+                  <Input
+                    value={tableTitle}
+                    onChange={e => { setTableTitle(e.target.value); setPreview(null); }}
+                    placeholder="接口标题"
+                    aria-label="接口标题"
+                    className="bg-dark-bg border-dark-border text-text-primary"
+                  />
+                </div>
+              </div>
+            )}
+
             <div>
               <span className="text-text-muted text-xs">数据表</span>
               <Select
                 value={table || undefined}
                 onChange={handleTableChange}
+                disabled={isEdit}
                 loading={tablesLoading || schemaLoading}
                 showSearch
                 optionFilterProp="label"
@@ -345,7 +422,7 @@ export default function CreateInterfacesModal({ conn, open, onClose, onCreated }
                     // 与「查询·过滤字段（可空=全部可选）」等标签同口径：12px / text-muted
                     label: <span style={{ fontSize: 12, color: '#64748b' }}>{OP_LABELS[op]}</span>,
                     value: op,
-                    disabled: opDisabled(op) !== null && !ops.includes(op),
+                    disabled: isEdit || (opDisabled(op) !== null && !ops.includes(op)),
                   }))}
                 />
               </div>
@@ -387,79 +464,26 @@ export default function CreateInterfacesModal({ conn, open, onClose, onCreated }
                       />
                     </div>
                   )}
-                  {op === 'query' && (
-                    <div className="flex-1">
-                      <span className="text-text-muted text-xs">查询·必填方式</span>
-                      <Select
-                        value={requireMode}
-                        onChange={value => { setRequireMode(value); setPreview(null); }}
-                        options={REQUIRE_OPTIONS}
-                        disabled={fields.query.params.length === 0}
-                        style={{ width: '100%' }}
-                        popupClassName="!bg-dark-card"
-                        aria-label="查询必填方式"
-                      />
-                      <p className="text-text-muted text-xs mt-1">
-                        {fields.query.params.length === 0
-                          ? '先选过滤字段，再设置必填方式'
-                          : requireMode === 'any'
-                            ? '所选过滤字段至少需传一个'
-                            : requireMode === 'all'
-                              ? '所选过滤字段全部必传'
-                              : '所选过滤字段均可选'}
-                      </p>
-                    </div>
-                  )}
                 </div>
               );
             })}
+
+            {ops.includes('query') && (
+              <QueryOptionsFields
+                requireMode={requireMode}
+                hasFilterFields={fields.query.params.length > 0}
+                fuzzy={queryFuzzy}
+                onRequireModeChange={value => { setRequireMode(value); setPreview(null); }}
+                onFuzzyChange={value => { setQueryFuzzy(value); setPreview(null); }}
+              />
+            )}
           </>
         )}
 
         {reason && <p className="text-text-muted text-xs">{reason}</p>}
         {!reason && buildError && <p className="text-text-muted text-xs">{buildError}</p>}
 
-        {preview && (
-          <div className="border border-dark-border rounded-lg p-3 space-y-2">
-            {preview.tools.map(tool => {
-              const summary = summarizeInputSchema(tool.inputSchema);
-              return (
-                <div key={tool.name} className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-1">
-                    <Tag color={preview.conflicts.includes(tool.name) ? 'orange' : 'blue'}>{tool.name}</Tag>
-                    <span className="text-text-muted text-xs">{tool.title}</span>
-                  </div>
-                  {/* 入参可见：必填标红、至少传一个标蓝，保存前就能核对口径 */}
-                  <div className="flex flex-wrap gap-1">
-                    {summary.params.length === 0 ? (
-                      <span className="text-text-muted text-xs">无业务入参</span>
-                    ) : (
-                      summary.params.map(param => (
-                        <Tag
-                          key={param.name}
-                          color={param.required ? 'red' : param.inAnyGroup ? 'geekblue' : 'default'}
-                          className="mb-0.5"
-                        >
-                          {param.name}
-                          <span className="text-text-muted ml-1 text-xs">{param.type}</span>
-                        </Tag>
-                      ))
-                    )}
-                  </div>
-                  <p className="text-text-muted text-xs">{describeRequirement(summary)}</p>
-                </div>
-              );
-            })}
-            {preview.conflicts.length > 0 && (
-              <p className="text-text-muted text-xs">
-                同名接口：{preview.conflicts.join('、')}（保存会覆盖，工具名与描述以本次为准）
-              </p>
-            )}
-            {preview.warnings.map(item => (
-              <p key={item} className="text-text-muted text-xs">{item}</p>
-            ))}
-          </div>
-        )}
+        {preview && <InterfacePreviewPanel preview={preview} />}
       </div>
     </Modal>
   );

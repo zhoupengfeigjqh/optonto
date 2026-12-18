@@ -48,6 +48,7 @@
       "output_count": 5,
       "created_at": "2026-12-06T10:00:00+00:00",
       "updated_at": "2026-12-06T10:00:00+00:00",
+      "sql": { "connection": "onto_material", "op": "query", "table": "purchase_record" },
       "inputSchema": { "type": "object", "properties": {} },
       "outputSchema": { "type": "object", "properties": {} }
     }
@@ -63,6 +64,8 @@
   列表仍须正常返回，不得因表检查失败而整体报错；
 - 读文件失败（损坏）→ 500 错误体，`detail` 含解析原因；文件缺失 → `interfaces: []`。
 - **016 扩展（向后兼容）**：条目追加 `mode`（`table` / `custom` / `script`，恒返回）与 `steps`（**仅 script**），供详情展示与模式区分；`output_count` 对 script 只统计 `result.items.properties`。见 `specs/016-transactional-interface/contracts/rest-api.md` §7.1。
+- **2026-12-17 扩展（编辑回显）**：条目追加 `sql`（原始落盘配置，含 `table/select/write/where/require_all/require_any` 或 `tables/statement/params/steps/output_step/output_columns`），供前端「编辑」弹窗还原配置；不参与列表展示，旧响应缺省时前端禁用编辑入口。
+- **2026-12-18 扩展（模糊查询）**：查询接口 `sql` 可选 `fuzzy: true`（表模式另带 `fuzzy_fields` 字符串过滤列清单），编辑弹窗原样回显。
 
 ---
 
@@ -100,6 +103,7 @@
 | `ops[].params` | 否 | 入参列；缺省 = 按操作默认（见 data-model §2.2） |
 | `ops[].output_fields` | 否 | 返回列；缺省 = 全列 |
 | `ops[].require` | 否 | **仅 query**：入参必填方式（见下）；缺省 = 全部可选 |
+| `ops[].fuzzy` | 否 | **仅查询接口（query/custom）**：模糊查询开关（布尔）；缺省 `false`。开启后所有字符串输入参数按包含匹配，非字符串参数保持精确匹配，空串按未传跳过 |
 | `ops[].tool_name` | 否 | 缺省 = `op_table` |
 | `ops[].title` | 否 | 缺省 = “<操作中文> <表名>” |
 
@@ -388,6 +392,8 @@ export interface InterfaceOpInput {
   output_fields?: string[];
   /** 仅 query：入参必填方式（缺省 none = 全可选） */
   require?: { mode: 'none' | 'all' | 'any'; fields?: string[] };
+  /** 查询接口：模糊查询开关（缺省 false；字符串参数按包含匹配） */
+  fuzzy?: boolean;
   tool_name?: string; title?: string;
   mode?: 'table' | 'custom';
   /** custom：本次可用表/视图（表白名单） */

@@ -192,3 +192,27 @@ def test_fingerprint_tracks_each_active_bundle_not_archive_times(market):
     archive.mkdir(parents=True)
     (archive / "ontology.yaml").write_text("metadata: {}")
     assert data_store.ontology_market_fingerprint() == second
+
+
+def test_指纹快速校验能发现缺失文件被创建(market):
+    base = make_ontology(market, "s", "o")
+    first = data_store.ontology_market_fingerprint()
+    (base / "securities.yaml").write_text("securities: []")
+    assert data_store.ontology_market_fingerprint() != first
+
+
+def test_指纹快速校验能发现新增本体(market):
+    make_ontology(market, "s", "a", oid=1)
+    first = data_store.ontology_market_fingerprint()
+    make_ontology(market, "s", "b", oid=2)
+    assert data_store.ontology_market_fingerprint() != first
+
+
+def test_发布标记缓存能感知改成发布中(market):
+    base = make_ontology(market, "s", "o")
+    data_store.load_ontology_data("s", "o")
+    (base / ".publication.json").write_text(json.dumps({"pending": False, "id": "1"}))
+    assert data_store._publication_id(base) == "1"
+    (base / ".publication.json").write_text(json.dumps({"pending": True, "id": "2"}))
+    with pytest.raises(RuntimeError, match="发布"):
+        data_store._publication_id(base)

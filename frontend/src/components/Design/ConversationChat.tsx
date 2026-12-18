@@ -3,14 +3,15 @@
 import { errorMessage } from '@/lib/values';
 import { useId, useEffect, useState, useRef, useMemo } from 'react';
 import { Button, Input, Modal, message, Space, Spin, Switch, Tooltip } from 'antd';
-import { ArrowLeftOutlined, SendOutlined, ClearOutlined, RobotOutlined, UserOutlined, FileTextOutlined, FileSearchOutlined, CheckCircleFilled, CheckCircleOutlined, AuditOutlined, HistoryOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, SendOutlined, ClearOutlined, RobotOutlined, UserOutlined, FileTextOutlined, FileSearchOutlined, CheckCircleFilled, CheckCircleOutlined, AuditOutlined, HistoryOutlined, DeleteOutlined } from '@ant-design/icons';
 import {
-  getThread, chatStream, clearChat, exportThread, validateAnalysis, ThreadMessage,
+  getThread, chatStream, clearChat, deleteRound, exportThread, validateAnalysis, ThreadMessage,
   listOntologyRefCandidates, type OntologyRefSnapshot,
 } from '@/api/client';
 import { renderMarkdown } from '@/lib/markdown';
 import OntologyRefTags from './OntologyRefTags';
 import { refIdentityKey } from './conversation-ontology-refs';
+import { isArchivedRound, isDeletedMessage, messageRounds, type MessageRound } from './conversation-rounds';
 
 interface Props {
   threadId: string;
@@ -40,8 +41,10 @@ export default function ConversationChat({ threadId, onBack, scenarioName, ontol
   const [validateTime, setValidateTime] = useState('');
   const [savedValidate, setSavedValidate] = useState<{ result: string; updated_at: string } | null>(null);
   const [grilling, setGrilling] = useState(true);
+  const [deleting, setDeleting] = useState(false);
   // 上下文归档：早期轮次被压成摘要后注入系统提示词，原文仍在后端 messages 中
   const [archived, setArchived] = useState<{ rounds: number; summary: string; tokens?: number } | null>(null);
+  const [archivedUntil, setArchivedUntil] = useState(0);
   const [showSummary, setShowSummary] = useState(false);
   const [statusText, setStatusText] = useState('');
   const [errorText, setErrorText] = useState('');
@@ -51,7 +54,9 @@ export default function ConversationChat({ threadId, onBack, scenarioName, ontol
   const [refCandidateKeys, setRefCandidateKeys] = useState<Set<string> | undefined>(undefined);
 
   const applyArchive = (ctx?: { summary?: string; covered_until?: number; archived_rounds?: number; summary_tokens?: number } | null) => {
-    if (ctx && (ctx.covered_until || 0) > 0) {
+    const coveredUntil = ctx?.covered_until || 0;
+    setArchivedUntil(coveredUntil);
+    if (ctx && coveredUntil > 0) {
       setArchived({ rounds: ctx.archived_rounds || 0, summary: ctx.summary || '', tokens: ctx.summary_tokens });
     } else {
       setArchived(null);
@@ -82,10 +87,11 @@ export default function ConversationChat({ threadId, onBack, scenarioName, ontol
     }
   };
 
-  /** 压缩刚发生时只刷新归档状态（不重拉全量消息，避免长会话重渲染） */
-  const refreshArchive = async () => {
+  /** 发送完成后重新拉取线程：拿到后端回填的消息 id（轮次删除依赖稳定 id）与最新归档状态 */
+  const refreshThread = async () => {
     try {
       const thread = await getThread(threadId, scenarioName, ontologyName);
+      setMessages(thread.messages || []);
       applyArchive(thread.context);
     } catch { /* 刷新失败不影响本轮对话 */ }
   };
@@ -109,7 +115,6 @@ export default function ConversationChat({ threadId, onBack, scenarioName, ontol
     const assistantMsg: ThreadMessage = { role: 'assistant', content: '', timestamp: '' };
     setMessages(prev => [...prev, assistantMsg]);
 
-    let archiveDirty = false;
     abortRef.current = new AbortController();
     try {
       const response = await chatStream(threadId, text, grilling);
@@ -137,7 +142,6 @@ export default function ConversationChat({ threadId, onBack, scenarioName, ontol
             // 一律先处理，再决定是否追加正文（不能用 continue 提前跳过）
             if (data.status) setStatusText(data.status);
             if (data.error) setErrorText(String(data.error));
-            if (data.archived_rounds) archiveDirty = true;
             if (data.done) break;
             if (typeof data.token === 'string' && data.token) {
               setMessages(prev => {
@@ -158,7 +162,8 @@ export default function ConversationChat({ threadId, onBack, scenarioName, ontol
       setSending(false);
       setStatusText('');
       abortRef.current = null;
-      if (archiveDirty) refreshArchive();
+      // 统一整份刷新：拿到最新 context（含归档变化）与后端回填的消息 id
+      await refreshThread();
     }
   };
 
@@ -231,6 +236,7 @@ export default function ConversationChat({ threadId, onBack, scenarioName, ontol
           setMessages([]);
           setSelectedIndex(null);
           setArchived(null);
+          setArchivedUntil(0);
           setErrorText('');
           message.success('对话已清空');
         } catch (e) { message.error(errorMessage(e)); }
@@ -238,34 +244,76 @@ export default function ConversationChat({ threadId, onBack, scenarioName, ontol
     });
   };
 
+  const handleDeleteRound = (round: MessageRound) => {
+    const roundMsg = round.startMessage;
+    if (!roundMsg.id) return;
+    Modal.confirm({
+      title: <span style={{color:'#fff'}}>确认删除本轮对话</span>,
+      content: <span className="text-text-secondary">删除后，本轮提问与助手回复将不再展示，也不会进入后续对话上下文，此操作不可恢复。</span>,
+      okText: '确认删除', cancelText: '取消', okButtonProps: { danger: true },
+      onOk: async () => {
+        setDeleting(true);
+        try {
+          const updated = await deleteRound(threadId, roundMsg.id as string);
+          setMessages(updated.messages || []);
+          applyArchive(updated.context);
+          setSavedValidate(updated.validate_result ?? null);
+          setSelectedIndex(prev => {
+            if (prev === null) return null;
+            const msg = updated.messages?.[prev];
+            return !msg || msg.deleted_at ? null : prev;
+          });
+          message.success('本轮对话已删除');
+        } catch (e) {
+          message.error('删除失败: ' + errorMessage(e));
+        } finally {
+          setDeleting(false);
+        }
+      },
+    });
+  };
+
   const hasSelected = selectedIndex !== null;
+  const rounds = useMemo(() => messageRounds(messages), [messages]);
+  const roundByStart = useMemo(() => new Map(rounds.map(r => [r.start, r])), [rounds]);
+  const visibleCount = messages.filter(m => !isDeletedMessage(m)).length;
+  const lastVisibleIndex = messages.reduce((acc, m, i) => (isDeletedMessage(m) ? acc : i), -1);
 
   // 消息列表用 useMemo 缓存，避免输入框按键时重新渲染 renderMarkdown
   const messagesContent = useMemo(() => messages.map((msg, idx) => {
+    if (isDeletedMessage(msg)) return null;
     const isAssistant = msg.role === 'assistant';
     const isSelected = selectedIndex === idx;
     const hasContent = !!msg.content.trim();
+    const round = roundByStart.get(idx);
+    const archivedRound = round ? isArchivedRound(round, archivedUntil) : false;
+    const deleteDisabled = !round || !msg.id || sending || deleting || archivedRound;
+    const deleteTitle = archivedRound
+      ? '已归档的轮次不支持删除'
+      : sending
+        ? '正在生成回复，暂不可删除'
+        : '删除本轮对话';
 
     return (
-      <div key={idx} className={`flex gap-3 ${isAssistant ? 'justify-start' : 'justify-end'}`}>
+      <div key={msg.id ?? idx} className={`flex gap-3 ${isAssistant ? 'justify-start' : 'justify-end'}`}>
         {isAssistant && (
           <div className="w-8 h-8 rounded-full bg-accent-blue/20 flex items-center justify-center shrink-0">
             <RobotOutlined style={{ color: '#3b82f6', fontSize: 16 }} />
           </div>
         )}
-        <div className={`relative max-w-[75%] rounded-xl px-4 py-2.5 text-sm ${
+        <div className={`relative max-w-[75%] min-w-0 rounded-xl px-4 py-2.5 text-sm ${
           isAssistant
             ? 'bg-dark-card border border-dark-border text-text-primary'
             : 'bg-accent-blue text-white'
         }`}>
           {isAssistant && msg.content ? (
-            sending && idx === messages.length - 1 ? (
+            sending && idx === lastVisibleIndex ? (
               <div className="whitespace-pre-wrap break-words text-sm">{msg.content}</div>
             ) : (
-              <div className="prose prose-invert max-w-none text-sm" dangerouslySetInnerHTML={{ __html: renderMarkdown(msg.content) }} />
+              <div className="prose prose-invert max-w-full min-w-0 text-sm" dangerouslySetInnerHTML={{ __html: renderMarkdown(msg.content) }} />
             )
           ) : (
-            <div className="whitespace-pre-wrap break-words">{msg.content || (idx === messages.length - 1 && isAssistant ? <Spin size="small" /> : '')}</div>
+            <div className="whitespace-pre-wrap break-words">{msg.content || (idx === lastVisibleIndex && isAssistant ? <Spin size="small" /> : '')}</div>
           )}
           {msg.timestamp && (
             <div className={`text-xs mt-1 ${isAssistant ? 'text-text-muted' : 'text-white/60'}`}>
@@ -288,6 +336,21 @@ export default function ConversationChat({ threadId, onBack, scenarioName, ontol
             </button>
           )}
         </div>
+        {!isAssistant && round && (
+          <Tooltip title={deleteTitle}>
+            <button
+              type="button"
+              aria-label={`删除第 ${round.ordinal} 轮对话`}
+              disabled={deleteDisabled}
+              onClick={(e) => { e.stopPropagation(); handleDeleteRound(round); }}
+              className={`self-center shrink-0 rounded p-1 transition-colors focus-visible:ring-2 focus-visible:ring-blue-400 ${
+                deleteDisabled ? 'text-text-muted/30 cursor-not-allowed' : 'text-text-muted hover:text-red-400'
+              }`}
+            >
+              <DeleteOutlined style={{ fontSize: 14 }} />
+            </button>
+          </Tooltip>
+        )}
         {!isAssistant && (
           <div className="w-8 h-8 rounded-full bg-accent-green/20 flex items-center justify-center shrink-0">
             <UserOutlined style={{ color: '#10b981', fontSize: 16 }} />
@@ -295,7 +358,7 @@ export default function ConversationChat({ threadId, onBack, scenarioName, ontol
         )}
       </div>
     );
-  }), [messages, selectedIndex, sending]);
+  }), [messages, selectedIndex, sending, deleting, archivedUntil, roundByStart, lastVisibleIndex]);
 
   if (loading) {
     return <div className="flex items-center justify-center h-64"><Spin /></div>;
@@ -334,7 +397,7 @@ export default function ConversationChat({ threadId, onBack, scenarioName, ontol
             <Button icon={<FileTextOutlined />} onClick={handleExport} disabled={!hasSelected} size="small">导出需求</Button>
           </Tooltip>
           <Tooltip title="清空当前对话的所有消息，此操作不可恢复">
-            <Button icon={<ClearOutlined />} onClick={handleClear} disabled={messages.length === 0} size="small">清空对话</Button>
+            <Button icon={<ClearOutlined />} onClick={handleClear} disabled={visibleCount === 0} size="small">清空对话</Button>
           </Tooltip>
         </Space>
       </div>
@@ -342,7 +405,7 @@ export default function ConversationChat({ threadId, onBack, scenarioName, ontol
       {/* Messages */}
       {/* Messages：flex-1 撑满，顶满可用高度；输入框贴底 */}
       <div className="flex-1 min-h-0 overflow-y-auto space-y-4 mb-3 pr-2">
-        {messages.length === 0 ? (
+        {visibleCount === 0 ? (
           <div className="flex flex-col items-center justify-center h-48 text-text-muted">
             <RobotOutlined style={{ fontSize: 48, marginBottom: 16 }} />
             <p className="text-sm">开始一段新的需求探索对话</p>
@@ -359,7 +422,7 @@ export default function ConversationChat({ threadId, onBack, scenarioName, ontol
       </div>
 
       {/* Footer hint */}
-      {messages.length > 0 && !hasSelected && (
+      {visibleCount > 0 && !hasSelected && (
         <div className="text-center text-text-muted text-xs mb-2">
           点击助手回复右下角的 ○ 选中内容，然后点击「导出需求」
         </div>

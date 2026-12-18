@@ -105,13 +105,26 @@ export function parseSampleValues(text: string): SamplesParseResult {
 export interface CustomDraft {
   /** 接口名（工具名，MCP 工具标识）：自定义 SQL 推导不出表名，必须由用户决定，且同名会覆盖 */
   toolName: string;
+  /** 可选标题（缺省由后端生成「自定义 SQL 查询」） */
+  title?: string;
   tables: string[];
   statement: string;
   params: SqlParamDeclaration[];
   /** `# any: a, b` 解析出的「至少传一个」组 */
   requireAny: string[];
+  /** 模糊查询开关（可选；缺省 false）：开启后所有 string 参数按包含匹配 */
+  fuzzy?: boolean;
   sampleValues: Record<string, unknown>;
   outputColumns: SqlColumn[];
+}
+
+/** 草稿 → 参数声明文本（`parseParamsText` 的逆操作，供编辑回显；含 `# any:` 指令） */
+export function formatParamsText(params: SqlParamDeclaration[], requireAny: string[] = []): string {
+  const lines = params.map(param => (
+    `${param.name}:${param.type}${param.required ? ':required' : ''}`
+  ));
+  if (requireAny.length > 0) lines.push(`# any: ${requireAny.join(', ')}`);
+  return lines.join('\n');
 }
 
 /** 工具名规则，与后端 `interface_schema.TOOL_NAME_RE` 同源（不合法后端会 400） */
@@ -151,9 +164,11 @@ export function buildCustomOp(draft: CustomDraft): { op: OpInput | null; error: 
     sample_values: draft.sampleValues,
     output_columns: draft.outputColumns,
   };
+  if (draft.title?.trim()) op.title = draft.title.trim();
   if (draft.requireAny.length > 0) {
     op.require = { mode: 'any', fields: draft.requireAny };
   }
+  if (draft.fuzzy) op.fuzzy = true;
   return { op, error: null };
 }
 

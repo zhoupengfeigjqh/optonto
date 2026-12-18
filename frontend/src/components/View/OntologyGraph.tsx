@@ -9,7 +9,14 @@ import { CanvasRenderer } from 'echarts/renderers';
 import { Spin, Empty, Modal, Tag, Button } from 'antd';
 import { ReloadOutlined } from '@ant-design/icons';
 import { useOntologySnapshot } from './use-ontology-snapshot';
-import { attrLabel, buildOntologyGraph, CATEGORY_LABELS, type GraphNode, type GraphEdge } from './ontology-graph-model';
+import {
+  attrLabel,
+  buildOntologyGraph,
+  CONCEPT_CATEGORY,
+  formatNodeTooltip,
+  type GraphNode,
+  type GraphEdge,
+} from './ontology-graph-model';
 
 echarts.use([TooltipComponent, TitleComponent, GraphChart, CanvasRenderer]);
 
@@ -57,24 +64,7 @@ export default memo(function OntologyGraph({ ontologyId, active = true }: Props)
         trigger: 'item' as const,
         formatter: (params: GraphEvent) => {
           if (params.dataType === 'node') {
-            const node = params.data;
-            let html = `<div style="font-size:13px;color:#e2e8f0">`;
-            html += `<strong style="font-size:14px">${node.title}</strong>`;
-            if (node.title !== node.name) {
-              html += `<br/><span style="color:#64748b;font-size:11px">${node.name}</span>`;
-            }
-            html += `<br/><span style="color:#94a3b8">${CATEGORY_LABELS[node.category] || ''}</span>`;
-            if (node.description) {
-              html += `<br/><span style="color:#94a3b8">${node.description}</span>`;
-            }
-            if (node.attributes && node.attributes.length > 0) {
-              html += `<br/><br/><span style="color:#64748b">属性：</span>`;
-              node.attributes.forEach(a => {
-                html += `<br/><span style="color:#94a3b8">  ${attrLabel(a)} (${a.type})</span>`;
-              });
-            }
-            html += '</div>';
-            return html;
+            return formatNodeTooltip(params.data);
           }
           if (params.dataType === 'edge') {
             return `<div style="font-size:13px;color:#c084fc;font-weight:bold">${params.data.label?.formatter || ''}</div>`;
@@ -106,6 +96,7 @@ export default memo(function OntologyGraph({ ontologyId, active = true }: Props)
           draggable: true,
           data: nodes.map(n => ({
             ...n,
+            ...(n.category !== CONCEPT_CATEGORY ? { tooltip: { show: false } } : {}),
             label: {
               show: true,
               formatter: n.title,

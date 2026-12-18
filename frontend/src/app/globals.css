@@ -156,6 +156,31 @@ html, body {
   border-color: var(--border-color) !important;
   color: var(--text-muted) !important;
 }
+/* 复选框：暗色主题下未选边框可见；选中（含编辑态禁用选中）统一用蓝色，
+   避免 antd 禁态默认样式在深色底上把勾子渲染成黑色/几乎不可见。 */
+.ant-checkbox .ant-checkbox-inner {
+  background-color: transparent !important;
+  border-color: var(--border-color) !important;
+}
+.ant-checkbox-wrapper:hover .ant-checkbox-inner,
+.ant-checkbox:hover .ant-checkbox-inner {
+  border-color: var(--accent-blue) !important;
+}
+.ant-checkbox-checked .ant-checkbox-inner,
+.ant-checkbox-disabled.ant-checkbox-checked .ant-checkbox-inner {
+  background-color: var(--accent-blue) !important;
+  border-color: var(--accent-blue) !important;
+}
+.ant-checkbox-checked .ant-checkbox-inner::after,
+.ant-checkbox-disabled.ant-checkbox-checked .ant-checkbox-inner::after {
+  border-color: #fff !important;
+}
+.ant-checkbox-disabled .ant-checkbox-inner::after {
+  border-color: transparent !important;
+}
+.ant-checkbox-disabled.ant-checkbox-checked .ant-checkbox-inner::after {
+  border-color: #fff !important;
+}
 .ant-table {
   background: transparent !important;
   color: var(--text-primary) !important;

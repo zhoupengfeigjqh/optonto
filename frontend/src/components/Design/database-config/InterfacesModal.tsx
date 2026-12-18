@@ -19,6 +19,8 @@ import type { DatabaseConnection, DatabaseInterface } from '@/api/database-conne
 import { deleteInterface, listInterfaces, regenerateInterface } from '@/api/database-connections';
 import { errorText } from './connection-form';
 import { summarizeScriptSteps } from './interface-schema-view';
+import CreateInterfacesModal from './CreateInterfacesModal';
+import { editableInterface } from './interface-edit';
 
 const OP_LABELS: Record<DatabaseInterface['op'], string> = {
   query: '查询',
@@ -53,6 +55,8 @@ export default function InterfacesModal({ conn, onClose, onChanged }: Props) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  /** 编辑目标：非空时在其上弹出「编辑数据库接口」弹窗，保存后刷新本列表 */
+  const [editItem, setEditItem] = useState<DatabaseInterface | null>(null);
 
   const load = useCallback(async () => {
     if (!conn) return;
@@ -70,6 +74,7 @@ export default function InterfacesModal({ conn, onClose, onChanged }: Props) {
   }, [conn]);
 
   useEffect(() => {
+    setEditItem(null);
     if (!conn) {
       setItems([]);
       setError(null);
@@ -195,9 +200,17 @@ export default function InterfacesModal({ conn, onClose, onChanged }: Props) {
     },
     {
       title: '',
-      width: 150,
+      width: 220,
       render: (_, item) => (
         <div className="flex gap-2">
+          <Button
+            size="small"
+            disabled={!editableInterface(item)}
+            title={!editableInterface(item) ? '接口声明缺少原始配置或步骤，无法编辑' : undefined}
+            onClick={() => setEditItem(item)}
+          >
+            编辑
+          </Button>
           <Button
             size="small"
             loading={busy === item.name}
@@ -216,54 +229,65 @@ export default function InterfacesModal({ conn, onClose, onChanged }: Props) {
   ];
 
   return (
-    <Modal
-      title={conn ? `数据库接口 - ${conn.name}` : '数据库接口'}
-      open={!!conn}
-      onCancel={onClose}
-      width={980}
-      footer={null}
-      forceRender
-    >
-      {error ? (
-        <div className="py-8 text-center space-y-3">
-          <p className="text-text-secondary text-sm">{error}</p>
-          <Button onClick={load} loading={loading}>重试</Button>
-        </div>
-      ) : (
-        <Table<DatabaseInterface>
-          rowKey="name"
-          size="small"
-          loading={loading}
-          columns={columns}
-          dataSource={items}
-          pagination={false}
-          // 事务接口展开看步骤：列表只回 {op, statement, expect_*}，序号在这里补
-          expandable={{
-            rowExpandable: item => item.mode === 'script' && (item.steps?.length ?? 0) > 0,
-            expandedRowRender: item => (
-              <div className="space-y-1">
-                {summarizeScriptSteps(item.steps).map(step => (
-                  <div key={step.index} className="flex gap-2">
-                    {/* 标题抬到 text-secondary、语句用 text-primary：既拉开层级，也避开 text-muted 的低对比 */}
-                    <span className="text-text-secondary text-xs shrink-0">
-                      第 {step.index} 步 · {step.opLabel} · {step.expectation}
-                    </span>
-                    <code className="text-xs text-text-primary break-all">{step.statement}</code>
-                  </div>
-                ))}
-              </div>
-            ),
-          }}
-          locale={{
-            emptyText: (
-              <Empty
-                image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description={<span className="text-text-muted text-xs">该连接下还没有接口</span>}
-              />
-            ),
-          }}
+    <>
+      <Modal
+        title={conn ? `数据库接口 - ${conn.name}` : '数据库接口'}
+        open={!!conn}
+        onCancel={onClose}
+        width={980}
+        footer={null}
+        forceRender
+      >
+        {error ? (
+          <div className="py-8 text-center space-y-3">
+            <p className="text-text-secondary text-sm">{error}</p>
+            <Button onClick={load} loading={loading}>重试</Button>
+          </div>
+        ) : (
+          <Table<DatabaseInterface>
+            rowKey="name"
+            size="small"
+            loading={loading}
+            columns={columns}
+            dataSource={items}
+            pagination={false}
+            // 事务接口展开看步骤：列表只回 {op, statement, expect_*}，序号在这里补
+            expandable={{
+              rowExpandable: item => item.mode === 'script' && (item.steps?.length ?? 0) > 0,
+              expandedRowRender: item => (
+                <div className="space-y-1">
+                  {summarizeScriptSteps(item.steps).map(step => (
+                    <div key={step.index} className="flex gap-2">
+                      {/* 标题抬到 text-secondary、语句用 text-primary：既拉开层级，也避开 text-muted 的低对比 */}
+                      <span className="text-text-secondary text-xs shrink-0">
+                        第 {step.index} 步 · {step.opLabel} · {step.expectation}
+                      </span>
+                      <code className="text-xs text-text-primary break-all">{step.statement}</code>
+                    </div>
+                  ))}
+                </div>
+              ),
+            }}
+            locale={{
+              emptyText: (
+                <Empty
+                  image={Empty.PRESENTED_IMAGE_SIMPLE}
+                  description={<span className="text-text-muted text-xs">该连接下还没有接口</span>}
+                />
+              ),
+            }}
+          />
+        )}
+      </Modal>
+      {conn && editItem && (
+        <CreateInterfacesModal
+          conn={conn}
+          open
+          editTarget={editItem}
+          onClose={() => setEditItem(null)}
+          onCreated={() => { void load(); onChanged?.(); }}
         />
       )}
-    </Modal>
+    </>
   );
 }

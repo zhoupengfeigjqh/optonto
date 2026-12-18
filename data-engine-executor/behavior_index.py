@@ -17,76 +17,89 @@
 """
 
 import logging
+import threading
+import time
 
 import data_store
 from tool_contract import ready_behavior_names
 
 logger = logging.getLogger(__name__)
 
-# 缓存两件：指纹（mtime 组合）、已就绪条目
-_BEHAVIOR_CACHE: dict = {"fingerprint": None, "entries": {}}
+# 缓存：指纹（mtime 组合）、已就绪条目、上次校验时间。
+# 刷新校验按 _REFRESH_INTERVAL_S 限流：实例视图 BFS 会批量并发打同一目录，
+# 每次调用都复核指纹会把请求串在磁盘 IO 上；限流后 0.5s 内复用结果，变更最多延迟 0.5s 生效。
+_BEHAVIOR_CACHE: dict = {"fingerprint": None, "entries": {}, "checked_at": 0.0}
+_BEHAVIOR_LOCK = threading.RLock()
+_REFRESH_INTERVAL_S = 0.5
 
 
 def load_behavior_index(force: bool = False) -> dict[str, dict]:
     """（重新）构建 行为名 → 归属条目，只收录**已就绪**行为；返回 entries。
 
-    指纹未变时直接复用缓存（生产环境每次调用都会读一次，热加载语义与 8006 同口径）。
+    指纹未变时直接复用缓存；非强制刷新在限流窗口内直接复用上次结果（热加载语义，限流窗口 ≤0.5s）。
     """
-    fingerprint = data_store.ontology_market_fingerprint()
-    if not force and _BEHAVIOR_CACHE["fingerprint"] is not None \
-            and _BEHAVIOR_CACHE["fingerprint"] == fingerprint:
-        return _BEHAVIOR_CACHE["entries"]
+    with _BEHAVIOR_LOCK:
+        now = time.monotonic()
+        if (not force and _BEHAVIOR_CACHE["fingerprint"] is not None
+                and now - _BEHAVIOR_CACHE["checked_at"] < _REFRESH_INTERVAL_S):
+            return _BEHAVIOR_CACHE["entries"]
 
-    entries_raw: list[dict] = []
-    for onto in data_store.list_all_ontologies():
-        oid = onto.get("id")
-        sc_name, on_name = onto.get("scenario_name"), onto.get("ontology_name")
-        if oid is None or not sc_name or not on_name:
-            continue
-        try:
-            data = data_store.load_ontology_data(sc_name, on_name)
-        except Exception:
-            continue
-        # 契约 ⑥：只把**已就绪**（已映射）的行为记为可路由；未就绪者留痕供报错区分
-        ready = ready_behavior_names(data)
-        skipped: list[str] = []
-        for behavior in data.get("behaviors") or []:
-            if not isinstance(behavior, dict) or not behavior.get("name"):
+        fingerprint = data_store.ontology_market_fingerprint()
+        if (not force and _BEHAVIOR_CACHE["fingerprint"] is not None
+                and _BEHAVIOR_CACHE["fingerprint"] == fingerprint):
+            _BEHAVIOR_CACHE["checked_at"] = time.monotonic()
+            return _BEHAVIOR_CACHE["entries"]
+
+        entries_raw: list[dict] = []
+        for onto in data_store.list_all_ontologies():
+            oid = onto.get("id")
+            sc_name, on_name = onto.get("scenario_name"), onto.get("ontology_name")
+            if oid is None or not sc_name or not on_name:
                 continue
-            name = behavior["name"]
-            if name not in ready:
-                skipped.append(name)
+            try:
+                data = data_store.load_ontology_data(sc_name, on_name)
+            except Exception:
                 continue
-            entries_raw.append({
-                "ontology_id": oid,
-                "ontology_name": on_name,
-                "scenario_id": onto.get("scenario_id"),
-                "scenario_name": sc_name,
-                "name": name,
-                "title": behavior.get("title"),
-                "description": behavior.get("description"),
-                "op_type": behavior.get("op_type"),
-            })
-        if skipped:
-            # 本体级一行（未映射的本体常常整批未就绪，逐行为一条会刷屏）；设计器仍可见这些行为
-            logger.warning("本体「%s」有 %d 个行为未就绪（映射缺失、冲突或权限受限），不可路由: %s",
-                           on_name, len(skipped), "、".join(skipped))
+            # 契约 ⑥：只把**已就绪**（已映射）的行为记为可路由；未就绪者留痕供报错区分
+            ready = ready_behavior_names(data)
+            skipped: list[str] = []
+            for behavior in data.get("behaviors") or []:
+                if not isinstance(behavior, dict) or not behavior.get("name"):
+                    continue
+                name = behavior["name"]
+                if name not in ready:
+                    skipped.append(name)
+                    continue
+                entries_raw.append({
+                    "ontology_id": oid,
+                    "ontology_name": on_name,
+                    "scenario_id": onto.get("scenario_id"),
+                    "scenario_name": sc_name,
+                    "name": name,
+                    "title": behavior.get("title"),
+                    "description": behavior.get("description"),
+                    "op_type": behavior.get("op_type"),
+                })
+            if skipped:
+                # 本体级一行（未映射的本体常常整批未就绪，逐行为一条会刷屏）；设计器仍可见这些行为
+                logger.warning("本体「%s」有 %d 个行为未就绪（映射缺失、冲突或权限受限），不可路由: %s",
+                               on_name, len(skipped), "、".join(skipped))
 
-    # 行为名跨本体重名：名字维度无法共存，entries 互相覆盖会静默路由到错误本体 →
-    # 记 ERROR 并保留先出现者（确定性），由设计侧改名解决。
-    entries: dict[str, dict] = {}
-    for entry in entries_raw:
-        name = entry["name"]
-        if name in entries:
-            logger.error(
-                "行为名跨本体重名：%s 已由本体「%s」注册，本体「%s」的同名行为未注册（请改名）",
-                name, entries[name].get("ontology_name"), entry.get("ontology_name"),
-            )
-            continue
-        entries[name] = entry
+        # 行为名跨本体重名：名字维度无法共存，entries 互相覆盖会静默路由到错误本体 →
+        # 记 ERROR 并保留先出现者（确定性），由设计侧改名解决。
+        entries: dict[str, dict] = {}
+        for entry in entries_raw:
+            name = entry["name"]
+            if name in entries:
+                logger.error(
+                    "行为名跨本体重名：%s 已由本体「%s」注册，本体「%s」的同名行为未注册（请改名）",
+                    name, entries[name].get("ontology_name"), entry.get("ontology_name"),
+                )
+                continue
+            entries[name] = entry
 
-    _BEHAVIOR_CACHE.update(fingerprint=fingerprint, entries=entries)
-    return entries
+        _BEHAVIOR_CACHE.update(fingerprint=fingerprint, entries=entries, checked_at=time.monotonic())
+        return entries
 
 
 def behavior_entries() -> dict[str, dict]:

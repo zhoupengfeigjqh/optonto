@@ -103,6 +103,12 @@ describe('renderMarkdown — 块级结构', () => {
     expect((html.match(/<td/g) || []).length).toBe(4);
   });
 
+  it('表格外层包横向滚动容器（宽表格不撑破聊天区）', () => {
+    const html = renderMarkdown('| a | b |\n| --- | --- |\n| 1 | 2 |');
+    expect(html).toMatch(/<div class="[^"]*overflow-x-auto[^"]*"><table/);
+    expect(html.trimEnd().endsWith('</div>')).toBe(true);
+  });
+
   it('分隔线 --- → <hr>', () => {
     expect(renderMarkdown('---')).toContain('<hr');
   });
@@ -172,7 +178,7 @@ describe('renderMarkdown — 边界与容错', () => {
   it('只有表格行、无尾随换行也能正确 flush（末尾 flushTable 生效）', () => {
     const html = renderMarkdown('| a | b |');
     expect(html).toContain('<table');
-    expect(html.trimEnd().endsWith('</table>')).toBe(true);
+    expect(html.trimEnd().endsWith('</table></div>')).toBe(true);
   });
 
   it('空列表项 "-"（无内容）不被当作列表项', () => {

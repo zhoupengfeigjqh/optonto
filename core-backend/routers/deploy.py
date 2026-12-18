@@ -18,10 +18,12 @@ from pathlib import Path
 
 from fastapi import APIRouter
 
-from services.ontology_versions import activate_version, serialized_ontology_io, stored_versions, version_number
+from services.ontology_versions import (
+    activate_version, active_dir, ontology_root, serialized_ontology_io, stored_versions, version_number,
+)
 from errors import InvalidInputError, NotFoundError
 
-from dependencies import get_ontology_names
+from services import ontology_registry
 from schemas import OntologyData
 from services import (
     deployed_version_of,
@@ -35,6 +37,14 @@ from services import (
 )
 
 router = APIRouter(prefix="/api/ontologies/{ontology_id}/deploy", tags=["本体部署"])
+
+
+async def get_ontology_names(ontology_id: str) -> tuple[str, str]:
+    """构建入口可以访问待构建工作区；普通明细接口只允许已生效本体。"""
+    names = ontology_registry.scenario_and_ontology_of(ontology_id, include_pending=True)
+    if not names:
+        raise NotFoundError("本体不存在")
+    return names
 
 # 合并目标节：securities / data_engines 由 save_ontology_data 派生（全花名册
 # 同步 / 独立文件），不从需求 yaml 里带进来（单一权威来源）
@@ -259,15 +269,27 @@ async def save_version(ontology_id: str, body: dict):
     merged = _merge_yaml_files(paths, version)
     _finalize_metadata(merged, ontology_id, ontology_name, sc_name)
 
-    # 写入 version 目录
-    save_ontology_version(sc_name, ontology_name, version, merged)
+    activated = _save_merged(sc_name, ontology_name, version, merged)
 
     stats = {s: len(getattr(merged, s)) for s in _MERGE_SECTIONS}
     return {
-        "message": f"已将版本「{version}」合并结果保存到 versions/{version}/",
+        "message": f"已将版本「{version}」合并结果保存到 versions/{version}/" + ("，首个版本已自动激活" if activated else ""),
+        "activated": activated,
         "version": version,
         "stats": stats,
     }
+
+
+@serialized_ontology_io
+def _save_merged(sc_name: str, ontology_name: str, version: str, merged: OntologyData) -> bool:
+    # 与手动部署共用同一把锁及发布校验，后续合并不得切换当前版本。
+    first = active_dir(ontology_root(sc_name, ontology_name)) is None
+    if first and not any(getattr(merged, key) for key in _MERGE_SECTIONS):
+        raise InvalidInputError("首个版本不能是空本体，请先生成有效的本体分片")
+    save_ontology_version(sc_name, ontology_name, version, merged)
+    if first:
+        _publish(sc_name, ontology_name, version)
+    return first
 
 
 @router.get("/deployed-version")

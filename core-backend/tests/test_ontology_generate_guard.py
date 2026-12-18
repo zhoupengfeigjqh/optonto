@@ -184,6 +184,118 @@ class TestGenerateGuard(unittest.TestCase):
         self.assertIn("code_file", message)
         self.assertIn("关联概念不存在", message)
 
+    def test_query行为全选填参数放行(self) -> None:
+        """全量清单查询允许参数全部选填（需求文档已确认的例外口径）。"""
+        doc = {
+            "concepts": copy.deepcopy(base_doc()["concepts"]),
+            "behaviors": [{
+                "name": "QueryOrder", "title": "查询订单", "op_type": "query",
+                "related_concept": "Order",
+                "params": {"orderId": {"type": "string", "title": "订单编号", "required": False}},
+                "response": {
+                    "result": {
+                        "type": "array", "title": "订单列表",
+                        "items": {"type": "object", "properties": {
+                            "orderId": {"type": "string", "title": "订单编号"}
+                        }},
+                    }
+                },
+            }],
+        }
+        validate_generated_ontology(OntologyData(**doc))
+
+    def test_query行为参数仍须来自概念属性(self) -> None:
+        """query 与 command 同一口径：params 必须取自关联概念的属性英文名。"""
+        doc = {
+            "concepts": copy.deepcopy(base_doc()["concepts"]),
+            "behaviors": [{
+                "name": "QueryOrder", "title": "查询订单", "op_type": "query",
+                "related_concept": "Order",
+                "params": {
+                    "orderId": {"type": "string", "title": "订单编号", "required": False},
+                    "occurredAtFrom": {"type": "string", "title": "发生时间起", "required": False},
+                },
+                "response": {
+                    "result": {
+                        "type": "array", "title": "订单列表",
+                        "items": {"type": "object", "properties": {
+                            "orderId": {"type": "string", "title": "订单编号"}
+                        }},
+                    }
+                },
+            }],
+        }
+        with self.assertRaises(InvalidInputError) as ctx:
+            validate_generated_ontology(OntologyData(**doc))
+        self.assertIn("不是概念 Order 的属性", str(ctx.exception))
+
+    def test_command行为参数仍须来自概念属性(self) -> None:
+        doc = base_doc()
+        doc["behaviors"][0]["params"]["notAnAttr"] = {
+            "type": "string", "title": "非法参数", "required": False,
+        }
+        self.assert_rejected(doc, "不是概念 Order 的属性")
+
+    # ─── 跨分片引用（同版本已生成分片作为引用上下文） ────────────────────────────
+
+    def test_对象关系分片可引用兄弟分片的概念与属性(self) -> None:
+        peer = OntologyData(**{
+            "concepts": [
+                {"name": "Order", "title": "订单", "attributes": [
+                    {"name": "orderId", "type": "string", "title": "订单编号"}]},
+                {"name": "OrderLine", "title": "订单行", "attributes": [
+                    {"name": "lineId", "type": "string", "title": "行编号"},
+                    {"name": "orderId", "type": "string", "title": "订单编号"}]},
+            ]
+        })
+        shard = OntologyData(**{"object_relations": [
+            {"name": "HasLine", "title": "包含订单行", "source": "Order", "target": "OrderLine",
+             "cardinality": "1:N", "relation_type": ["InverseFunctional"],
+             "source_attr": "orderId", "target_attr": "orderId"}
+        ]})
+        validate_generated_ontology(shard, [peer])
+
+    def test_对象关系引用不存在的概念仍被拒(self) -> None:
+        peer = OntologyData(**{"concepts": [
+            {"name": "Order", "title": "订单", "attributes": [
+                {"name": "orderId", "type": "string", "title": "订单编号"}]}
+        ]})
+        shard = OntologyData(**{"object_relations": [
+            {"name": "HasLine", "title": "包含订单行", "source": "Order", "target": "Ghost",
+             "cardinality": "1:N", "relation_type": ["InverseFunctional"],
+             "source_attr": "orderId", "target_attr": "orderId"}
+        ]})
+        with self.assertRaises(InvalidInputError) as ctx:
+            validate_generated_ontology(shard, [peer])
+        self.assertIn("目标概念不存在", str(ctx.exception))
+
+    def test_行为分片可引用兄弟分片的概念(self) -> None:
+        peer = OntologyData(**base_doc())
+        peer.behaviors = []
+        shard = OntologyData(**{"behaviors": copy.deepcopy(base_doc()["behaviors"])})
+        validate_generated_ontology(shard, [peer])
+
+    def test_函数分片可引用兄弟分片的概念(self) -> None:
+        peer = OntologyData(**base_doc())
+        peer.behaviors = []
+        shard = OntologyData(**{"functions": copy.deepcopy(base_doc()["functions"])})
+        validate_generated_ontology(shard, [peer])
+
+    def test_规则分片可引用兄弟分片的行为与函数(self) -> None:
+        peer = OntologyData(**{
+            "behaviors": [{
+                "name": "QueryOrder", "title": "查询订单", "op_type": "query",
+                "related_concept": "Order", "params": {},
+            }],
+            "functions": copy.deepcopy(base_doc()["functions"]),
+        })
+        shard = OntologyData(**{"rules": [
+            {"name": "QtyValid", "title": "数量校验", "behavior": "QueryOrder",
+             "related_functions": ["calcQty"], "position": "前置",
+             "data_supplements": ["QueryOrder"]}
+        ]})
+        validate_generated_ontology(shard, [peer])
+
 
 class TestOpTypeSemantics(unittest.TestCase):
     """``validate_op_type``：值域归一后仍可判定读写语义反转的场景（保存期同口径）。"""

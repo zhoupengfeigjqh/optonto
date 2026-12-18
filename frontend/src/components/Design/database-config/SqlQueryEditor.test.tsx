@@ -75,6 +75,25 @@ describe('SqlQueryEditor — 本地状态与草稿', () => {
     });
   });
 
+  it('声明 string 参数后可开启模糊查询，并在草稿中上报 fuzzy=true', async () => {
+    const onChange = setup();
+    fillSql();
+    const checkbox = await waitFor(() => {
+      const input = screen.getByLabelText('模糊查询') as HTMLInputElement;
+      expect(input.disabled).toBe(false);
+      return input;
+    });
+    fireEvent.click(checkbox);
+    await waitFor(() => expect(onChange.mock.lastCall?.[0].fuzzy).toBe(true));
+  });
+
+  it('未声明 string 参数时模糊查询禁用并给出提示', () => {
+    setup();
+    const checkbox = screen.getByLabelText('模糊查询') as HTMLInputElement;
+    expect(checkbox.disabled).toBe(true);
+    expect(screen.getByText('至少声明一个 string 参数后可用')).toBeInTheDocument();
+  });
+
   it('参数行非法时本地早退，不打后端', async () => {
     setup();
     fillSql();
@@ -234,5 +253,60 @@ describe('SqlQueryEditor — 接口名（工具名）', () => {
     setup();
     fireEvent.change(screen.getByLabelText('接口名'), { target: { value: '1 bad-name' } });
     expect(await screen.findByText(/接口名不合法/)).toBeInTheDocument();
+  });
+});
+
+describe('SqlQueryEditor — 编辑回显', () => {
+  const initialDraft = {
+    toolName: 'query_custom',
+    title: '原有标题',
+    tables: ['purchase_record'],
+    statement: 'SELECT x FROM purchase_record',
+    params: [
+      { name: 'p', type: 'string' as const, required: true },
+      { name: 'q', type: 'number' as const },
+    ],
+    requireAny: ['p', 'q'],
+    fuzzy: true,
+    sampleValues: {},
+    outputColumns: [{ name: 'x', type: 'string' }],
+  };
+
+  it('传入 initialDraft 时回显名称/标题/表/语句/参数/输出列，且 onChange 即带草稿', async () => {
+    const onChange = vi.fn();
+    render(
+      <SqlQueryEditor
+        connection={conn}
+        tables={tables}
+        existingNames={[]}
+        initialDraft={initialDraft}
+        lockName
+        onChange={onChange}
+      />,
+    );
+    expect((screen.getByLabelText('接口名') as HTMLInputElement).value).toBe('query_custom');
+    expect((screen.getByLabelText('接口名') as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByLabelText('查询标题') as HTMLInputElement).value).toBe('原有标题');
+    expect((screen.getByLabelText('参数声明') as HTMLTextAreaElement).value)
+      .toContain('p:string:required');
+    expect((screen.getByLabelText('模糊查询') as HTMLInputElement).checked).toBe(true);
+    const outputArea = document.querySelector('[aria-label="输出列"]') as HTMLElement;
+    expect(within(outputArea).getByText('x')).toBeInTheDocument();
+
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    const draft = onChange.mock.calls.at(-1)?.[0];
+    expect(draft).toMatchObject({
+      toolName: 'query_custom',
+      title: '原有标题',
+      tables: ['purchase_record'],
+      statement: 'SELECT x FROM purchase_record',
+      params: [
+        { name: 'p', type: 'string', required: true },
+        { name: 'q', type: 'number' },
+      ],
+      requireAny: ['p', 'q'],
+      fuzzy: true,
+      outputColumns: [{ name: 'x', type: 'string' }],
+    });
   });
 });

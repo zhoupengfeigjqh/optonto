@@ -211,9 +211,9 @@ describe('buildConnectFormValues — 连接测试表单初值', () => {
     expect(required['数量']).toBe(true);
   });
 
-  it('边界：目标参数未声明 required 字段时视为必填（required !== false）', () => {
+  it('边界：目标参数未声明 required 字段时视为可选（JSON Schema 语义）', () => {
     const { required } = buildConnectFormValues({ q: 'integer' }, { q: { type: 'integer' } }, {});
-    expect(required.q).toBe(true);
+    expect(required.q).toBe(false);
   });
 
   it('边界：目标参数显式 required=false 时为非必填', () => {

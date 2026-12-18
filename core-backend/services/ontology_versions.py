@@ -33,7 +33,9 @@ def ontology_io(scenario_name: str, ontology_name: str, *, create: bool = False)
             yield
             return
         with fs_store.publication_lock(base):
-            recover_publication(active_dir(base))
+            current = active_dir(base)
+            if current is not None:
+                recover_publication(current)
             yield
 
 
@@ -78,7 +80,7 @@ def stored_versions(scenario_name: str, ontology_name: str) -> list[str]:
 def version_exists(scenario_name: str, ontology_name: str, version: str) -> bool:
     """指定版本是否已完整存档（三个文件均存在才算）。"""
     vdir = version_dir(scenario_name, ontology_name, version)
-    return all(fs_store.exists(vdir / f) for f in DEPLOY_FILES)
+    return all((vdir / f).is_file() for f in DEPLOY_FILES)
 
 
 # 三个文件由一次合并同一批写出，写入时间天然接近；跨度超过该秒数说明它们
@@ -109,7 +111,7 @@ def version_health(scenario_name: str, ontology_name: str, version: str) -> dict
     ``reason`` 是可直接展示给用户的中文说明。
     """
     vdir = version_dir(scenario_name, ontology_name, version)
-    missing = [f for f in DEPLOY_FILES if not fs_store.exists(vdir / f)]
+    missing = [f for f in DEPLOY_FILES if not (vdir / f).is_file()]
     if missing:
         return {
             "exists": False,
@@ -122,7 +124,7 @@ def version_health(scenario_name: str, ontology_name: str, version: str) -> dict
     spread = int(max(stamps) - min(stamps))
     # 可编辑版本允许单独更新某个文件，时间差只适用于旧的不可编辑存档。
     meta = fs_store.read_json(ontology_root(scenario_name, ontology_name) / "meta.json") or {}
-    if spread > _STALE_SPREAD_SECONDS and not meta.get("active_version"):
+    if spread > _STALE_SPREAD_SECONDS and "active_version" not in meta:
         return {
             "exists": True,
             "stale": True,
@@ -138,7 +140,7 @@ def activate_version(scenario_name: str, ontology_name: str, version: str) -> No
     root = ontology_root(scenario_name, ontology_name)
     path = root / "meta.json"
     meta = fs_store.read_json(path)
-    if not isinstance(meta, dict) or not meta.get("active_version"):
+    if not isinstance(meta, dict) or "active_version" not in meta:
         raise InvalidInputError("请先迁移旧版本体目录")
     if not version_exists(scenario_name, ontology_name, version):
         raise InvalidInputError("版本文件不完整")

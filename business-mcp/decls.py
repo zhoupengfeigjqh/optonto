@@ -28,7 +28,7 @@ SCRIPT_OPS = ("insert", "update", "delete", "query")
 SCRIPT_WRITE_OPS = ("insert", "update", "delete")
 MAX_SCRIPT_STEPS = 20
 SCRIPT_FORBIDDEN_KEYS = (
-    "table", "select", "write", "where", "pk", "statement", "require_any", "require_all",
+    "table", "select", "write", "where", "pk", "statement", "require_any", "require_all", "fuzzy",
 )
 
 
@@ -101,6 +101,11 @@ def _validate_sql(sql: dict, where: str) -> None:
     if mode not in SQL_MODES:
         raise ValueError(f"{where}: sql.mode 必须是 {'/'.join(SQL_MODES)}")
 
+    if "fuzzy" in sql and not isinstance(sql.get("fuzzy"), bool):
+        raise ValueError(f"{where}: sql.fuzzy 必须是布尔值")
+    if sql.get("fuzzy") and op != "query":
+        raise ValueError(f"{where}: 只有查询接口支持模糊查询")
+
     if mode == "script":
         _validate_script_sql(sql, where, op)
         return
@@ -112,6 +117,11 @@ def _validate_sql(sql: dict, where: str) -> None:
     if op == "query":
         _string_list(sql.get("select"), where, "sql.select", required=True)
         _validate_require_groups(sql, where)
+        filters = _string_list(sql.get("where"), where, "sql.where", required=False)
+        fuzzy_fields = _string_list(sql.get("fuzzy_fields"), where, "sql.fuzzy_fields", required=False)
+        extra = [name for name in fuzzy_fields if name not in filters]
+        if extra:
+            raise ValueError(f"{where}: sql.fuzzy_fields 含未声明的过滤字段 {'、'.join(extra)}")
     elif op == "create":
         _string_list(sql.get("write"), where, "sql.write", required=True)
     elif op == "update":

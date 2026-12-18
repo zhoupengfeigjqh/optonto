@@ -10,6 +10,7 @@ from services.interface_schema import (
     columns_output_schema,
     custom_require_any,
     json_schema_of_type_code,
+    normalize_fuzzy,
     normalize_output_columns,
     normalize_params,
     params_input_schema,
@@ -42,10 +43,12 @@ async def probe_columns(conn, statement: str, params: list[dict], sample_values)
     return mapped, warnings
 
 
-def custom_description(connection_name: str, tables: list[str], require_any) -> str:
-    """自定义 SQL 接口的描述：连接 + 涉及表 + 必填组提示（生成与重新生成共用同一口径）。"""
+def custom_description(connection_name: str, tables: list[str], require_any,
+                       fuzzy: bool = False) -> str:
+    """自定义 SQL 接口的描述：连接 + 涉及表 + 必填组/模糊查询提示（生成与重新生成共用同一口径）。"""
     note = f"参数 {'、'.join(require_any)} 至少需传一个。" if require_any else ""
-    return f"自定义 SQL 查询（连接 {connection_name}）；涉及表：{'、'.join(tables)}。{note}"
+    fuzzy_note = "模糊查询已开启：字符串参数按包含匹配（空串视为未传）。" if fuzzy else ""
+    return f"自定义 SQL 查询（连接 {connection_name}）；涉及表：{'、'.join(tables)}。{note}{fuzzy_note}"
 
 
 async def build_custom_tool(conn, item: dict) -> tuple[dict, list[str]]:
@@ -57,6 +60,7 @@ async def build_custom_tool(conn, item: dict) -> tuple[dict, list[str]]:
     params = normalize_params(item.get("sql_params"))
     sql_guard.check_declared(checked["params"], params)
     require_any = custom_require_any(item.get("require"), params)
+    fuzzy = normalize_fuzzy(item.get("fuzzy"))
     warnings = list(checked["warnings"])
 
     statement = str(checked.get("statement") or "").strip()
@@ -81,13 +85,15 @@ async def build_custom_tool(conn, item: dict) -> tuple[dict, list[str]]:
     }
     if require_any:
         sql["require_any"] = list(require_any)
+    if fuzzy:
+        sql["fuzzy"] = True
 
     tool = {
         "name": require_tool_name(item.get("tool_name"), "query_custom"),
         "title": str(item.get("title") or "").strip() or "自定义 SQL 查询",
-        "description": custom_description(conn.name, list(checked["tables"]), require_any),
+        "description": custom_description(conn.name, list(checked["tables"]), require_any, fuzzy=fuzzy),
         "sql": sql,
-        "inputSchema": params_input_schema(params, require_any),
+        "inputSchema": params_input_schema(params, require_any, fuzzy=fuzzy),
         "outputSchema": columns_output_schema(output_columns),
     }
     return tool, warnings

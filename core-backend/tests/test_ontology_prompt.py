@@ -7,17 +7,24 @@
     cd core-backend && python -m pytest tests/test_ontology_prompt.py -q
 """
 
+import json
+import re
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from prompts.analysis import ANALYSIS_SYSTEM_PROMPT  # noqa: E402
+from prompts.analysis import ANALYSIS_SYSTEM_PROMPT, VALIDATION_PROMPT_TEMPLATE  # noqa: E402
+from prompts.context_summary import CONTEXT_SUMMARY_SYSTEM_PROMPT  # noqa: E402
+from prompts.rule_design_generate import RULE_DESIGN_GENERATE_PROMPT  # noqa: E402
 from prompts.ontology_generate import (  # noqa: E402
     ONTOLOGY_GENERATE_PROMPT_TEMPLATE,
     ONTOLOGY_GENERATE_SYSTEM_PROMPT,
 )
+from schemas import OntologyData  # noqa: E402
+from services.ontology_generate_guard import validate_generated_ontology  # noqa: E402
 
 
 class TestOntologyPrompt(unittest.TestCase):
@@ -42,8 +49,52 @@ class TestOntologyPrompt(unittest.TestCase):
             self.assertNotIn(field, self.prompt)
 
     def test_创建类与非创建类的from_status口径不矛盾(self) -> None:
+        self.assertIn("不涉及生命周期变化的 command", self.prompt)
         self.assertIn("创建类行为 `from_status` 留空字符串", self.prompt)
         self.assertIn("非创建类 command 的 `from_status` 必填", self.prompt)
+
+    def test_规则判断只用函数返回值且不限类型(self) -> None:
+        for prompt in (ANALYSIS_SYSTEM_PROMPT, VALIDATION_PROMPT_TEMPLATE,
+                       self.prompt, RULE_DESIGN_GENERATE_PROMPT):
+            self.assertIn("规则只能依据一个或多个关联函数的返回值判断", prompt)
+            self.assertIn("不限函数类型", prompt)
+
+    def test_能力问题贯穿归档和验证(self) -> None:
+        validation = VALIDATION_PROMPT_TEMPLATE.format(analysis_content="CQ01：哪些订单缺料？")
+        for prompt in (ANALYSIS_SYSTEM_PROMPT, CONTEXT_SUMMARY_SYSTEM_PROMPT, validation):
+            self.assertIn("CQ", prompt)
+            self.assertIn("编号", prompt)
+        for prompt in (ANALYSIS_SYSTEM_PROMPT, validation):
+            self.assertIn("部分覆盖", prompt)
+            self.assertIn("未覆盖", prompt)
+
+    @patch("services.ontology_generate_guard.read_common_functions", return_value=[])
+    def test_附录示例和无状态写入通过生成校验(self, _catalog) -> None:
+        appendix = ANALYSIS_SYSTEM_PROMPT.split("# 附录：", 1)[1]
+        params, records, affected, validation = [
+            json.loads(block) for block in re.findall(r"^\{.*?^\}", appendix, re.M | re.S)
+        ]
+        data = OntologyData(
+            concepts=[
+                {"name": "RawMaterial", "title": "原材料", "attributes": [
+                    {"name": "rawMaterialId", "type": "string", "title": "原材料ID"},
+                ]},
+                {"name": "PurchaseRecord", "title": "采购记录", "attributes": [
+                    {"name": "purchaseRecordId", "type": "string", "title": "采购单号"},
+                ]},
+            ],
+            behaviors=[
+                {"name": "UpdateRawMaterial", "op_type": "command", "related_concept": "RawMaterial",
+                 "from_status": "", "to_status": "", "params": {"rawMaterialId": params["rawMaterialId"]},
+                 "response": affected},
+                {"name": "QueryPurchaseRecord", "op_type": "query", "related_concept": "PurchaseRecord",
+                 "params": {"purchaseRecordId": {"type": "string", "title": "采购单号", "required": True}},
+                 "response": records},
+            ],
+            functions=[{"name": "checkUnits", "type": "VALIDATION", "related_concepts": ["RawMaterial"],
+                        "code_file": "functions/checkUnits.py", "params": params, "response": validation}],
+        )
+        validate_generated_ontology(data)
 
     def test_行为名前缀与返回结构口径已写入(self) -> None:
         self.assertIn("Create` / `Add` / `Import` / `Insert` / `New", self.prompt)
@@ -54,6 +105,20 @@ class TestOntologyPrompt(unittest.TestCase):
 
     def test_需求侧初始状态置首(self) -> None:
         self.assertIn("初始状态（对象创建后的第一个状态）必须排在枚举第一位", ANALYSIS_SYSTEM_PROMPT)
+
+    def test_阶段0候选能力问题不含标签列(self) -> None:
+        self.assertIn("表头：编号｜业务问题｜预期答案或验收依据", ANALYSIS_SYSTEM_PROMPT)
+        self.assertNotIn("编号｜业务问题｜标签｜预期答案或验收依据", ANALYSIS_SYSTEM_PROMPT)
+        self.assertNotIn("标签从概念、关系、行为、函数、规则中按需多选", ANALYSIS_SYSTEM_PROMPT)
+
+    def test_大阶段完成后只输出阶段明细定稿(self) -> None:
+        self.assertIn("## 阶段定稿（强制，贯穿所有阶段）", ANALYSIS_SYSTEM_PROMPT)
+        self.assertIn("定稿轮**只输出当前阶段聚焦内容的明细本身**", ANALYSIS_SYSTEM_PROMPT)
+        self.assertIn("禁止输出进度行、定稿标题、解释、建议、过渡语、确认请求或任何其它文字",
+                      ANALYSIS_SYSTEM_PROMPT)
+        self.assertIn("阶段定稿轮不输出进度行", ANALYSIS_SYSTEM_PROMPT)
+        self.assertIn("本轮不推进下一阶段", ANALYSIS_SYSTEM_PROMPT)
+        self.assertIn("阶段4［4A+4B］", ANALYSIS_SYSTEM_PROMPT)
 
     def test_概念关系名称固定格式已写入(self) -> None:
         """概念关系 name 含两端概念名（否则合并按 name 去重会静默丢行）；title 只给关系词。"""
@@ -68,6 +133,16 @@ class TestOntologyPrompt(unittest.TestCase):
         self.assertIn("同一对概念只登记一个方向", self.prompt)
         self.assertIn("禁止 有/关联/涉及/使用", self.prompt)
         self.assertIn("同一对概念只登记一个方向", ANALYSIS_SYSTEM_PROMPT)
+
+    def test_行为参数必须取自概念属性且query不强制必填(self) -> None:
+        """query 与 command 同一口径：行为 params 必须取自概念有效属性；query 允许全选填。"""
+        self.assertNotIn("至少有一个必填参数", ANALYSIS_SYSTEM_PROMPT)
+        self.assertNotIn("至少一个必填参数", VALIDATION_PROMPT_TEMPLATE)
+        self.assertIn("无论 query 还是 command", ANALYSIS_SYSTEM_PROMPT)
+        self.assertIn("禁止编造概念中不存在的参数名", ANALYSIS_SYSTEM_PROMPT)
+        self.assertIn("优先使用关联概念的有效属性英文名", ANALYSIS_SYSTEM_PROMPT)
+        self.assertIn("query 不强制必填参数", VALIDATION_PROMPT_TEMPLATE)
+        self.assertIn("rawMaterialSet", ANALYSIS_SYSTEM_PROMPT)
 
 
 if __name__ == "__main__":

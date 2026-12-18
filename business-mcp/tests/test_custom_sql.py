@@ -184,6 +184,70 @@ def test_unreachable_raises(monkeypatch):
         sql_exec.execute(CUSTOM, {"p": "a", "q": "b"}, "/cfg")
 
 
+# ─── 模糊查询（2026-12-18）─────────────────────────────────────────────────
+
+FUZZY_CUSTOM = {"name": "query_custom_fuzzy", "sql": {
+    "connection": "c", "op": "query", "mode": "custom", "tables": ["a"],
+    "statement": "SELECT x FROM a WHERE (:p IS NULL OR x = :p) AND y = :q",
+    "params": [{"name": "p", "type": "string"}, {"name": "q", "type": "integer"}],
+    "fuzzy": True,
+}}
+
+
+def test_fuzzy_custom_rewrites_equality_for_string_param_only(monkeypatch):
+    log = stub(monkeypatch, responses=[[{"x": 1}]])
+    payload = sql_exec.execute(FUZZY_CUSTOM, {"p": "kw", "q": 2}, "/cfg")
+    statement, params = log[0]
+    assert "x LIKE %s" in statement
+    assert "y = %s" in statement
+    assert params == ["kw", "%kw%", 2]
+    assert payload["success"] is True
+
+
+def test_fuzzy_custom_keeps_existing_like_and_escapes_wildcards(monkeypatch):
+    log = stub(monkeypatch)
+    decl = {**FUZZY_CUSTOM, "sql": {
+        **FUZZY_CUSTOM["sql"],
+        "statement": "SELECT x FROM a WHERE x LIKE :p AND y = :q",
+    }}
+    sql_exec.execute(decl, {"p": "100%_\\x", "q": 2}, "/cfg")
+    statement, params = log[0]
+    assert statement == "SELECT * FROM (SELECT x FROM a WHERE x LIKE %s AND y = %s) AS _q LIMIT 500"
+    assert params == ["%100\\%\\_\\\\x%", 2]
+
+
+def test_fuzzy_custom_empty_string_binds_null_and_skips(monkeypatch):
+    log = stub(monkeypatch)
+    sql_exec.execute(FUZZY_CUSTOM, {"p": "", "q": 2}, "/cfg")
+    _, params = log[0]
+    assert params == [None, None, 2]
+
+
+def test_fuzzy_custom_required_empty_string_rejected(monkeypatch):
+    stub(monkeypatch)
+    decl = {**FUZZY_CUSTOM, "sql": {
+        **FUZZY_CUSTOM["sql"],
+        "params": [{"name": "p", "type": "string", "required": True},
+                   {"name": "q", "type": "integer"}],
+    }}
+    payload = sql_exec.execute(decl, {"p": "", "q": 2}, "/cfg")
+    assert payload["success"] is False
+    assert payload["error"]["code"] == "400"
+    assert "缺少参数值：p" in payload["error"]["message"]
+
+
+def test_fuzzy_custom_reversed_equality_rewritten(monkeypatch):
+    log = stub(monkeypatch)
+    decl = {**FUZZY_CUSTOM, "sql": {
+        **FUZZY_CUSTOM["sql"],
+        "statement": "SELECT x FROM a WHERE :p = x",
+    }}
+    sql_exec.execute(decl, {"p": "kw"}, "/cfg")
+    statement, params = log[0]
+    assert "x LIKE %s" in statement
+    assert params == ["%kw%"]
+
+
 def test_user_limit_is_not_widened(monkeypatch):
     log = stub(monkeypatch)
     decl = {**CUSTOM, "sql": {**CUSTOM["sql"],

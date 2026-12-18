@@ -58,9 +58,9 @@ def ontology_dir_names(scenario_name: str) -> list[str]:
 
 # ─── 本体 ───────────────────────────────────────────────────────────────────────
 
-def list_all_ontologies() -> list[dict]:
+def list_all_ontologies(*, include_pending: bool = False) -> list[dict]:
     """全场景本体清单（每行含 identity 四元组与 deployed_version）。"""
-    return metadata.list_all_ontologies()
+    return metadata.list_all_ontologies(include_pending=include_pending)
 
 
 def list_ontologies_by_scenario(scenario_name: str) -> list[dict]:
@@ -80,12 +80,16 @@ def require_ontology(ontology_id: str) -> tuple[dict, str, str]:
     return result
 
 
-def scenario_and_ontology_of(ontology_id: str) -> Optional[tuple[str, str]]:
+def scenario_and_ontology_of(ontology_id: str, *, include_pending: bool = False) -> Optional[tuple[str, str]]:
     """ontology_id → (场景名, 本体名)；身份不可信/不存在返回 None。
 
     按本体操作的路由共用（行为/函数/规则/技能/数据引擎/部署/文件…）。
     """
-    return metadata.get_ontology_name_by_id(ontology_id)
+    return metadata.get_ontology_name_by_id(ontology_id, include_pending=include_pending)
+
+
+def has_active_version(scenario_name: str, ontology_name: str, meta: dict) -> bool:
+    return metadata.has_active_version(metadata.ONTO_MARKET_DIR / scenario_name / ontology_name, meta)
 
 
 def create_ontology(*, scenario_name: str, name: str, description: str = "", creator: str = "") -> Optional[dict]:
