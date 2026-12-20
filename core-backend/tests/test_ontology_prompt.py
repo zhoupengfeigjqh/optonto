@@ -134,6 +134,17 @@ class TestOntologyPrompt(unittest.TestCase):
         self.assertIn("禁止 有/关联/涉及/使用", self.prompt)
         self.assertIn("同一对概念只登记一个方向", ANALYSIS_SYSTEM_PROMPT)
 
+    def test_对象关系方向约定已写入(self) -> None:
+        """对象关系方向：1:N/N:1 统一 1→N；非 1:N 按主体拥有者→客体从属者；校验/验证同步。"""
+        self.assertIn("**方向约定（强制）**", ANALYSIS_SYSTEM_PROMPT)
+        self.assertIn("统一从「1」端指向「N」端", ANALYSIS_SYSTEM_PROMPT)
+        self.assertIn("从主体/整体/拥有者/父级/上游指向客体/部分/从属者/子级/下游", ANALYSIS_SYSTEM_PROMPT)
+        self.assertIn("方向是否符合方向约定", ANALYSIS_SYSTEM_PROMPT)
+        self.assertIn("对象关系方向检查", ANALYSIS_SYSTEM_PROMPT)
+        self.assertIn("对象关系方向须符合约定", VALIDATION_PROMPT_TEMPLATE)
+        self.assertIn("从 1 端指向 N 端", VALIDATION_PROMPT_TEMPLATE)
+        self.assertIn("从主体拥有者指向客体从属者", VALIDATION_PROMPT_TEMPLATE)
+
     def test_行为参数必须取自概念属性且query不强制必填(self) -> None:
         """query 与 command 同一口径：行为 params 必须取自概念有效属性；query 允许全选填。"""
         self.assertNotIn("至少有一个必填参数", ANALYSIS_SYSTEM_PROMPT)
