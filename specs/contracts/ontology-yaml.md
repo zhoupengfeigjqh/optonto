@@ -172,6 +172,7 @@
 
 | 节 | 字段 | 形态 | 说明 |
 | :-- | :-- | :-- | :-- |
+| object_relations[] | `cardinality` | `string` | **对象关系基数**（源端多重性 : 目标端多重性）：`{min}..{max} : {min}..{max}`；min 非负整数、max 为正整数或 `*` 且 min≤max（如 `1..1 : 1..*`、`0..1 : 1..1`）；每端表示「另一个端的单个实例对应本端实例数的下界..上界」。格式/数值非法归一为默认 `1..1 : 1..*`。函数性按上界推导：目标端 max=1 ⇒ Functional，源端 max=1 ⇒ InverseFunctional，两端均 max=1 ⇒ 两者，其余不附加；min 下界（0 可空、1 必填）保存在基数中 |
 | object_relations[] | `relation_type` | `string[]` | **对象关系**类型多选（大驼峰）：`Asymmetric`/`Symmetric`/`Transitive`/`Functional`/`InverseFunctional`；值域外静默丢弃。读时兼容 2026-10-19 之前的蛇形写法（`asymmetric` → `Asymmetric`、`inverse_functional` → `InverseFunctional`），内存与下次落盘恒为大驼峰 |
 | concepts[] | `terms` | `string[]` | 概念术语集（其他表述）；去重去空 |
 | concepts[].attributes[] | `name == "status"` | `string` + `constraint.enum` | 生命周期状态属性：类型恒为 string，枚举值即状态全集 |

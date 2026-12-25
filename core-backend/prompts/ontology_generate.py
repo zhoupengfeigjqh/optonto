@@ -33,7 +33,7 @@ ONTOLOGY_GENERATE_PROMPT_TEMPLATE = """你是一个本体建模专家。请根�
 # 二、命名与值域（硬约束）
 - 命名规范：概念名、关系名（概念关系与对象关系）、行为名、规则名用大驼峰（PascalCase，如 PurchaseOrder / HasDetail / CreateOrder / OrderTypeValid）；函数名、属性名、参数名用小驼峰（camelCase，如 sumRawNotArrivalQty / unitPrice）；title 用中文；英文名只允许字母与数字，禁止下划线、连字符、空格、中文。英文名须用业务上通用的英文词，不得用拼音转写（如用 PurchaseOrder 而非 CaigouDingdan）。
 - 属性类型只能为：string / number / integer / boolean / object / array 六选一；枚举值通过 `constraint.enum` 表达，不得把 enum 当作 type 使用（错误写法 `type: enum`，正确写法 `type: string` + `constraint.enum`）。
-- 基数只能为：1:N / N:1 / N:M / '1:1'。
+- 对象关系基数格式为 `{{源端 min}}..{{max}} : {{目标端 min}}..{{max}}`（min 为非负整数、max 为正整数或 `*` 且 min≤max，如 `1..1 : 1..*`、`0..1 : 1..1`、`1..* : 1..*`）。
 - 行为 op_type 只能为：command（命令，写操作/增删改）/ query（查询，只读），二选一。缺写或写错（如 command 写成 Command / update）会被判定为 query，写操作会退化为只读，必须逐条核对。
 - 函数 type 只能为：TRANSFORMATION / CALCULATION / DERIVATION / VALIDATION / MODEL（非训练），五选一。
 - 对象关系 relation_type 只能从 Asymmetric / Symmetric / Transitive / Functional / InverseFunctional 中多选；Symmetric 与 Asymmetric 不得同选；函数性按基数确定，其余特征无依据不选。
@@ -61,7 +61,7 @@ ONTOLOGY_GENERATE_PROMPT_TEMPLATE = """你是一个本体建模专家。请根�
 
 ## object_relations（对象关系）
 - 每条**对象关系**必须填写关联概念属性 source_attr / target_attr：必须是源概念和目标概念中真实存在的属性英文名，且两端属性类型一致（source_attr 填源端属性，target_attr 填目标端属性）。留空会导致实例图无法沿该关系展开，**一律不得留空**——找不到可比对的连接字段说明概念属性建模有缺口，应先补属性；关联属性优先选择 `constraint.unique: true` 的属性（编号类）；只能用非唯一属性（如名称）时，必须在 `description` 写明理由。
-- 从源到目标确定函数性：N:1 → Functional，1:N → InverseFunctional，1:1 两者，N:M 两者均不选。对称、非对称、传递独立判断，保留已确认特征。
+- 从源到目标按基数上界确定函数性：目标端 max=1 → Functional，源端 max=1 → InverseFunctional，两端 max 均为 1 → 两者，出现 max=`*` 或 >1 的一端不具对应唯一性（如 `1..1 : 1..*` → InverseFunctional，`1..* : 1..1` → Functional，`1..* : 1..*` → 两者均不选）。对称、非对称、传递独立判断，保留已确认特征。基数语义为 ER/UML 风格的关系两端多重性标注（每端 min..max），不等同于 OWL 的 cardinality restriction（min/max/exact + 限定类）；Functional / InverseFunctional 只覆盖 max=1 的「至多 1」部分，min 下界与精确数量不要试图用关系类型表达（如「至少 2 个」）。
 - 关系名固定为 `{{动词英文}}{{目标概念英文名}}`（如 `ContainsOrderDetail`），title 固定为 `{{动词中文}}{{目标概念中文名}}`（如 `包含订单行`）；动词必须具体（禁止 有/关联/涉及/使用/管理/处理），同一动词全文只用同一个英文词。对于同一业务事实，同一对概念只登记一个方向；不同业务事实可分别登记。关系名允许重复，按「源概念 + 关系名 + 目标概念」判重。
 - 平台约束：同名对象关系的 title、基数和关系类型必须完全一致。
 

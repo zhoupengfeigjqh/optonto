@@ -104,7 +104,7 @@ describe('RelationTable', () => {
   it('对象关系每页只展示 5 行，超出出现分页；新增行自动跳到所在页', async () => {
     const many = Array.from({ length: 12 }, (_, i) => ({
       name: `Rel${i + 1}`, title: `关系${i + 1}`, source: 'Document', target: 'DraftOrder',
-      cardinality: '1:N', relation_type: [], source_attr: 'docNo', target_attr: 'docNo', description: '',
+      cardinality: '1..1 : 1..*', relation_type: [], source_attr: 'docNo', target_attr: 'docNo', description: '',
     }));
     vi.mocked(api.getObjectRelations).mockResolvedValue(many as any);
 
@@ -124,7 +124,7 @@ describe('RelationTable', () => {
     vi.mocked(api.getObjectRelations).mockResolvedValue([
       {
         name: 'HasDetail', title: '拥有明细', source: 'Document', target: 'PurchaseOrder',
-        cardinality: '1:N', relation_type: [], source_attr: 'docNo', target_attr: 'poId', description: '',
+        cardinality: '1..1 : 1..*', relation_type: [], source_attr: 'docNo', target_attr: 'poId', description: '',
       },
     ] as any);
 
@@ -136,7 +136,7 @@ describe('RelationTable', () => {
     fireEvent.change(input, { target: { value: 'HasDetail' } });
 
     // 同名 = 同一对象属性：带出既有中文名/基数，并给出提示
-    expect(await screen.findByText(/同名属性：拥有明细 · 1:N/)).toBeTruthy();
+    expect(await screen.findByText(/同名属性：拥有明细 · 1\.\.1 : 1\.\.\*/)).toBeTruthy();
   });
 
   it('概念关系每页只展示 5 行，超出出现分页', async () => {

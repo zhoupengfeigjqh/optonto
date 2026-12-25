@@ -166,21 +166,31 @@ describe('buildOntologyGraph — 既有连线', () => {
     expect(findEdge(edges, 'rule:r1', 'behavior:b1')?.lineStyle).toMatchObject({ color: '#f59e0b' });
   });
 
-  it('属性传递：概念关系边带关系名标签，N:M 用实线', () => {
-    const data = makeData({
-      concepts: [concept('C1'), concept('C2')],
-      object_relations: [{ name: 'rel1', title: '包含', source: 'C1', target: 'C2', cardinality: 'N:M' } as any],
-    });
-    const { edges } = buildOntologyGraph(data, []);
-    const edge = findEdge(edges, 'concept:C1', 'concept:C2');
-    expect(edge?.label?.formatter).toBe('包含');
-    expect(edge?.lineStyle).toMatchObject({ type: 'solid' });
+  it('属性传递：概念关系边带关系名标签，多对多（两端可多）用实线、其余虚线', () => {
+    for (const cardinality of ['1..* : 1..*', '0..* : 0..*']) {
+      const data = makeData({
+        concepts: [concept('C1'), concept('C2')],
+        object_relations: [{ name: 'rel1', title: '包含', source: 'C1', target: 'C2', cardinality } as any],
+      });
+      const { edges } = buildOntologyGraph(data, []);
+      const edge = findEdge(edges, 'concept:C1', 'concept:C2');
+      expect(edge?.label?.formatter).toBe('包含');
+      expect(edge?.lineStyle).toMatchObject({ type: 'solid' });
+    }
+    for (const cardinality of ['1..1 : 1..*', '1..* : 1..1', '1..1 : 1..1']) {
+      const data = makeData({
+        concepts: [concept('C1'), concept('C2')],
+        object_relations: [{ name: 'rel1', title: '包含', source: 'C1', target: 'C2', cardinality } as any],
+      });
+      const { edges } = buildOntologyGraph(data, []);
+      expect(findEdge(edges, 'concept:C1', 'concept:C2')?.lineStyle).toMatchObject({ type: 'dashed' });
+    }
   });
 
   it('边界：关系端点概念不存在时不建边', () => {
     const data = makeData({
       concepts: [concept('C1')],
-      object_relations: [{ name: 'rel1', source: 'C1', target: '缺失概念', cardinality: '1:N' } as any],
+      object_relations: [{ name: 'rel1', source: 'C1', target: '缺失概念', cardinality: '1..1 : 1..*' } as any],
     });
     const { edges } = buildOntologyGraph(data, []);
     expect(edges).toHaveLength(0);
@@ -271,7 +281,7 @@ describe('formatNodeTooltip — 仅概念节点显示悬停信息', () => {
 describe('filterGraphByCategories — 类型过滤', () => {
   const data = makeData({
     concepts: [concept('C1'), concept('C2')],
-    object_relations: [{ name: 'rel1', source: 'C1', target: 'C2', cardinality: '1:N' } as any],
+    object_relations: [{ name: 'rel1', source: 'C1', target: 'C2', cardinality: '1..1 : 1..*' } as any],
     behaviors: [{ name: 'b1', description: '', related_concept: 'C1' } as any],
     rules: [{ name: 'r1', description: '', behavior: 'b1', related_functions: [] }],
     functions: [{ name: 'f1', description: '', related_concepts: ['C2'] }],

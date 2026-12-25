@@ -102,7 +102,7 @@ def main():
     print("\n== 2. 关系类型（多选 + 非法值丢弃 + 蛇形归一为大驼峰） ==")
     s, rel = req("POST", f"{CORE}/ontologies/{oid}/object-relations",
                  {"name": "RecordsRawMaterial", "source": "PurchaseRecord", "target": "PurchaseRecord",
-                  "cardinality": "N:1", "relation_type": ["functional", "transitive", "bogus", 42],
+                  "cardinality": "1..* : 1..1", "relation_type": ["functional", "transitive", "bogus", 42],
                   "source_attr": "purchaseRecordId", "target_attr": "purchaseRecordId",
                   "description": "测试关系"})
     check("创建关系", s in (200, 201), (s, rel))

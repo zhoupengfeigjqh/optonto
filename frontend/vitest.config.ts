@@ -36,6 +36,8 @@ export default defineConfig({
       include: [
         'src/utils/a11y.ts',
         'src/utils/yaml-segments.ts',
+        // 2026-12-25 对象关系基数（min..max : min..max）解析/多对多判定纯逻辑
+        'src/utils/cardinality.ts',
         'src/api/http-error.ts',
         'src/components/ResizableTable.tsx',
         'src/components/Design/rule/rule-logic.ts',

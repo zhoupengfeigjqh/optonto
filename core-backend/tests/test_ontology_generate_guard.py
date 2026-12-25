@@ -113,7 +113,7 @@ class TestGenerateGuard(unittest.TestCase):
         doc = base_doc()
         doc["object_relations"] = [
             {"name": "HasOrder", "title": "拥有订单", "source": "Order", "target": "Order",
-             "cardinality": "N:1", "relation_type": ["Functional"]}
+             "cardinality": "1..* : 1..1", "relation_type": ["Functional"]}
         ]
         self.assert_rejected(doc, "必须同时填写 source_attr / target_attr")
 
@@ -128,7 +128,48 @@ class TestGenerateGuard(unittest.TestCase):
         ]
         doc["object_relations"] = [
             {"name": "HasLine", "title": "包含明细", "source": "Order", "target": "OrderLine",
-             "cardinality": "N:1", "source_attr": "orderId", "target_attr": "lineId"}
+             "cardinality": "1..* : 1..1", "source_attr": "orderId", "target_attr": "lineId"}
+        ]
+        self.assert_rejected(doc, "与 relation_type 不自洽")
+
+    def test_基数的函数性推导(self) -> None:
+        """函数性按基数上界推导：max=1 才有对应唯一性，min 下界不影响。"""
+        base = base_doc()
+        base["concepts"].append(copy.deepcopy(base["concepts"][0]))
+        base["concepts"][1]["name"] = "OrderLine"
+        base["concepts"][1]["attributes"] = [
+            {"name": "lineId", "type": "string", "title": "明细编号"},
+            {"name": "status", "type": "string", "title": "状态",
+             "constraint": {"enum": ["待入库"], "required": True}},
+        ]
+        for cardinality, relation_type in (
+            ("1..1 : 1..1", ["Functional", "InverseFunctional"]),
+            ("0..1 : 1..1", ["Functional", "InverseFunctional"]),
+            ("1..1 : 0..1", ["Functional", "InverseFunctional"]),
+            ("0..1 : 0..1", ["Functional", "InverseFunctional"]),
+            ("1..1 : 1..*", ["InverseFunctional"]),
+            ("0..1 : 1..*", ["InverseFunctional"]),
+            ("1..1 : 0..*", ["InverseFunctional"]),
+            ("1..* : 1..1", ["Functional"]),
+            ("1..* : 0..1", ["Functional"]),
+            ("2..5 : 1..1", ["Functional"]),
+            ("1..* : 1..*", []),
+            ("0..* : 0..*", []),
+            ("2..5 : 0..*", []),
+        ):
+            doc = copy.deepcopy(base)
+            doc["object_relations"] = [
+                {"name": "HasLine", "title": "包含明细", "source": "Order", "target": "OrderLine",
+                 "cardinality": cardinality, "relation_type": relation_type,
+                 "source_attr": "orderId", "target_attr": "lineId"}
+            ]
+            validate_generated_ontology(OntologyData(**doc))
+
+        doc = copy.deepcopy(base)
+        doc["object_relations"] = [
+            {"name": "HasLine", "title": "包含明细", "source": "Order", "target": "OrderLine",
+             "cardinality": "0..1 : 1..*", "relation_type": ["Functional"],
+             "source_attr": "orderId", "target_attr": "lineId"}
         ]
         self.assert_rejected(doc, "与 relation_type 不自洽")
 
@@ -250,7 +291,7 @@ class TestGenerateGuard(unittest.TestCase):
         })
         shard = OntologyData(**{"object_relations": [
             {"name": "HasLine", "title": "包含订单行", "source": "Order", "target": "OrderLine",
-             "cardinality": "1:N", "relation_type": ["InverseFunctional"],
+             "cardinality": "1..1 : 1..*", "relation_type": ["InverseFunctional"],
              "source_attr": "orderId", "target_attr": "orderId"}
         ]})
         validate_generated_ontology(shard, [peer])
@@ -262,7 +303,7 @@ class TestGenerateGuard(unittest.TestCase):
         ]})
         shard = OntologyData(**{"object_relations": [
             {"name": "HasLine", "title": "包含订单行", "source": "Order", "target": "Ghost",
-             "cardinality": "1:N", "relation_type": ["InverseFunctional"],
+             "cardinality": "1..1 : 1..*", "relation_type": ["InverseFunctional"],
              "source_attr": "orderId", "target_attr": "orderId"}
         ]})
         with self.assertRaises(InvalidInputError) as ctx:

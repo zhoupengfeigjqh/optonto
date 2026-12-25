@@ -137,6 +137,34 @@ cd ..; docker compose build optonto-core-backend; docker compose up -d optonto-c
 - [x] 前端文案不再暗示模型生成（`tsc --noEmit` 无错误；该组件无单测，见 T018 说明）
 - [x] 本文件所有任务勾选，回归数字记录在下方
 
+## 2026-12-20 修订：三节输出（概念 / 概念属性 / 对象关系）
+
+**用户口径**：技能只输出 3 部分——① 本体概念（中文、英文、描述）；② 本体概念属性（中文、英文、类型、约束）；
+③ 本体对象关系（概念（左）--关系名（基数）--概念（右））。不输出行为、函数、规则。
+
+- [x] **T021** 重写 `core-backend/services/skill_render.py`
+  - `SECTION_TITLES` 改为三节；新增概念表（3 列）与概念属性表（4 列，按概念分组）；
+  - 对象关系表改为 3 列，删除行为分组与行为/函数/规则章节及其常量、`op_type` 依赖；
+  - 属性取 `services.inheritance.effective_map` 的有效属性，约束复用 `ontology_summary.format_constraint`；
+  - 章末统计行与 `default_description` 改为概念/属性/对象关系计数。
+- [x] **T022** 重写 `core-backend/tests/test_skill_render.py`
+  - 覆盖三节标题与顺序、空本体快照、概念 3 列、属性 4 列与约束文本、继承属性合并与收窄、
+    关系 3 列与方向、竖线/换行转义、空值占位符、幂等；断言正文不含行为/函数/规则。
+- [x] **T023** 更新 `core-backend/tests/test_skills_api.py`
+  - 契约用例改为三节断言；fixture 精简为概念/属性/对象关系；其余 LLM 零调用、404/400、metadata 注入断言不变。
+- [x] **T024** [P] 更新 `frontend/src/components/Design/SkillManagement.tsx`
+  - 生成弹窗文案由「四节（概念关系五元组、行为、函数、规则）」改为「三节（本体概念、概念属性、对象关系）」。
+- [x] **T025** 同步文档：`specs/014-ontology-skill-render/spec.md` 与 `plan.md` 输出契约改为三节。
+
+### 修订回归记录（2026-12-20）
+
+| 项 | 结果 |
+|---|---|
+| 技能渲染 + 端点 + 契约测试 | `46 passed`（`test_skill_render.py` / `test_skills_api.py` / `test_skills_contract.py`） |
+| core 全量单测 | `945 passed` |
+| 前端类型检查 | `npx tsc --noEmit` 0 错误 |
+| 真实本体试渲染 | `原材料采购和库存`：6 概念 / 14 属性 / 7 对象关系，三节齐全，无行为/函数/规则章节 |
+
 ## 回归记录
 
 **2026-12-10 追加口径（用户要求）**：技能正文不再输出行为/函数的**输入参数**与**输出结构**。

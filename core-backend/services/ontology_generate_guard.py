@@ -16,7 +16,7 @@
 """
 
 from errors import InvalidInputError
-from schemas import OntologyData
+from schemas import OntologyData, parse_cardinality
 from services.behavior_response import validate_behavior_response
 from services.function_catalog import read_common_functions
 from services.inheritance import effective_map
@@ -32,13 +32,24 @@ from services.validators import (
     validate_sub_class_of,
 )
 
-#: ``relation_type`` 与基数的自洽要求（基数 → 必选项；``N:M`` 不附加必选项）
-CARDINALITY_TYPES = {
-    "N:1": {"Functional"},
-    "1:N": {"InverseFunctional"},
-    "1:1": {"Functional", "InverseFunctional"},
-    "N:M": set(),
-}
+
+def _required_relation_types(cardinality: str) -> set[str] | None:
+    """按基数上界推导必选的关系类型；基数非法返回 None。
+
+    - 目标端 max=1 ⇒ Functional（每个源最多对应 1 个目标）
+    - 源端 max=1 ⇒ InverseFunctional（每个目标最多对应 1 个源）
+    min 只表达存在性下界，不影响 Functional / InverseFunctional。
+    """
+    parsed = parse_cardinality(cardinality)
+    if parsed is None:
+        return None
+    (_, source_max), (_, target_max) = parsed
+    required: set[str] = set()
+    if target_max is not None and target_max <= 1:
+        required.add("Functional")
+    if source_max is not None and source_max <= 1:
+        required.add("InverseFunctional")
+    return required
 
 #: 一次最多回报的问题条数（再多的噪声对模型没有增量信息）
 MAX_REPORTED = 8
@@ -168,11 +179,12 @@ def _check_object_relations(data: OntologyData, lookup: OntologyData, errors: li
             relation.target_attr,
             "对象关系",
         )
-        required = CARDINALITY_TYPES.get(relation.cardinality or "")
+        required = _required_relation_types(relation.cardinality or "")
         if required is None:
             errors.append(
                 f"对象关系 {relation.name}：基数「{relation.cardinality}」非法"
-                "（只能为 1:N / N:1 / N:M / 1:1）"
+                "（格式 min..max : min..max，如 1..1 : 1..*；min 为非负整数，"
+                "max 为正整数或 * 且 min <= max）"
             )
         elif not required.issubset(set(relation.relation_type or [])):
             errors.append(

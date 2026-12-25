@@ -135,15 +135,33 @@ class TestOntologyPrompt(unittest.TestCase):
         self.assertIn("同一对概念只登记一个方向", ANALYSIS_SYSTEM_PROMPT)
 
     def test_对象关系方向约定已写入(self) -> None:
-        """对象关系方向：1:N/N:1 统一 1→N；非 1:N 按主体拥有者→客体从属者；校验/验证同步。"""
+        """对象关系方向：单值端→多值端；其余按主体拥有者→客体从属者；校验/验证同步。"""
         self.assertIn("**方向约定（强制）**", ANALYSIS_SYSTEM_PROMPT)
-        self.assertIn("统一从「1」端指向「N」端", ANALYSIS_SYSTEM_PROMPT)
+        self.assertIn("统一从单值端指向多值端", ANALYSIS_SYSTEM_PROMPT)
         self.assertIn("从主体/整体/拥有者/父级/上游指向客体/部分/从属者/子级/下游", ANALYSIS_SYSTEM_PROMPT)
         self.assertIn("方向是否符合方向约定", ANALYSIS_SYSTEM_PROMPT)
         self.assertIn("对象关系方向检查", ANALYSIS_SYSTEM_PROMPT)
         self.assertIn("对象关系方向须符合约定", VALIDATION_PROMPT_TEMPLATE)
-        self.assertIn("从 1 端指向 N 端", VALIDATION_PROMPT_TEMPLATE)
+        self.assertIn("从单值端指向多值端", VALIDATION_PROMPT_TEMPLATE)
         self.assertIn("从主体拥有者指向客体从属者", VALIDATION_PROMPT_TEMPLATE)
+
+    def test_基数格式与函数性推导已写入(self) -> None:
+        """基数采用 min..max : min..max，函数性按上界（max=1）推导。"""
+        for prompt in (ANALYSIS_SYSTEM_PROMPT, self.prompt):
+            self.assertIn("`{源端 min}..{max} : {目标端 min}..{max}`", prompt)
+            self.assertIn("1..1 : 1..*", prompt)
+            self.assertIn("1..* : 1..*", prompt)
+        self.assertIn("目标端 max=1 ⇒ Functional", ANALYSIS_SYSTEM_PROMPT)
+        self.assertIn("源端 max=1 ⇒ InverseFunctional", ANALYSIS_SYSTEM_PROMPT)
+        self.assertIn("目标端 max=1 对应 Functional", VALIDATION_PROMPT_TEMPLATE)
+        self.assertIn("源端 max=1 对应 InverseFunctional", VALIDATION_PROMPT_TEMPLATE)
+
+    def test_基数语义与OWL区别已写入(self) -> None:
+        """基数语义边界：ER/UML 两端多重性标注，不等同于 OWL cardinality restriction。"""
+        for prompt in (ANALYSIS_SYSTEM_PROMPT, self.prompt):
+            self.assertIn("不等同于 OWL 的 cardinality restriction", prompt)
+            self.assertIn("Functional / InverseFunctional 只", prompt)
+            self.assertIn("至多 1", prompt)
 
     def test_行为参数必须取自概念属性且query不强制必填(self) -> None:
         """query 与 command 同一口径：行为 params 必须取自概念有效属性；query 允许全选填。"""

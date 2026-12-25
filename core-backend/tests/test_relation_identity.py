@@ -25,7 +25,7 @@ from services.validators import validate_object_property_consistency  # noqa: E4
 
 def _rel(source: str, name: str, target: str, **kwargs) -> ObjectRelationItem:
     base = dict(
-        name=name, source=source, target=target, cardinality="1:N",
+        name=name, source=source, target=target, cardinality="1..1 : 1..*",
         source_attr="id", target_attr="id", description="",
     )
     base.update(kwargs)
@@ -105,7 +105,7 @@ class ObjectPropertyConsistencyTest(unittest.TestCase):
         data = self._data(_rel("PurchaseOrder", "HasOrderDetail", "OrderDetail"))
         with self.assertRaises(ConflictError) as ctx:
             validate_object_property_consistency(
-                _rel("SalesOrder", "HasOrderDetail", "OrderDetail", cardinality="N:M"), data)
+                _rel("SalesOrder", "HasOrderDetail", "OrderDetail", cardinality="1..* : 1..*"), data)
         self.assertIn("基数", str(ctx.exception))
         self.assertIn("HasOrderDetail", str(ctx.exception))
 
@@ -131,15 +131,15 @@ class ObjectPropertyConsistencyTest(unittest.TestCase):
                  relation_type=["Transitive", "Asymmetric"]), data)
 
     def test_不同关系名互不影响(self):
-        data = self._data(_rel("PurchaseOrder", "HasOrderDetail", "OrderDetail", cardinality="1:N"))
+        data = self._data(_rel("PurchaseOrder", "HasOrderDetail", "OrderDetail", cardinality="1..1 : 1..*"))
         validate_object_property_consistency(
-            _rel("SalesOrder", "HasLine", "OrderLine", cardinality="N:M"), data)
+            _rel("SalesOrder", "HasLine", "OrderLine", cardinality="1..* : 1..*"), data)
 
     def test_更新自身不误判(self):
-        data = self._data(_rel("PurchaseOrder", "HasOrderDetail", "OrderDetail", cardinality="1:N"))
+        data = self._data(_rel("PurchaseOrder", "HasOrderDetail", "OrderDetail", cardinality="1..1 : 1..*"))
         # 改自身基数时，排除自身后无同名他行 → 通过
         validate_object_property_consistency(
-            _rel("PurchaseOrder", "HasOrderDetail", "OrderDetail", cardinality="N:M"),
+            _rel("PurchaseOrder", "HasOrderDetail", "OrderDetail", cardinality="1..* : 1..*"),
             data, exclude_key=("PurchaseOrder", "HasOrderDetail", "OrderDetail"))
 
 

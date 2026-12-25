@@ -5,6 +5,7 @@
 """
 
 import logging
+import re
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -28,6 +29,45 @@ _RELATION_TYPE_CANON = {
     'inversefunctional': 'InverseFunctional',
     'inverse_functional': 'InverseFunctional',
 }
+
+# 对象关系基数：`{源端 min}..{max} : {目标端 min}..{max}`（max 为 `*` 或正整数，min 为非负整数且 min <= max）。
+# 每端表示「另一个端的单个实例对应本端实例数的下界..上界」（ER/UML 端点多重性）。
+DEFAULT_CARDINALITY = "1..1 : 1..*"
+_CARDINALITY_RE = re.compile(r"^\s*(\d+)\s*\.\.\s*(\*|\d+)\s*:\s*(\d+)\s*\.\.\s*(\*|\d+)\s*$")
+
+
+def _parse_cardinality_raw(value: object) -> tuple[tuple[int, int | None], tuple[int, int | None]] | None:
+    """解析基数原始文本；max 为 None 表示 `*`。格式/数值非法返回 None。"""
+    if not isinstance(value, str):
+        return None
+    match = _CARDINALITY_RE.match(value)
+    if not match:
+        return None
+    smin_str, smax_str, tmin_str, tmax_str = match.groups()
+    smin, tmin = int(smin_str), int(tmin_str)
+    smax = None if smax_str == "*" else int(smax_str)
+    tmax = None if tmax_str == "*" else int(tmax_str)
+    for low, high in ((smin, smax), (tmin, tmax)):
+        if high is not None and (high < 1 or high < low):
+            return None
+    return (smin, smax), (tmin, tmax)
+
+
+def parse_cardinality(value: object) -> tuple[tuple[int, int | None], tuple[int, int | None]] | None:
+    """解析基数为 (源端 (min, max), 目标端 (min, max))；max 为 None 表示 `*`，非法返回 None。"""
+    return _parse_cardinality_raw(value)
+
+
+def normalize_cardinality(value: object) -> str:
+    """校验并规范化为 `min..max : min..max`；非法或缺省回退默认基数。"""
+    parsed = _parse_cardinality_raw(value)
+    if parsed is None:
+        return DEFAULT_CARDINALITY
+    (smin, smax), (tmin, tmax) = parsed
+    source = f"{smin}..{'*' if smax is None else smax}"
+    target = f"{tmin}..{'*' if tmax is None else tmax}"
+    return f"{source} : {target}"
+
 
 # 概念关系类型：类级公理，单选。SubClassOf 的成员关系以 concepts[].sub_class_of 为唯一权威。
 CONCEPT_RELATION_TYPES = ('SubClassOf', 'EquivalentClass', 'DisjointWith')
@@ -202,7 +242,11 @@ class ObjectRelationItem(BaseModel):
     name: str = Field(..., description="关系名")
     source: str = Field(..., description="源概念")
     target: str = Field(..., description="目标概念")
-    cardinality: str = Field("1:N", description="基数 (1:N, N:1, N:M)")
+    cardinality: str = Field(
+        DEFAULT_CARDINALITY,
+        description="基数（源端多重性 : 目标端多重性）：`{min}..{max} : {min}..{max}`，"
+        "min 为非负整数、max 为正整数或 `*` 且 min <= max，如 `1..1 : 1..*`、`0..1 : 1..1`",
+    )
     source_attr: str = Field("", description="关联概念属性-源端（源概念.属性）")
     target_attr: str = Field("", description="关联概念属性-目标端（目标概念.属性）")
     description: str = Field("", description="关系说明")
@@ -217,9 +261,7 @@ class ObjectRelationItem(BaseModel):
     @field_validator('cardinality', mode='before')
     @classmethod
     def coerce_cardinality(cls, v: any) -> str:
-        valid = {'1:1', 'N:1', '1:N', 'N:M'}
-        s = str(v) if v is not None else "1:N"
-        return s if s in valid else "1:N"
+        return normalize_cardinality(v)
 
     @field_validator('relation_type', mode='before')
     @classmethod

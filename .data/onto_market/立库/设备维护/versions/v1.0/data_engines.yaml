@@ -1,0 +1,177 @@
+data_engines:
+- name: QueryDevice
+  title: 查询设备
+  behavior_name: QueryDevice
+  target:
+    server_url: http://optonto-business-mcp:8004/mcp
+    tool_name: query_device
+    output_fields: []
+    envelope: auto
+    headers: {}
+  input_mapping:
+    deviceId: device_id
+    deviceType: device_type
+    status: status
+  output_mapping:
+    result: result
+    result[*].deviceId: result[*].device_id
+    result[*].deviceType: result[*].device_type
+    result[*].status: result[*].status
+    result[*].createdAt: result[*].created_at
+    result[*].updatedAt: result[*].updated_at
+- name: QueryComponent
+  title: 查询部件
+  behavior_name: QueryComponent
+  target:
+    server_url: http://optonto-business-mcp:8004/mcp
+    tool_name: query_component
+    output_fields: []
+    envelope: auto
+    headers: {}
+  input_mapping:
+    componentId: component_id
+    componentType: component_type
+    deviceId: device_id
+  output_mapping:
+    result: result
+    result[*].componentId: result[*].component_id
+    result[*].componentType: result[*].component_type
+    result[*].deviceId: result[*].device_id
+    result[*].createdAt: result[*].created_at
+    result[*].updatedAt: result[*].updated_at
+- name: QuerySensor
+  title: 查询传感器
+  behavior_name: QuerySensor
+  target:
+    server_url: http://optonto-business-mcp:8004/mcp
+    tool_name: query_sensor
+    output_fields: []
+    envelope: auto
+    headers: {}
+  input_mapping:
+    sensorId: sensor_id
+    sensorType: sensor_type
+    installComponentId: install_component_id
+  output_mapping:
+    result: result
+    result[*].sensorId: result[*].sensor_id
+    result[*].sensorType: result[*].sensor_type
+    result[*].installComponentId: result[*].install_component_id
+    result[*].createdAt: result[*].created_at
+    result[*].updatedAt: result[*].updated_at
+- name: QueryParameter
+  title: 查询参数
+  behavior_name: QueryParameter
+  target:
+    server_url: http://optonto-business-mcp:8004/mcp
+    tool_name: query_parameter
+    output_fields: []
+    envelope: auto
+    headers: {}
+  input_mapping:
+    parameterId: parameter_id
+    parameterName: parameter_name
+    conditionTag: condition_tag
+    sensorId: sensor_id
+  output_mapping:
+    result: result
+    result[*].parameterId: result[*].parameter_id
+    result[*].parameterName: result[*].parameter_name
+    result[*].sensorId: result[*].sensor_id
+    result[*].currentValue: result[*].current_value
+    result[*].normalLowerLimit: result[*].normal_lower_limit
+    result[*].normalUpperLimit: result[*].normal_upper_limit
+    result[*].conditionTag: result[*].condition_tag
+    result[*].unit: result[*].unit
+    result[*].createdAt: result[*].created_at
+    result[*].updatedAt: result[*].updated_at
+- name: QueryFaultPhenomenon
+  title: 查询故障现象
+  behavior_name: QueryFaultPhenomenon
+  target:
+    server_url: http://optonto-business-mcp:8004/mcp
+    tool_name: query_fault_phenomenon
+    output_fields: []
+    envelope: auto
+    headers: {}
+  input_mapping:
+    phenomenonCode: phenomenon_code
+    phenomenonName: phenomenon_name
+    componentId: component_id
+    triggerParameterId: trigger_parameter_id
+  output_mapping:
+    result: result
+    result[*].phenomenonCode: result[*].phenomenon_code
+    result[*].phenomenonName: result[*].phenomenon_name
+    result[*].componentId: result[*].component_id
+    result[*].triggerParameterId: result[*].trigger_parameter_id
+    result[*].createdAt: result[*].created_at
+    result[*].updatedAt: result[*].updated_at
+- name: QueryFaultCause
+  title: 查询故障原因
+  behavior_name: QueryFaultCause
+  target:
+    server_url: http://optonto-business-mcp:8004/mcp
+    tool_name: query_fault_cause
+    output_fields: []
+    envelope: auto
+    headers: {}
+  input_mapping:
+    causeCode: cause_code
+    causeName: cause_name
+    phenomenonCode: phenomenon_code
+  output_mapping:
+    result: result
+    result[*].causeCode: result[*].cause_code
+    result[*].causeName: result[*].cause_name
+    result[*].recommendedMeasure: result[*].recommended_measure
+    result[*].phenomenonCode: result[*].phenomenon_code
+    result[*].createdAt: result[*].created_at
+    result[*].updatedAt: result[*].updated_at
+- name: QueryFaultEvent
+  title: 查询故障事件
+  behavior_name: QueryFaultEvent
+  target:
+    server_url: http://optonto-business-mcp:8004/mcp
+    tool_name: query_fault_event
+    output_fields: []
+    envelope: auto
+    headers: {}
+  input_mapping:
+    eventId: event_id
+    deviceId: device_id
+    phenomenonCode: phenomenon_code
+    causeCode: cause_code
+  output_mapping:
+    result: result
+    result[*].eventId: result[*].event_id
+    result[*].occurredAt: result[*].occurred_at
+    result[*].deviceId: result[*].device_id
+    result[*].phenomenonCode: result[*].phenomenon_code
+    result[*].causeCode: result[*].cause_code
+    result[*].createdAt: result[*].created_at
+    result[*].updatedAt: result[*].updated_at
+- name: CreateFaultEvent
+  title: 创建故障事件
+  behavior_name: CreateFaultEvent
+  target:
+    server_url: http://optonto-business-mcp:8004/mcp
+    tool_name: create_fault_event
+    output_fields: []
+    envelope: auto
+    headers: {}
+  input_mapping:
+    eventId: event_id
+    occurredAt: occurred_at
+    deviceId: device_id
+    phenomenonCode: phenomenon_code
+    causeCode: cause_code
+  output_mapping:
+    result: result
+    result[*].eventId: result[*].event_id
+    result[*].occurredAt: result[*].occurred_at
+    result[*].deviceId: result[*].device_id
+    result[*].phenomenonCode: result[*].phenomenon_code
+    result[*].causeCode: result[*].cause_code
+    result[*].createdAt: result[*].created_at
+    result[*].updatedAt: result[*].updated_at

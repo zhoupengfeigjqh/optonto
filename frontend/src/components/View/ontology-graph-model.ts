@@ -12,6 +12,7 @@
  */
 import { effectiveAttributes } from '@/api/client';
 import type { Concept, OntologyData } from '@/api/client';
+import { isManyToManyCardinality } from '@/utils/cardinality';
 
 // ─── 属性展示名：优先中文 title，缺失回退英文属性名 ──────────────────
 
@@ -228,7 +229,7 @@ export function buildOntologyGraph(data: OntologyData | null, concepts: Concept[
           color: '#8b5cf6',
           width: 2.5,
           curveness: 0.2,
-          type: r.cardinality === 'N:M' ? 'solid' as const : 'dashed' as const,
+          type: isManyToManyCardinality(r.cardinality) ? 'solid' as const : 'dashed' as const,
         },
       });
     }

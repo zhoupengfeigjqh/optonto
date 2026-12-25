@@ -73,9 +73,35 @@ class TestRelationType(unittest.TestCase):
         self.assertEqual(r.relation_type, [])
 
     def test_与基数并存(self) -> None:
-        r = ObjectRelationItem(name="r", source="A", target="B", cardinality="N:1", relation_type=["functional"])
-        self.assertEqual(r.cardinality, "N:1")
+        r = ObjectRelationItem(name="r", source="A", target="B", cardinality="1..* : 1..1", relation_type=["functional"])
+        self.assertEqual(r.cardinality, "1..* : 1..1")
         self.assertEqual(r.relation_type, ["Functional"])
+
+    def test_基数取值规范化(self) -> None:
+        values = (
+            "1..1 : 1..1", "0..1 : 1..1", "1..1 : 0..1",
+            "1..1 : 1..*", "1..* : 1..1", "0..1 : 1..*",
+            "1..* : 0..1", "1..* : 1..*", "0..* : 0..*",
+            "1..1 : 0..*", "2..5 : 3..7",
+        )
+        for value in values:
+            self.assertEqual(
+                ObjectRelationItem(name="r", source="A", target="B", cardinality=value).cardinality,
+                value,
+            )
+        # 省略空格也被接受并规范化为带空格的标准写法
+        self.assertEqual(
+            ObjectRelationItem(name="r", source="A", target="B", cardinality="1..1:1..*").cardinality,
+            "1..1 : 1..*",
+        )
+
+    def test_非法基数归一为默认(self) -> None:
+        for bad in ("1:N", "N:M", "0:1", "1..0 : 1..1", "2..1 : 1..1", "1..1 : 0..0", "", None):
+            self.assertEqual(
+                ObjectRelationItem(name="r", source="A", target="B", cardinality=bad).cardinality,
+                "1..1 : 1..*",
+                bad,
+            )
 
 
 class TestConceptTerms(unittest.TestCase):
@@ -250,7 +276,7 @@ class TestBackwardCompatibleSnapshot(unittest.TestCase):
             (onto_dir / "ontology.yaml").write_text(yaml.safe_dump({
                 "metadata": {"scenario_name": "SC", "ontology_name": "ON"},
                 "concepts": [{"name": "C1", "attributes": [{"name": "a", "type": "string"}]}],
-                "relations": [{"name": "r1", "source": "C1", "target": "C1", "cardinality": "1:N"}],
+                "relations": [{"name": "r1", "source": "C1", "target": "C1", "cardinality": "1..1 : 1..*"}],
                 "functions": [{"name": "f1", "response": {}}],
                 "behaviors": [{"name": "B1", "related_concepts": ["C1"]}],
                 # rules 一并覆盖「历史遗留键」：旧快照里残留的未知字段必须被静默忽略、不得导致加载失败

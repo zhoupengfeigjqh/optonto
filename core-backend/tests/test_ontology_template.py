@@ -15,7 +15,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from schemas import OntologyData  # noqa: E402
+from schemas import OntologyData, parse_cardinality  # noqa: E402
 from services import slice_yaml_sections, validators  # noqa: E402
 from services.behavior_response import validate_behavior_response  # noqa: E402
 from services.inheritance import effective_map  # noqa: E402
@@ -59,8 +59,11 @@ class TestOntologyTemplate(unittest.TestCase):
         for rel in self.data.object_relations:
             source = self.attrs[rel.source][rel.source_attr].constraint
             target = self.attrs[rel.target][rel.target_attr].constraint
-            self.assertEqual(bool(source and source.unique), rel.cardinality.startswith("1:"), rel.name)
-            self.assertEqual(bool(target and target.unique), rel.cardinality.endswith(":1"), rel.name)
+            parsed = parse_cardinality(rel.cardinality)
+            self.assertIsNotNone(parsed, rel.name)
+            (_, source_max), (_, target_max) = parsed
+            self.assertEqual(bool(source and source.unique), source_max == 1, rel.name)
+            self.assertEqual(bool(target and target.unique), target_max == 1, rel.name)
 
     def test_跨字段校验全部通过(self) -> None:
         for concept in self.data.concepts:

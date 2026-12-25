@@ -2,61 +2,54 @@
 
 口径见 ``specs/014-ontology-skill-render/spec.md``「术语与边界」：
 
-- **格式常量硬编码**：章节标题、五元组列头、字段标签、分隔符、占位符全部写死在本模块，是契约的一部分；
+- **格式常量硬编码**：章节标题、表格列头、分隔符、占位符全部写死在本模块，是契约的一部分；
 - **业务内容数据驱动**：所有字段值每次从 ``OntologyData`` 现读，代码中不得出现任何本体的具体内容，
   也不得为某个本体准备默认值或特例兜底（缺失只能落成占位符）；
 - **零模型调用**：不读模板文件、不拼提示词、不依赖 LLM / API Key。
 
-章节固定四节且顺序不可变：① 关系五元组 ② 行为 ③ 函数 ④ 规则。
-不产出叙述性段落（"关系体系逻辑说明"之类已明确不在范围内）。
+章节固定三节且顺序不可变：① 本体概念 ② 本体概念属性 ③ 本体对象关系。
+不输出行为、函数、规则，也不产出叙述性段落。
 """
 
 import json
 from typing import NamedTuple
 
 from schemas import OntologyData
-from services.op_type import resolve_op_type
+from services.inheritance import effective_map
+from services.ontology_summary import format_constraint
 
 # ─── 格式常量（硬编码契约，测试直接 import 比对，避免测试里再抄一遍）───────────────
 
 SECTION_TITLES = (
-    "## 1 本体关系网络（五元组）",
-    "## 2 本体行为定义（关联概念）",
-    "## 3 本体函数定义（关联概念）",
-    "## 4 本体规则定义（关联函数）",
+    "## 1 本体概念",
+    "## 2 本体概念属性",
+    "## 3 本体对象关系",
+)
+
+CONCEPT_TABLE_HEADER = (
+    "| 中文名 | 英文名 | 描述 |",
+    "|---|---|---|",
+)
+
+ATTRIBUTE_TABLE_HEADER = (
+    "| 中文名 | 英文名 | 类型 | 约束 |",
+    "|---|---|---|---|",
 )
 
 OBJECT_RELATION_TABLE_HEADER = (
-    "| 行为（左端） | 概念（左端） | 关系 | 概念（右端） | 行为（右端） |",
-    "|---|---|---|---|---|",
+    "| 概念（左） | 关系 | 概念（右） |",
+    "|---|---|---|",
 )
 
 EMPTY = "-"
-BEHAVIOR_SEP = "；"
-LIST_SEP = "、"
-
-OP_TYPE_LABELS = {"command": "command（写入类）", "query": "query（查询类）"}
-FUNCTION_TYPE_LABELS = {
-    "VALIDATION": "VALIDATION（校验型）",
-    "CALCULATION": "CALCULATION（计算型）",
-    "TRANSFORMATION": "TRANSFORMATION（变换型）",
-    "DERIVATION": "DERIVATION（推导型）",
-    "MODEL": "MODEL（模型型）",
-}
-POSITION_LABELS = {"前置": "前置（行为执行前校验）", "后置": "后置（行为执行后校验）"}
-
-BEHAVIOR_CALL_HINT = "直接调用同名 MCP 工具"
-FUNCTION_CALL_HINT = "由关联规则在行为执行时自动调用"
 
 
 class Counts(NamedTuple):
     """章末统计与自动简介用到的条目数（与本体数据一一对应）。"""
 
     concepts: int
+    attributes: int
     object_relations: int
-    behaviors: int
-    functions: int
-    rules: int
 
 
 # ─── 小工具 ────────────────────────────────────────────────────────────────────
@@ -69,6 +62,11 @@ def _text(value) -> str:
 def _cell(value) -> str:
     """表格单元格：折叠换行/连续空白并转义竖线，避免破坏列数。"""
     return " ".join(_text(value).split()).replace("|", "\\|")
+
+
+def _dash_cell(value) -> str:
+    """表格单元格：空值落占位符 ``-``。"""
+    return _cell(value) or EMPTY
 
 
 def _labeled(name: str, title: str) -> str:
@@ -94,24 +92,6 @@ def _concept_label(titles: dict[str, str], name) -> str:
     return _labeled(concept, titles[concept])
 
 
-def _join_concepts(titles: dict[str, str], names) -> str:
-    labels = [_concept_label(titles, n) for n in (names or []) if _text(n)]
-    return LIST_SEP.join(labels) if labels else EMPTY
-
-
-def _join_names(names) -> str:
-    values = [_text(n) for n in (names or []) if _text(n)]
-    return LIST_SEP.join(values) if values else EMPTY
-
-
-def _bullet(label: str, value: str) -> str:
-    return f"- **{label}**：{value if value else EMPTY}"
-
-
-def _behaviors_cell(names: list[str]) -> str:
-    return BEHAVIOR_SEP.join(_cell(n) for n in names) if names else EMPTY
-
-
 def _relation_label(relation) -> str:
     name = _text(relation.name)
     title = _text(relation.title)
@@ -119,111 +99,69 @@ def _relation_label(relation) -> str:
     return f"{_labeled(name, title)}·{cardinality}"
 
 
-def _behaviors_by_concept(behaviors) -> dict[str, list[str]]:
-    """概念名 → 该概念上挂载的行为名（按本体列表顺序，保序）。"""
-    grouped: dict[str, list[str]] = {}
-    for behavior in behaviors:
-        concept = _text(behavior.related_concept)
-        if concept:
-            grouped.setdefault(concept, []).append(_text(behavior.name))
-    return grouped
+# ─── 三节 ──────────────────────────────────────────────────────────────────────
 
-
-# ─── 四节 ──────────────────────────────────────────────────────────────────────
-
-def _render_object_relations(data: OntologyData) -> list[str]:
-    """第 1 节：一行一条对象关系，五元组 = 行为-概念-关系-概念-行为（方向恒 source → target）。"""
-    titles = _concept_titles(data.concepts)
-    grouped = _behaviors_by_concept(data.behaviors)
-
+def _render_concepts(data: OntologyData) -> list[str]:
+    """第 1 节：每个概念一行（中文名、英文名、描述）。"""
     lines = ["", SECTION_TITLES[0], ""]
+    if not data.concepts:
+        return lines + [EMPTY]
+    lines.extend(CONCEPT_TABLE_HEADER)
+    for concept in data.concepts:
+        lines.append(
+            f"| {_dash_cell(concept.title)} | {_dash_cell(concept.name)} | {_dash_cell(concept.description)} |"
+        )
+    return lines
+
+
+def _render_attributes(data: OntologyData, effective: dict) -> list[str]:
+    """第 2 节：按概念分组，每个概念下列出有效属性（中文名、英文名、类型、约束）。"""
+    lines = ["", SECTION_TITLES[1], ""]
+    if not data.concepts:
+        return lines + [EMPTY]
+    for index, concept in enumerate(data.concepts):
+        if index:
+            lines.append("")
+        lines.append(_heading(concept.name, concept.title))
+        lines.append("")
+        resolved_attributes = effective.get(_text(concept.name), [])
+        if not resolved_attributes:
+            lines.append(EMPTY)
+            continue
+        lines.extend(ATTRIBUTE_TABLE_HEADER)
+        for resolved in resolved_attributes:
+            attribute = resolved.attribute
+            lines.append(
+                "| {title} | {name} | {type} | {constraint} |".format(
+                    title=_dash_cell(attribute.title),
+                    name=_dash_cell(attribute.name),
+                    type=_dash_cell(attribute.type),
+                    constraint=_dash_cell(format_constraint(attribute.constraint)),
+                )
+            )
+    return lines
+
+
+def _render_object_relations(data: OntologyData, counts: Counts) -> list[str]:
+    """第 3 节：一行一条对象关系（概念（左） | 关系名（中文名）·基数 | 概念（右）），方向恒 source → target。"""
+    titles = _concept_titles(data.concepts)
+    lines = ["", SECTION_TITLES[2], ""]
     if data.object_relations:
         lines.extend(OBJECT_RELATION_TABLE_HEADER)
         for relation in data.object_relations:
             lines.append(
-                "| {left_behavior} | {left_concept} | {relation} | {right_concept} | {right_behavior} |".format(
-                    left_behavior=_behaviors_cell(grouped.get(_text(relation.source), [])),
-                    left_concept=_cell(_concept_label(titles, relation.source)),
-                    relation=_cell(_relation_label(relation)),
-                    right_concept=_cell(_concept_label(titles, relation.target)),
-                    right_behavior=_behaviors_cell(grouped.get(_text(relation.target), [])),
+                "| {left_concept} | {relation} | {right_concept} |".format(
+                    left_concept=_dash_cell(_concept_label(titles, relation.source)),
+                    relation=_dash_cell(_relation_label(relation)),
+                    right_concept=_dash_cell(_concept_label(titles, relation.target)),
                 )
             )
     else:
         lines.append(EMPTY)
     lines.append("")
     lines.append(
-        f"共 {len(data.concepts)} 个概念、{len(data.object_relations)} 条对象关系、{len(data.behaviors)} 个行为。"
+        f"共 {counts.concepts} 个概念、{counts.attributes} 个属性、{counts.object_relations} 条对象关系。"
     )
-    return lines
-
-
-def _render_behaviors(data: OntologyData) -> list[str]:
-    """第 2 节：行为定义 + 关联概念（工具名即行为名）。"""
-    titles = _concept_titles(data.concepts)
-    lines = ["", SECTION_TITLES[1], ""]
-    if not data.behaviors:
-        return lines + [EMPTY]
-
-    for index, behavior in enumerate(data.behaviors):
-        if index:
-            lines.append("")
-        lines.extend([
-            _heading(behavior.name, behavior.title),
-            "",
-            _bullet("所属概念", _concept_label(titles, behavior.related_concept)),
-            _bullet("类型", OP_TYPE_LABELS.get(resolve_op_type(behavior), EMPTY)),
-            _bullet("行为描述", _text(behavior.description)),
-            _bullet("执行方式", f"{BEHAVIOR_CALL_HINT} `{_text(behavior.name)}`"),
-        ])
-    return lines
-
-
-def _render_functions(data: OntologyData) -> list[str]:
-    """第 3 节：函数定义 + 关联概念（由规则在行为执行时调用）。"""
-    titles = _concept_titles(data.concepts)
-    lines = ["", SECTION_TITLES[2], ""]
-    if not data.functions:
-        return lines + [EMPTY]
-
-    for index, function in enumerate(data.functions):
-        if index:
-            lines.append("")
-        lines.extend([
-            _heading(function.name, function.title),
-            "",
-            _bullet("类型", FUNCTION_TYPE_LABELS.get(_text(function.type), EMPTY)),
-            _bullet("函数描述", _text(function.description)),
-            _bullet("关联概念", _join_concepts(titles, function.related_concepts)),
-            _bullet("调用方式", FUNCTION_CALL_HINT),
-        ])
-    return lines
-
-
-def _render_rules(data: OntologyData) -> list[str]:
-    """第 4 节：规则定义 + 关联函数（通过/不通过文案原样取自 rule_design）。"""
-    lines = ["", SECTION_TITLES[3], ""]
-    if not data.rules:
-        return lines + [EMPTY]
-
-    for index, rule in enumerate(data.rules):
-        if index:
-            lines.append("")
-        design = rule.rule_design
-        passed = _text(design.pass_message) if design else ""
-        failed = _text(design.fail_message) if design else ""
-        lines.extend([
-            _heading(rule.name, rule.title),
-            "",
-            _bullet("触发位置", POSITION_LABELS.get(_text(rule.position), EMPTY)),
-            _bullet("所属行为", _text(rule.behavior)),
-            _bullet("关联函数", _join_names(rule.related_functions)),
-            _bullet("规则描述", _text(rule.description)),
-            _bullet("数据补充", _join_names(rule.data_supplements)),
-            "- **判定与提示**：",
-            f"  - 通过：{passed or EMPTY}",
-            f"  - 不通过：{failed or EMPTY}",
-        ])
     return lines
 
 
@@ -233,8 +171,8 @@ def default_description(*, ontology_name: str, scenario_name: str, counts: Count
     """用户未填「技能简介」时的确定性文案（由条目数拼成，不是模型撰写）。"""
     return (
         f"《{scenario_name}》/《{ontology_name}》本体技能："
-        f"{counts.object_relations} 条对象关系、{counts.behaviors} 个行为、"
-        f"{counts.functions} 个函数、{counts.rules} 条规则"
+        f"{counts.concepts} 个概念、{counts.attributes} 个属性、"
+        f"{counts.object_relations} 条对象关系"
     )
 
 
@@ -247,12 +185,11 @@ def render_skill(
     scenario_name: str,
 ) -> str:
     """渲染完整 SKILL.md（frontmatter 只含 name/description；metadata 由落盘前另行注入）。"""
+    effective = effective_map(data.concepts)
     counts = Counts(
         concepts=len(data.concepts),
+        attributes=sum(len(attributes) for attributes in effective.values()),
         object_relations=len(data.object_relations),
-        behaviors=len(data.behaviors),
-        functions=len(data.functions),
-        rules=len(data.rules),
     )
     text = _text(description) or default_description(
         ontology_name=ontology_name, scenario_name=scenario_name, counts=counts
@@ -267,8 +204,7 @@ def render_skill(
         "",
         f"# {ontology_name}本体技能",
     ]
-    lines.extend(_render_object_relations(data))
-    lines.extend(_render_behaviors(data))
-    lines.extend(_render_functions(data))
-    lines.extend(_render_rules(data))
+    lines.extend(_render_concepts(data))
+    lines.extend(_render_attributes(data, effective))
+    lines.extend(_render_object_relations(data, counts))
     return "\n".join(lines).rstrip("\n") + "\n"

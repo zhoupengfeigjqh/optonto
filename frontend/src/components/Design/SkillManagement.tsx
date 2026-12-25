@@ -250,7 +250,7 @@ metadata:            # 保存时由系统按当前本体自动写入
             <Input size="small" value={genDesc} onChange={e => setGenDesc(e.target.value)} className="bg-dark-bg border-dark-border text-text-primary" placeholder="留空则按本体数据自动生成" />
           </div>
           <p className="text-text-muted text-xs leading-relaxed">
-            正文按当前本体直接渲染四节（概念关系五元组、行为、函数、规则），不调用模型，内容与本体数据逐字段一致。
+            正文按当前本体直接渲染三节（本体概念、概念属性、对象关系），不调用模型，内容与本体数据逐字段一致。
           </p>
         </div>
       </Modal>

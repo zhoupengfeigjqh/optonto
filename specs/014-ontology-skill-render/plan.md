@@ -8,6 +8,11 @@
 
 **Input**: 技能输出固定四节（关系五元组 / 行为 / 函数 / 规则），不再使用技能模板与 LLM
 
+**Revision（2026-12-20）**: 输出契约由四节改为**三节**（本体概念 / 本体概念属性 / 本体对象关系），
+对象关系去掉行为列；行为、函数、规则不再输出。本文档 D4 / D5 / D12 / D15 与四节、五元组相关的描述
+已被本修订与下方「Rendering Contract」取代；其余决策（确定性渲染、零模型、纯函数、转义、metadata 分工、
+接口契约不变）继续有效。
+
 ---
 
 ## Summary
@@ -243,60 +248,48 @@ return {"message": "技能已生成", "skill_name": skill_name, "content": conte
 `raw-material-inventory/SKILL.md` 现为旧 6 节。本期不写迁移脚本，任务里安排"生成一次 + 人工比对"，
 作为真实的端到端验收（同时验证前端查看 Markdown 渲染正常）。
 
-## Rendering Contract（渲染契约）
+## Rendering Contract（渲染契约，2026-12-20 三节版）
 
 输出骨架（**测试与实现共用此口径**）：
 
 ```text
 ---
 name: {skill_name}
-description: {description}
+description: {description 或自动简介}
 ---
 
 # {ontology_name}本体技能
 
-## 1 本体关系网络（五元组）
+## 1 本体概念
 
-| 行为（左端） | 概念（左端） | 关系 | 概念（右端） | 行为（右端） |
-|---|---|---|---|---|
-| {行为；行为 或 -} | {概念（标题）} | {关系名（标题）·基数} | {概念（标题）} | {行为；行为 或 -} |
+| 中文名 | 英文名 | 描述 |
+|---|---|---|
+| {title 或 -} | {name 或 -} | {description 或 -} |
 
-共 {C} 个概念、{R} 条关系、{B} 个行为。
+## 2 本体概念属性
 
-## 2 本体行为定义（关联概念）
+### {概念英文名}（{概念中文名}）
 
-### {name}（{title}）
+| 中文名 | 英文名 | 类型 | 约束 |
+|---|---|---|---|
+| {title 或 -} | {name 或 -} | {type 或 -} | {format_constraint 或 -} |
 
-- **所属概念**：{概念（标题） 或 -}
-- **类型**：{command（写入类）/ query（查询类）}
-- **行为描述**：{description 或 -}
+（概念无有效属性时，标题下正文写 `-`；属性取 `inheritance.effective_map` 的有效属性）
 
-- **执行方式**：直接调用同名 MCP 工具 `{name}`
+## 3 本体对象关系
 
-## 3 本体函数定义（关联概念）
+| 概念（左） | 关系 | 概念（右） |
+|---|---|---|
+| {概念（标题）} | {关系名（标题）·基数} | {概念（标题）} |
 
-### {name}（{title}）
-
-- **类型**：{TYPE（中文标签）或 -}
-- **函数描述**：{description 或 -}
-- **关联概念**：{概念（标题）、…… 或 -}
-- **调用方式**：由关联规则在行为执行时自动调用
-
-## 4 本体规则定义（关联函数）
-
-### {name}（{title}）
-
-- **触发位置**：{前置（行为执行前校验）/ 后置（行为执行后校验）}
-- **所属行为**：{behavior 或 -}
-- **关联函数**：{related_functions 以「、」连接 或 -}
-- **规则描述**：{description 或 -}
-- **数据补充**：{data_supplements 以「、」连接 或 -}
-- **判定与提示**：
-  - 通过：{pass_message 或 -}
-  - 不通过：{fail_message 或 -}
+共 {C} 个概念、{A} 个属性、{R} 条对象关系。
 ```
 
-**空集合**：四节恒输出；某节为空时元数据段落直接写 `-`，不留空标题。
+**空集合**：三节恒输出；某节为空时正文写 `-`，不留空标题。
+**不输出**：行为列、行为/函数/规则章节、`concept_relations`、`params`/`response`、叙述段落。
+**自动简介**：`《场景》/《本体》本体技能：{C} 个概念、{A} 个属性、{R} 条对象关系`。
+**渲染函数结构**：`_render_concepts` / `_render_attributes` / `_render_object_relations` + `render_skill`；
+约束文本复用 `services.ontology_summary.format_constraint`，属性集合来自 `services.inheritance.effective_map`。
 
 ## 影响面与风险
 
