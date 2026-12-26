@@ -102,3 +102,507 @@ ONTOLOGY_GENERATE_PROMPT_TEMPLATE = """你是一个本体建模专家。请根�
 {markdown_content}
 
 请输出 ontology.yaml："""
+
+# ─── 本体 YAML 模板（原 .data/templates/onto_template.yaml，随提示词同源维护） ───
+# 供「智能生成本体」提示词裁剪与前端勾选范围解析使用
+ONTOLOGY_TEMPLATE_YAML = """metadata:
+  source_file: ''
+  source_thread: ''
+  created_at: ''
+  scenario_name: ''
+  scenario_id: '0'
+  ontology_name: ''
+  ontology_id: '0'
+concepts:
+# 示例场景：采购订单提交、审批与收货追踪。名称、状态、金额和阈值仅为示例，不是新需求的默认值。
+- name: BusinessDocument
+  description: 业务单据的共同定义；单据编号由业务系统统一分配，跨单据类型唯一。
+  attributes:
+  - name: documentId
+    type: string
+    title: 单据编号
+    description: 单据主记录及其子类明细共用的标识。
+    example: PO-000001
+    constraint:
+      unique: true
+      required: true
+      pattern: '^[A-Z]{2}-[0-9]{6}$'
+  - name: priority
+    type: string
+    title: 优先级
+    description: 单据处理的紧急程度。
+    example: 普通
+    constraint:
+      required: true
+      enum: [普通, 加急, 特急]
+  - name: retentionYears
+    type: integer
+    title: 保存年限
+    description: 单据归档后保留的完整年数。
+    example: '5'
+    constraint:
+      required: true
+      min: 1
+      max: 30
+  title: 业务单据
+  instance_label: documentId
+  terms: []
+- name: PurchaseOrder
+  description: 向一个供应商订购货品的单据。草稿阶段由采购系统维护订单行，提交后冻结明细。
+  attributes:
+  - name: supplierId
+    type: string
+    title: 供应商编号
+    description: 本单的供货方编号，不同订单可指向同一供应商。
+    example: SUP-001
+    constraint:
+      required: true
+  - name: status
+    type: string
+    title: 订单状态
+    description: 创建后为草稿，提交后待审批，审批通过后可收货；草稿可取消。
+    example: 草稿
+    constraint:
+      required: true
+      enum: [草稿, 待审批, 已审批, 已取消]
+  title: 采购订单
+  instance_label: documentId
+  terms: [采购单, PO]
+  sub_class_of: BusinessDocument
+  attribute_restrictions:
+    documentId:
+      pattern: '^PO-[0-9]{6}$'
+    priority:
+      enum: [普通, 加急]
+    retentionYears:
+      min: 5
+      max: 20
+- name: GoodsReceipt
+  description: 仓储系统为一次到货登记的收货单，编号及生命周期均由仓储系统维护。
+  attributes:
+  - name: purchaseOrderId
+    type: string
+    title: 采购订单编号
+    description: 本次收货对应的采购订单，可分批收货。
+    example: PO-000001
+    constraint:
+      required: true
+  - name: status
+    type: string
+    title: 收货状态
+    description: 仓储系统登记到货后验收，验收通过后入库。
+    example: 待验收
+    constraint:
+      required: true
+      enum: [待验收, 已验收, 已入库]
+  title: 收货单
+  instance_label: documentId
+  terms: [收货凭单]
+  sub_class_of: BusinessDocument
+- name: PurchaseOrderLine
+  description: 采购订单中的一项订货明细，每行只属于一个订单。
+  attributes:
+  - name: lineId
+    type: string
+    title: 订单行编号
+    description: 采购系统分配的全局唯一行标识。
+    example: LINE-001
+    constraint:
+      unique: true
+      required: true
+  - name: purchaseOrderId
+    type: string
+    title: 采购订单编号
+    description: 订单行所属采购订单的单据编号。
+    example: PO-000001
+    constraint:
+      required: true
+  - name: quantity
+    type: integer
+    title: 采购数量
+    description: 本行订购件数。
+    example: '3'
+    constraint:
+      required: true
+      min: 1
+  - name: unitPrice
+    type: number
+    title: 含税单价
+    description: 每件人民币含税单价，单位元，最多两位小数；赠品允许为零。
+    example: '12.50'
+    constraint:
+      required: true
+      min: 0
+  title: 采购订单行
+  instance_label: lineId
+  terms: [采购明细行]
+- name: Supplier
+  description: 供货企业主数据，无单据生命周期；资质信息由供应商管理系统维护。
+  attributes:
+  - name: supplierId
+    type: string
+    title: 供应商编号
+    description: 供货企业的唯一标识。
+    example: SUP-001
+    constraint:
+      unique: true
+      required: true
+  - name: supplierName
+    type: string
+    title: 供应商名称
+    description: 企业登记名称。
+    example: 华东金属有限公司
+    constraint:
+      required: true
+  - name: qualified
+    type: boolean
+    title: 是否具备供货资质
+    description: 供应商管理系统给出的当前资质结果。
+    example: 'true'
+    constraint:
+      required: true
+  - name: tags
+    type: array
+    title: 供应商标签
+    description: 业务分类标签，元素为字符串。
+    example: '["金属材料", "本地供货"]'
+  - name: contact
+    type: object
+    title: 联系信息
+    description: 采购对接人的姓名和联系电话。
+    example: '{"contactName":"李明","phone":"010-55550123"}'
+  title: 供应商
+  instance_label: supplierName
+  terms: [供货商]
+concept_relations:
+# 采购订单与父类主记录按单据编号连接；收货单仅继承定义，不额外登记 SubClassOf。
+- name: PurchaseOrderSubClassOfBusinessDocument
+  title: 是一种
+  relation_type: SubClassOf
+  source: PurchaseOrder
+  target: BusinessDocument
+  source_attr: documentId
+  target_attr: documentId
+- name: GoodsReceiptDisjointWithPurchaseOrder
+  title: 互斥
+  relation_type: DisjointWith
+  source: GoodsReceipt
+  target: PurchaseOrder
+  description: 同一张单据不能既是收货单又是采购订单。
+# 其他叫法写入 terms；仅在两个独立定义确实同义且不能合并时登记 EquivalentClass。
+object_relations:
+- name: ContainsPurchaseOrderLine
+  source: PurchaseOrder
+  target: PurchaseOrderLine
+  cardinality: '1..1 : 1..*'
+  source_attr: documentId
+  target_attr: purchaseOrderId
+  description: 一个订单可包含多行，行上的订单编号允许重复，每行只归属一个订单。
+  title: 包含采购订单行
+  relation_type: [InverseFunctional]
+- name: PurchasesFromSupplier
+  source: PurchaseOrder
+  target: Supplier
+  cardinality: '1..* : 1..1'
+  source_attr: supplierId
+  target_attr: supplierId
+  description: 每个订单向一个供应商采购，同一供应商编号可在多个订单中出现。
+  title: 采购自供应商
+  relation_type: [Functional]
+- name: GeneratesGoodsReceipt
+  source: PurchaseOrder
+  target: GoodsReceipt
+  cardinality: '1..1 : 1..*'
+  source_attr: documentId
+  target_attr: purchaseOrderId
+  description: 已审批订单可分批生成收货单，多个收货单可引用同一采购订单编号。
+  title: 生成收货单
+  relation_type: [InverseFunctional]
+functions:
+# 只定义本体函数；公共函数按实际名称引用。response 仅描述 data 内的业务字段。
+- name: calculatePurchaseOrderTotal
+  title: 计算采购订单总额
+  description: >-
+    对同一订单的完整行集，逐行按数量乘以含税单价计算行金额，再合计为人民币总额。
+    按十进制计算，金额单位元，保留两位小数。空数组返回总额 0 和空明细。
+    缺少必填值、行编号重复、数量非正整数、单价为负或超过两位小数时返回业务失败，不部分求和。
+  related_concepts: [PurchaseOrderLine]
+  params:
+    lines:
+      type: array
+      title: 同一订单的采购明细
+      required: true
+      items:
+        type: object
+        title: 采购订单行
+        properties:
+          lineId:
+            type: string
+            title: 订单行编号
+            required: true
+            example: LINE-001
+          quantity:
+            type: integer
+            title: 采购数量
+            required: true
+            example: 3
+          unitPrice:
+            type: number
+            title: 含税单价
+            required: true
+            example: 12.50
+  response:
+    totalAmount:
+      type: number
+      title: 订单含税总额（元）
+      example: 37.50
+    lineAmounts:
+      type: array
+      title: 行金额明细
+      items:
+        type: object
+        title: 行金额记录
+        properties:
+          lineId:
+            type: string
+            title: 订单行编号
+            example: LINE-001
+          lineAmount:
+            type: number
+            title: 行含税金额（元）
+            example: 37.50
+  code_file: functions/calculatePurchaseOrderTotal.py
+  type: CALCULATION
+- name: checkSupplierQualification
+  title: 校验供应商供货资质
+  description: >-
+    qualified 为 true 时通过，为 false 时不通过，reason 说明该供应商是否具备供货资质。
+    供应商编号为空、资质缺失或不是布尔值时返回业务失败，不将信息缺失视为资质不合格。
+  related_concepts: [Supplier]
+  params:
+    supplierId:
+      type: string
+      title: 供应商编号
+      required: true
+      example: SUP-001
+    qualified:
+      type: boolean
+      title: 是否具备供货资质
+      required: true
+      example: true
+  response:
+    pass:
+      type: boolean
+      title: 校验是否通过
+      example: true
+    reason:
+      type: string
+      title: 资质校验说明
+      example: 供应商 SUP-001 具备供货资质
+  code_file: functions/checkSupplierQualification.py
+  type: VALIDATION
+behaviors:
+# 查询和创建返回 result；更新和删除只返回 affected_rows。静态资料更新不需要状态跃迁。
+- name: CreatePurchaseOrder
+  description: 使用分配的单据编号创建采购订单，系统将初始状态置为草稿。
+  op_type: command
+  params:
+    documentId: {type: string, title: 单据编号, required: true, example: PO-000001}
+    supplierId: {type: string, title: 供应商编号, required: true, example: SUP-001}
+    priority: {type: string, title: 优先级, required: true, example: 普通}
+    retentionYears: {type: integer, title: 保存年限, required: true, example: 5}
+  response:
+    result:
+      type: array
+      title: 新建采购订单列表
+      items:
+        type: object
+        title: 采购订单
+        properties:
+          documentId: {type: string, title: 单据编号, example: PO-000001}
+          supplierId: {type: string, title: 供应商编号, example: SUP-001}
+          priority: {type: string, title: 优先级, example: 普通}
+          retentionYears: {type: integer, title: 保存年限, example: 5}
+          status: {type: string, title: 订单状态, example: 草稿}
+  related_concept: PurchaseOrder
+  title: 创建采购订单
+  from_status: ''
+  to_status: 草稿
+- name: SubmitPurchaseOrder
+  description: 提交指定草稿订单并冻结订单行，进入待审批状态。
+  op_type: command
+  params:
+    documentId: {type: string, title: 单据编号, required: true, example: PO-000001}
+  response:
+    affected_rows: {type: integer, title: 影响行数, example: 1}
+  related_concept: PurchaseOrder
+  title: 提交采购订单
+  from_status: 草稿
+  to_status: 待审批
+- name: ApprovePurchaseOrder
+  description: 在本级审批额度内批准指定的待审批订单。
+  op_type: command
+  params:
+    documentId: {type: string, title: 单据编号, required: true, example: PO-000001}
+  response:
+    affected_rows: {type: integer, title: 影响行数, example: 1}
+  related_concept: PurchaseOrder
+  title: 审批采购订单
+  from_status: 待审批
+  to_status: 已审批
+- name: CancelPurchaseOrder
+  description: 取消尚未提交的采购订单。
+  op_type: command
+  params:
+    documentId: {type: string, title: 单据编号, required: true, example: PO-000001}
+  response:
+    affected_rows: {type: integer, title: 影响行数, example: 1}
+  related_concept: PurchaseOrder
+  title: 取消采购订单
+  from_status: 草稿
+  to_status: 已取消
+- name: UpdateSupplierContact
+  description: 按供应商编号更新联系人及可选标签，不改变供货资质，不发生生命周期跃迁。
+  op_type: command
+  params:
+    supplierId: {type: string, title: 供应商编号, required: true, example: SUP-001}
+    tags:
+      type: array
+      title: 供应商标签
+      required: false
+      items: {type: string, title: 标签, example: 本地供货}
+    contact:
+      type: object
+      title: 联系信息
+      required: true
+      properties:
+        contactName: {type: string, title: 联系人, required: true, example: 李明}
+        phone: {type: string, title: 联系电话, required: true, example: '010-55550123'}
+  response:
+    affected_rows: {type: integer, title: 影响行数, example: 1}
+  related_concept: Supplier
+  title: 更新供应商联系信息
+  from_status: ''
+  to_status: ''
+- name: QueryPurchaseOrder
+  description: 按单据编号查询采购订单，返回零条或一条记录。
+  op_type: query
+  params:
+    documentId: {type: string, title: 单据编号, required: true, example: PO-000001}
+  response:
+    result:
+      type: array
+      title: 采购订单列表
+      items:
+        type: object
+        title: 采购订单
+        properties:
+          documentId: {type: string, title: 单据编号, example: PO-000001}
+          supplierId: {type: string, title: 供应商编号, example: SUP-001}
+          priority: {type: string, title: 优先级, example: 普通}
+          retentionYears: {type: integer, title: 保存年限, example: 5}
+          status: {type: string, title: 订单状态, example: 待审批}
+  related_concept: PurchaseOrder
+  title: 查询采购订单
+  from_status: ''
+  to_status: ''
+- name: QueryPurchaseOrderLines
+  description: 按采购订单编号返回该订单的全部明细行，无明细返回空数组。
+  op_type: query
+  params:
+    purchaseOrderId: {type: string, title: 采购订单编号, required: true, example: PO-000001}
+  response:
+    result:
+      type: array
+      title: 采购订单行列表
+      items:
+        type: object
+        title: 采购订单行
+        properties:
+          lineId: {type: string, title: 订单行编号, example: LINE-001}
+          purchaseOrderId: {type: string, title: 采购订单编号, example: PO-000001}
+          quantity: {type: integer, title: 采购数量, example: 3}
+          unitPrice: {type: number, title: 含税单价, example: 12.50}
+  related_concept: PurchaseOrderLine
+  title: 查询采购订单行
+  from_status: ''
+  to_status: ''
+- name: QuerySupplier
+  description: 按供应商编号查询当前供货资质和联系信息，返回零条或一条记录。
+  op_type: query
+  params:
+    supplierId: {type: string, title: 供应商编号, required: true, example: SUP-001}
+  response:
+    result:
+      type: array
+      title: 供应商列表
+      items:
+        type: object
+        title: 供应商
+        properties:
+          supplierId: {type: string, title: 供应商编号, example: SUP-001}
+          supplierName: {type: string, title: 供应商名称, example: 华东金属有限公司}
+          qualified: {type: boolean, title: 是否具备供货资质, example: true}
+          tags:
+            type: array
+            title: 供应商标签
+            items: {type: string, title: 标签, example: 本地供货}
+          contact:
+            type: object
+            title: 联系信息
+            properties:
+              contactName: {type: string, title: 联系人, example: 李明}
+              phone: {type: string, title: 联系电话, example: '010-55550123'}
+  related_concept: Supplier
+  title: 查询供应商
+  from_status: ''
+  to_status: ''
+- name: QueryGoodsReceipts
+  description: 按采购订单编号查询仓储系统登记的各批收货单及其当前状态。
+  op_type: query
+  params:
+    purchaseOrderId: {type: string, title: 采购订单编号, required: true, example: PO-000001}
+  response:
+    result:
+      type: array
+      title: 收货单列表
+      items:
+        type: object
+        title: 收货单
+        properties:
+          documentId: {type: string, title: 单据编号, example: GR-000001}
+          purchaseOrderId: {type: string, title: 采购订单编号, example: PO-000001}
+          priority: {type: string, title: 优先级, example: 普通}
+          retentionYears: {type: integer, title: 保存年限, example: 5}
+          status: {type: string, title: 收货状态, example: 待验收}
+  related_concept: GoodsReceipt
+  title: 查询收货单
+  from_status: ''
+  to_status: ''
+rules:
+# 判断只使用关联函数的返回字段，不限函数类型。补充查询只提供输入。此处不生成 rule_design。
+- name: PositivePurchaseTotal
+  description: >-
+    用提交参数 documentId 作为 purchaseOrderId 调用 QueryPurchaseOrderLines，
+    从全部结果行提取 lineId、quantity、unitPrice 组成 calculatePurchaseOrderTotal 的 lines。
+    仅当 calculatePurchaseOrderTotal.totalAmount > 0 元时允许提交；空明细或全为赠品时总额为零，不允许提交。
+    查询或计算失败时无法完成判断，不视为通过。
+  behavior: SubmitPurchaseOrder
+  related_functions: [calculatePurchaseOrderTotal]
+  title: 采购订单提交金额校验
+  position: 前置
+  data_supplements: [QueryPurchaseOrderLines]
+- name: PurchaseApprovalEligibility
+  description: >-
+    用审批参数 documentId 查询 QueryPurchaseOrder，将唯一订单的 supplierId 传给 QuerySupplier，
+    将唯一供应商记录的 supplierId、qualified 传给 checkSupplierQualification。
+    同时用 documentId 作为 purchaseOrderId 查询 QueryPurchaseOrderLines，取全部行的 lineId、quantity、unitPrice
+    组成 calculatePurchaseOrderTotal 的 lines。仅当 checkSupplierQualification.pass 为 true
+    且 calculatePurchaseOrderTotal.totalAmount 大于 0 元且不超过本级审批额度 100000 元时允许审批。
+    取数失败、单条记录无法唯一定位或函数执行失败时无法完成判断，不视为通过。
+  behavior: ApprovePurchaseOrder
+  related_functions: [checkSupplierQualification, calculatePurchaseOrderTotal]
+  title: 采购订单审批资格与额度校验
+  position: 前置
+  data_supplements: [QueryPurchaseOrder, QuerySupplier, QueryPurchaseOrderLines]
+"""

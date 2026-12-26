@@ -1,7 +1,7 @@
 """行为返回结构（``response``）契约校验（业务层）。
 
 口径唯一来源：``prompts/ontology_generate.py`` 的 behaviors 段（本体生成提示词）与
-``.data/templates/onto_template.yaml`` 的 behaviors 样例——配置层 ``response`` 只描述
+``prompts/ontology_generate.py`` 的 behaviors 样例——配置层 ``response`` 只描述
 运行期统一信封里的 ``data`` 内容：
 
 1. 不得出现 ``success`` / ``data`` / ``error`` / ``code`` 等包装层键；

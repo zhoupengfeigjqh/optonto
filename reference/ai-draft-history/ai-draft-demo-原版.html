@@ -1,0 +1,1945 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>AI初稿 · OPTONTO 原型演示</title>
+<style>
+  :root{
+    --bg:#0b1017; --panel:#111926; --panel-2:#0e1520; --panel-3:#16202e; --panel-4:#1b2738;
+    --border:#223046; --border-2:#2c3d57; --border-3:#3a4f6e;
+    --text:#e7eef7; --text-2:#9fb0c4; --text-3:#6c7f97;
+    --blue:#4c9aff; --blue-bg:rgba(76,154,255,.13); --blue-line:rgba(76,154,255,.38);
+    --green:#2ecc8f; --green-bg:rgba(46,204,143,.12); --green-line:rgba(46,204,143,.38);
+    --yellow:#f0b429; --yellow-bg:rgba(240,180,41,.12); --yellow-line:rgba(240,180,41,.4);
+    --red:#f26d6d; --red-bg:rgba(242,109,109,.12); --red-line:rgba(242,109,109,.42);
+    --gray:#8393a8; --gray-bg:rgba(131,147,168,.12);
+    --purple:#a78bfa; --purple-bg:rgba(167,139,250,.13);
+    --radius:10px; --radius-sm:7px;
+    --mono:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",Menlo,monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;background:var(--bg);color:var(--text);font:13px/1.55 var(--sans);-webkit-font-smoothing:antialiased;min-width:1180px}
+  button{font:inherit;color:inherit;cursor:pointer}
+  input,select,textarea{font:inherit;color:var(--text)}
+  ::selection{background:rgba(76,154,255,.3)}
+  ::-webkit-scrollbar{width:9px;height:9px}
+  ::-webkit-scrollbar-thumb{background:#243449;border-radius:6px;border:2px solid var(--bg)}
+  ::-webkit-scrollbar-track{background:transparent}
+
+  /* ── 顶栏 ─────────────────────────────── */
+  .topbar{height:52px;display:flex;align-items:center;gap:18px;padding:0 20px;background:var(--panel);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:20}
+  .brand{display:flex;align-items:center;gap:9px;font-weight:700;letter-spacing:.4px;font-size:14px}
+  .brand .logo{width:24px;height:24px;border-radius:7px;background:linear-gradient(135deg,#4c9aff,#7c5cff);display:grid;place-items:center;font-size:12px;color:#fff}
+  .crumbs{color:var(--text-3);font-size:12.5px;display:flex;align-items:center;gap:7px}
+  .crumbs b{color:var(--text);font-weight:600}
+  .crumbs .sep{opacity:.5}
+  .topbar-right{margin-left:auto;display:flex;align-items:center;gap:14px}
+  .demo-select{display:flex;align-items:center;gap:8px;color:var(--text-2);font-size:12px}
+  .demo-select select{background:var(--panel-2);border:1px solid var(--border-2);border-radius:6px;padding:5px 9px;font-size:12px;outline:none;cursor:pointer}
+  .demo-select select:focus{border-color:var(--blue)}
+
+  /* ── 布局 ─────────────────────────────── */
+  .layout{display:flex;height:calc(100vh - 52px)}
+  .sidebar{width:256px;flex:none;background:var(--panel-2);border-right:1px solid var(--border);display:flex;flex-direction:column;overflow:hidden}
+  .side-head{padding:16px 16px 12px;display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+  .side-head h2{margin:0;font-size:15px;letter-spacing:.2px}
+  .side-head p{margin:3px 0 0;font-size:11.5px;color:var(--text-3)}
+  .health-badges{padding:0 16px 12px;display:flex;flex-wrap:wrap;gap:6px}
+  .pill{display:inline-flex;align-items:center;gap:5px;font-size:11px;padding:2px 8px;border-radius:99px;border:1px solid transparent;white-space:nowrap}
+  .pill.ok{color:var(--green);background:var(--green-bg);border-color:var(--green-line)}
+  .pill.warn{color:var(--yellow);background:var(--yellow-bg);border-color:var(--yellow-line)}
+  .pill.bad{color:var(--red);background:var(--red-bg);border-color:var(--red-line)}
+  .pill.muted{color:var(--text-3);background:var(--gray-bg);border-color:var(--border)}
+  .pill .dot{width:6px;height:6px;border-radius:50%;background:currentColor}
+  .side-label{padding:10px 16px 8px;font-size:11px;letter-spacing:.8px;color:var(--text-3);text-transform:uppercase;display:flex;justify-content:space-between;align-items:center}
+  .run-list{flex:1;overflow-y:auto;padding:0 10px 14px;display:flex;flex-direction:column;gap:6px}
+  .run-item{border:1px solid transparent;border-radius:9px;padding:9px 10px;cursor:pointer;background:transparent;transition:background .12s,border-color .12s;position:relative}
+  .run-item:hover{background:var(--panel-3)}
+  .run-item.active{background:var(--blue-bg);border-color:var(--blue-line)}
+  .run-item .l1{display:flex;align-items:center;gap:6px}
+  .run-item .time{font-size:12.5px;font-weight:600;font-variant-numeric:tabular-nums}
+  .run-item .rid{margin-left:auto;font:11px var(--mono);color:var(--text-3)}
+  .run-item .l2{margin-top:4px;display:flex;align-items:center;gap:7px;font-size:11.5px;color:var(--text-3)}
+  .tag{display:inline-flex;align-items:center;padding:1px 6px;border-radius:5px;font-size:10.5px;line-height:1.5;background:var(--gray-bg);color:var(--text-2);border:1px solid var(--border);white-space:nowrap}
+  .tag.blue{background:var(--blue-bg);color:var(--blue);border-color:var(--blue-line)}
+  .tag.green{background:var(--green-bg);color:var(--green);border-color:var(--green-line)}
+  .tag.yellow{background:var(--yellow-bg);color:var(--yellow);border-color:var(--yellow-line)}
+  .tag.red{background:var(--red-bg);color:var(--red);border-color:var(--red-line)}
+  .tag.purple{background:var(--purple-bg);color:var(--purple);border-color:rgba(167,139,250,.35)}
+  .tag.gray{background:var(--gray-bg);color:var(--gray);border-color:var(--border)}
+  .tag.big{font-size:11.5px;padding:2px 8px}
+  .dot-status{width:7px;height:7px;border-radius:50%;flex:none}
+  .dot-status.ok{background:var(--green);box-shadow:0 0 0 3px var(--green-bg)}
+  .dot-status.warn{background:var(--yellow);box-shadow:0 0 0 3px var(--yellow-bg)}
+  .dot-status.bad{background:var(--red);box-shadow:0 0 0 3px var(--red-bg)}
+  .dot-status.cancel{background:var(--gray);box-shadow:0 0 0 3px var(--gray-bg)}
+  .dot-status.run{background:var(--blue);box-shadow:0 0 0 3px var(--blue-bg);animation:pulse 1.2s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+
+  .main{flex:1;overflow-y:auto;padding:20px 24px 44px;min-width:0}
+  .main-inner{max-width:1320px;margin:0 auto}
+
+  /* ── 通用控件 ─────────────────────────── */
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border-radius:7px;padding:7px 13px;font-size:12.5px;border:1px solid var(--border-2);background:var(--panel-3);color:var(--text);transition:all .12s;white-space:nowrap}
+  .btn:hover{border-color:var(--border-3);background:var(--panel-4)}
+  .btn.primary{background:var(--blue);border-color:var(--blue);color:#04101f;font-weight:600}
+  .btn.primary:hover{background:#69a9ff}
+  .btn.primary:disabled,.btn:disabled{opacity:.4;cursor:not-allowed}
+  .btn.danger{color:var(--red);border-color:var(--red-line);background:var(--red-bg)}
+  .btn.danger:hover{background:rgba(242,109,109,.2)}
+  .btn.ghost{background:transparent}
+  .btn.sm{padding:4px 9px;font-size:11.5px;border-radius:6px}
+  .btn.lg{padding:10px 20px;font-size:13.5px}
+  .icon-btn{background:transparent;border:none;color:var(--text-3);font-size:14px;padding:4px 6px;border-radius:6px;line-height:1}
+  .icon-btn:hover{background:var(--panel-3);color:var(--text)}
+  .link{background:none;border:none;padding:0;color:var(--blue);font-size:12px}
+  .link:hover{text-decoration:underline}
+
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);padding:18px 20px;margin-bottom:14px}
+  .card-title{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 12px;font-size:13.5px;font-weight:600}
+  .card-title .sub{font-weight:400;color:var(--text-3);font-size:11.5px}
+  .hint{font-size:11.5px;color:var(--text-3);line-height:1.6}
+
+  .alert{display:flex;gap:10px;align-items:flex-start;border-radius:9px;padding:10px 13px;margin-bottom:14px;font-size:12.5px;border:1px solid transparent;line-height:1.6}
+  .alert .ico{font-size:13px;line-height:1.5;flex:none}
+  .alert .body{flex:1;min-width:0}
+  .alert b{font-weight:600}
+  .alert .actions{margin-left:auto;display:flex;gap:8px;flex:none}
+  .alert.green{background:var(--green-bg);border-color:var(--green-line);color:#b6f3da}
+  .alert.yellow{background:var(--yellow-bg);border-color:var(--yellow-line);color:#f7dd9b}
+  .alert.red{background:var(--red-bg);border-color:var(--red-line);color:#ffc2c2}
+  .alert.gray{background:var(--gray-bg);border-color:var(--border-2);color:#c3d0df}
+  .alert.blue{background:var(--blue-bg);border-color:var(--blue-line);color:#bcd9ff}
+
+  /* ── 表单 ─────────────────────────────── */
+  .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .field label{display:block;font-size:12px;color:var(--text-2);margin-bottom:6px;font-weight:500}
+  .field .req{color:var(--red);margin-left:3px}
+  .text-input{width:100%;background:var(--panel-2);border:1px solid var(--border-2);border-radius:7px;padding:8px 11px;font-size:12.5px;outline:none;transition:border-color .12s}
+  .text-input:focus{border-color:var(--blue)}
+  .text-input.mono{font-family:var(--mono);font-size:12px}
+  .textarea{width:100%;min-height:120px;resize:vertical;background:var(--panel-2);border:1px solid var(--border-2);border-radius:7px;padding:9px 11px;font:12px/1.6 var(--mono);outline:none}
+  .textarea:focus{border-color:var(--blue)}
+  .tabs{display:flex;gap:2px;border-bottom:1px solid var(--border);margin-bottom:12px}
+  .tab{background:none;border:none;padding:7px 12px;font-size:12.5px;color:var(--text-2);border-bottom:2px solid transparent;margin-bottom:-1px}
+  .tab:hover{color:var(--text)}
+  .tab.active{color:var(--blue);border-bottom-color:var(--blue);font-weight:600}
+  .dropzone{border:1.5px dashed var(--border-2);border-radius:9px;padding:18px;text-align:center;color:var(--text-3);font-size:12px;background:var(--panel-2);cursor:pointer;transition:all .12s}
+  .dropzone:hover{border-color:var(--blue);color:var(--text-2);background:rgba(76,154,255,.04)}
+  .dropzone .big{display:block;font-size:12.5px;color:var(--text-2);margin-bottom:3px}
+  .file-chip{display:flex;align-items:center;gap:8px;background:var(--panel-2);border:1px solid var(--border-2);border-radius:7px;padding:6px 10px;font-size:12px}
+  .file-chip .fname{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .file-chip .fmeta{color:var(--text-3);font-size:11px;flex:none}
+  .file-chip .x{margin-left:auto}
+  .aux-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+  .aux-box{border:1px dashed var(--border-2);border-radius:8px;background:var(--panel-2);padding:10px;font-size:11.5px;color:var(--text-3);cursor:pointer;transition:all .12s}
+  .aux-box:hover{border-color:var(--blue);color:var(--text-2)}
+  .aux-box .t{color:var(--text-2);font-weight:600;font-size:12px;display:flex;align-items:center;gap:6px;margin-bottom:3px}
+  .aux-box .fmt{font:10.5px var(--mono);color:var(--text-3)}
+  .aux-files{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+
+  .segmented{display:inline-flex;background:var(--panel-2);border:1px solid var(--border-2);border-radius:8px;padding:3px;gap:2px}
+  .segmented button{border:none;background:transparent;padding:6px 13px;border-radius:6px;font-size:12.5px;color:var(--text-2)}
+  .segmented button:hover{color:var(--text)}
+  .segmented button.active{background:var(--panel-4);color:var(--text);box-shadow:0 1px 4px rgba(0,0,0,.35);font-weight:600}
+  .segmented button .rec{font-size:10px;color:var(--green);margin-left:4px}
+  .switch-list{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+  .switch{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--border-2);border-radius:7px;padding:6px 10px;font-size:12px;background:var(--panel-2);cursor:pointer;user-select:none}
+  .switch input{accent-color:var(--blue);margin:0}
+  .switch.off{opacity:.55}
+  .form-foot{display:flex;align-items:center;gap:14px;margin-top:18px;padding-top:14px;border-top:1px solid var(--border);flex-wrap:wrap}
+  .form-foot .model{font-size:11.5px;color:var(--text-2);display:flex;align-items:center;gap:6px}
+  .form-foot .privacy{font-size:11px;color:var(--text-3);margin-left:auto;max-width:420px;text-align:right}
+  .field-error{color:var(--red);font-size:11.5px;margin-top:5px}
+
+  .guide{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+  .guide .step{border:1px solid var(--border);border-radius:9px;padding:14px;background:var(--panel-2)}
+  .guide .num{width:24px;height:24px;border-radius:50%;background:var(--blue-bg);color:var(--blue);display:grid;place-items:center;font-weight:700;font-size:12px;margin-bottom:8px;border:1px solid var(--blue-line)}
+  .guide h4{margin:0 0 4px;font-size:12.5px}
+  .guide p{margin:0;font-size:11.5px;color:var(--text-3);line-height:1.65}
+
+  /* ── 运行视图 ─────────────────────────── */
+  .run-head{display:flex;align-items:flex-start;gap:12px;margin-bottom:12px;flex-wrap:wrap}
+  .run-head h1{margin:0;font-size:17px;letter-spacing:.2px;display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+  .run-head .meta{margin-top:6px;font-size:11.5px;color:var(--text-3);display:flex;gap:12px;flex-wrap:wrap}
+  .run-head .meta code{font-family:var(--mono);color:var(--text-2);font-size:11px}
+  .run-head .actions{margin-left:auto;display:flex;gap:8px;align-items:center}
+  .progress-row{display:flex;align-items:center;gap:12px;margin:4px 0 16px}
+  .progress-track{flex:1;height:6px;border-radius:99px;background:var(--panel-3);overflow:hidden}
+  .progress-fill{height:100%;border-radius:99px;background:linear-gradient(90deg,#4c9aff,#7c5cff);transition:width .35s ease}
+  .progress-fill.green{background:linear-gradient(90deg,#2ecc8f,#4c9aff)}
+  .progress-fill.yellow{background:linear-gradient(90deg,#f0b429,#f59e0b)}
+  .progress-fill.red{background:linear-gradient(90deg,#f26d6d,#ef4444)}
+  .progress-label{font-size:11.5px;color:var(--text-2);white-space:nowrap;font-variant-numeric:tabular-nums}
+
+  .stepper{display:flex;align-items:flex-start;gap:0;margin:2px 0 18px;overflow-x:auto;padding-bottom:4px}
+  .step{flex:1;min-width:104px;display:flex;flex-direction:column;align-items:center;gap:6px;position:relative;cursor:pointer;padding:2px 4px;border-radius:8px}
+  .step:hover{background:rgba(255,255,255,.02)}
+  .step .circle{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;border:1.5px solid var(--border-2);background:var(--panel-2);color:var(--text-3);position:relative;z-index:1;transition:all .15s}
+  .step .name{font-size:11.5px;color:var(--text-3);text-align:center;line-height:1.35}
+  .step .dur{font-size:10.5px;color:var(--text-3);font-variant-numeric:tabular-nums;min-height:15px}
+  .step:not(:last-child)::after{content:"";position:absolute;top:15px;left:calc(50% + 16px);right:calc(-50% + 16px);height:1.5px;background:var(--border);z-index:0}
+  .step.finish .circle{background:var(--green-bg);border-color:var(--green-line);color:var(--green)}
+  .step.finish .name{color:var(--text-2)}
+  .step.finish:not(:last-child)::after{background:var(--green-line)}
+  .step.process .circle{background:var(--blue-bg);border-color:var(--blue);color:var(--blue);box-shadow:0 0 0 4px rgba(76,154,255,.1)}
+  .step.process .name{color:var(--text);font-weight:600}
+  .step.error .circle{background:var(--red-bg);border-color:var(--red-line);color:var(--red)}
+  .step.error .name{color:var(--red)}
+  .step.skip .circle{opacity:.45;border-style:dashed}
+  .step.skip .name{opacity:.5;text-decoration:line-through}
+  .step.selected .circle{outline:2px solid var(--blue);outline-offset:2px}
+  .step .spin{width:12px;height:12px;border-radius:50%;border:2px solid rgba(76,154,255,.3);border-top-color:var(--blue);animation:spin .8s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+
+  .two-col{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:14px;align-items:start}
+  @media (max-width:1280px){.two-col{grid-template-columns:1fr}}
+  .panel-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+  .panel-head h3{margin:0;font-size:13px;font-weight:600}
+  .panel-head .sub{font-size:11px;color:var(--text-3)}
+
+  /* 事件流 */
+  .events{display:flex;flex-direction:column;gap:0;max-height:420px;overflow-y:auto;padding-right:4px}
+  .evt{display:flex;gap:9px;padding:7px 4px;border-bottom:1px solid rgba(34,48,70,.55);font-size:12px}
+  .evt:last-child{border-bottom:none}
+  .evt .t{font:10.5px var(--mono);color:var(--text-3);padding-top:2px;width:56px;flex:none}
+  .evt .tag{flex:none;height:19px;margin-top:1px}
+  .evt .body{flex:1;min-width:0}
+  .evt .msg{color:var(--text);line-height:1.5;word-break:break-word}
+  .evt .actor{color:var(--text-2);font-weight:600;margin-right:5px}
+  .evt.fail .msg{color:#ffbcbc}
+  .evt.ok .msg{color:#b7efd6}
+  .evt.warn .msg{color:#f5d88f}
+  .evt .detail{margin-top:6px;background:var(--panel-2);border:1px solid var(--border);border-radius:6px;padding:7px 9px;font:11px/1.6 var(--mono);color:var(--text-2);white-space:pre-wrap;word-break:break-word;display:none}
+  .evt.open .detail{display:block}
+  .evt.has-detail{cursor:pointer}
+  .evt .chev{color:var(--text-3);font-size:9px;padding-top:4px;flex:none;transition:transform .12s}
+  .evt.open .chev{transform:rotate(90deg)}
+  .filter-bar{display:flex;align-items:center;gap:8px;margin-bottom:8px;font-size:11.5px;color:var(--text-2);background:var(--blue-bg);border:1px solid var(--blue-line);border-radius:7px;padding:5px 9px}
+  .empty-mini{padding:26px 10px;text-align:center;color:var(--text-3);font-size:12px}
+
+  /* 校验矩阵 */
+  .matrix-wrap{overflow-x:auto}
+  .matrix{border-collapse:separate;border-spacing:0;width:100%;font-size:12px}
+  .matrix th,.matrix td{border-bottom:1px solid var(--border);padding:7px 8px;text-align:center;white-space:nowrap}
+  .matrix th{color:var(--text-3);font-weight:500;font-size:11px;border-bottom:1px solid var(--border-2)}
+  .matrix td:first-child,.matrix th:first-child{text-align:left;position:sticky;left:0;background:var(--panel);z-index:1}
+  .matrix td:first-child{color:var(--text-2)}
+  .matrix td:first-child .tool-name{display:block;color:var(--text);font-weight:500;font-size:12px}
+  .matrix td:first-child .tool-key{font:10.5px var(--mono);color:var(--text-3)}
+  .cell{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:7px;font-size:12.5px;font-weight:700;border:1px solid transparent;padding:0;line-height:1}
+  .cell.pass{color:var(--green);background:var(--green-bg);border-color:var(--green-line);cursor:pointer}
+  .cell.fail{color:var(--red);background:var(--red-bg);border-color:var(--red-line);cursor:pointer;animation:cellpulse 1.4s 1}
+  @keyframes cellpulse{0%{box-shadow:0 0 0 0 rgba(242,109,109,.55)}100%{box-shadow:0 0 0 9px rgba(242,109,109,0)}}
+  .cell.error{color:var(--gray);background:var(--gray-bg);border-color:var(--border-2);cursor:pointer}
+  .cell.skipped{color:var(--text-3);background:transparent;border-color:var(--border);cursor:default}
+  .cell.none{color:var(--text-3);opacity:.35}
+  .legend{display:flex;flex-wrap:wrap;gap:12px;margin-top:10px;font-size:11px;color:var(--text-3)}
+  .legend span{display:inline-flex;align-items:center;gap:5px}
+  .legend .lg{display:inline-grid;place-items:center;width:17px;height:17px;border-radius:4px;font-size:10px;font-weight:700;border:1px solid transparent}
+  .matrix-note{margin-top:8px;font-size:11.5px;color:var(--text-3);line-height:1.6}
+
+  /* 产物 Tabs */
+  .stats{display:grid;grid-template-columns:repeat(8,1fr);gap:8px;margin-bottom:14px}
+  @media (max-width:1280px){.stats{grid-template-columns:repeat(4,1fr)}}
+  .stat{background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:9px 10px}
+  .stat .v{font-size:17px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.25}
+  .stat .k{font-size:10.5px;color:var(--text-3);margin-top:2px}
+  .stat.ok .v{color:var(--green)} .stat.warn .v{color:var(--yellow)} .stat.bad .v{color:var(--red)}
+  .tab-panel{min-height:120px}
+  .code{background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:12px 14px;font:11.5px/1.65 var(--mono);color:#c8d7ea;overflow:auto;max-height:380px;white-space:pre;margin:0}
+  .code .cm{color:#6c8a6c}
+  .code .kw{color:#7fb3ff}
+  .report{font-size:12.5px;line-height:1.75;color:var(--text-2)}
+  .report h1{font-size:16px;color:var(--text);margin:0 0 4px}
+  .report h2{font-size:13.5px;color:var(--text);margin:18px 0 8px;padding-bottom:5px;border-bottom:1px solid var(--border)}
+  .report p{margin:6px 0}
+  .report code{font-family:var(--mono);font-size:11.5px;background:var(--panel-3);padding:1px 5px;border-radius:4px;color:#cfe1fb}
+  .report ul{margin:6px 0;padding-left:18px}
+  .report li{margin:3px 0}
+  .report table{border-collapse:collapse;width:100%;margin:8px 0;font-size:12px}
+  .report th,.report td{border:1px solid var(--border);padding:5px 8px;text-align:left;vertical-align:top}
+  .report th{background:var(--panel-2);color:var(--text-2);font-weight:600}
+  .report .meta-line{font-size:11.5px;color:var(--text-3);margin-bottom:12px}
+  .report .callout{border-radius:8px;padding:9px 12px;margin:10px 0;border:1px solid transparent;font-size:12.5px}
+  .report .callout.green{background:var(--green-bg);border-color:var(--green-line);color:#b6f3da}
+  .report .callout.yellow{background:var(--yellow-bg);border-color:var(--yellow-line);color:#f7dd9b}
+  .report .callout.red{background:var(--red-bg);border-color:var(--red-line);color:#ffc2c2}
+  .data-table{border-collapse:collapse;width:100%;font-size:12px}
+  .data-table th,.data-table td{border-bottom:1px solid var(--border);padding:6px 9px;text-align:left;vertical-align:top}
+  .data-table th{color:var(--text-3);font-weight:500;font-size:11px;border-bottom-color:var(--border-2)}
+  .data-table td{color:var(--text-2)}
+  .data-table td.mono,.data-table td code{font-family:var(--mono);font-size:11.5px}
+  .data-table tr:hover td{background:rgba(255,255,255,.018)}
+  .subhead{font-size:11.5px;font-weight:600;color:var(--text-2);margin:14px 0 6px;display:flex;align-items:center;gap:6px}
+  .download-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+  .download-row .lbl{font-size:11.5px;color:var(--text-3);margin-right:2px}
+
+  /* 弹窗 / toast */
+  .modal-backdrop{position:fixed;inset:0;background:rgba(3,7,13,.72);backdrop-filter:blur(2px);display:grid;place-items:center;z-index:100;padding:24px}
+  .modal-backdrop[hidden]{display:none}
+  .modal{background:var(--panel);border:1px solid var(--border-2);border-radius:12px;width:min(680px,92vw);max-height:84vh;display:flex;flex-direction:column;box-shadow:0 24px 70px rgba(0,0,0,.6)}
+  .modal-head{display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid var(--border)}
+  .modal-head h3{margin:0;font-size:14px}
+  .modal-body{padding:16px 18px;overflow-y:auto;font-size:12.5px;color:var(--text-2);line-height:1.7}
+  .modal-body pre{background:var(--panel-2);border:1px solid var(--border);border-radius:8px;padding:11px 13px;font:11.5px/1.65 var(--mono);white-space:pre-wrap;word-break:break-word;color:var(--text-2);margin:8px 0 0}
+  .modal-foot{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;border-top:1px solid var(--border)}
+  .toast{position:fixed;right:22px;bottom:22px;background:var(--panel-4);border:1px solid var(--border-2);border-radius:9px;padding:10px 14px;font-size:12.5px;color:var(--text);box-shadow:0 12px 40px rgba(0,0,0,.45);opacity:0;transform:translateY(8px);transition:all .2s;pointer-events:none;z-index:120;max-width:420px}
+  .toast.show{opacity:1;transform:translateY(0)}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand"><span class="logo">O</span> OPTONTO</div>
+  <div class="crumbs">
+    <span>生产调度</span><span class="sep">/</span>
+    <span>订单排程</span><span class="sep">/</span>
+    <span>本体构建</span><span class="sep">/</span>
+    <b>AI初稿</b>
+  </div>
+  <div class="topbar-right">
+    <label class="demo-select">演示场景
+      <select id="scenarioSelect">
+        <option value="ok">全部通过（默认）</option>
+        <option value="warn">已生成 · 有未解决项</option>
+        <option value="fail">运行失败</option>
+        <option value="cancelled">已取消</option>
+        <option value="empty">空状态（首次进入）</option>
+        <option value="oops-degraded">本地 OOPS! 降级</option>
+        <option value="not-ready">模型未配置</option>
+      </select>
+    </label>
+  </div>
+</header>
+
+<div class="layout">
+  <aside class="sidebar">
+    <div class="side-head">
+      <div>
+        <h2>AI初稿</h2>
+        <p>TBox 建模 · 全本地校验</p>
+      </div>
+      <button class="btn primary sm" id="newBtn">+ 新建</button>
+    </div>
+    <div class="health-badges" id="healthBadges"></div>
+    <div class="side-label"><span>历史初稿</span><span id="runCount"></span></div>
+    <div class="run-list" id="runList"></div>
+  </aside>
+  <main class="main">
+    <div class="main-inner" id="main"></div>
+  </main>
+</div>
+
+<div class="toast" id="toast"></div>
+<div class="modal-backdrop" id="modal" hidden>
+  <div class="modal">
+    <div class="modal-head">
+      <h3 id="modalTitle"></h3>
+      <button class="icon-btn" id="modalClose">✕</button>
+    </div>
+    <div class="modal-body" id="modalBody"></div>
+    <div class="modal-foot" id="modalFoot" style="display:none"></div>
+  </div>
+</div>
+
+<script>
+/* ═══════════════════════════════════════════════════════════════════
+   常量 / 示例数据
+   ═══════════════════════════════════════════════════════════════════ */
+const MODEL = 'deepseek-v4-flash';
+const TOOLS = [
+  { key: 'syntax_check',       label: '语法检查',       sub: 'RDF/XML 可解析' },
+  { key: 'tbox_guard',         label: 'TBox 闸门',     sub: '零 ABox / 零个体' },
+  { key: 'cq_coverage',        label: 'CQ 覆盖',       sub: '术语与 dc:source' },
+  { key: 'oops_scan',          label: 'OOPS! 陷阱',    sub: '本地 REST' },
+  { key: 'hermit_consistency', label: 'HermiT 一致性', sub: '本地 HermiT.jar' },
+  { key: 'themis_test',        label: 'Themis 测试',   sub: '本地 themis.jar' },
+];
+const STAGES = [
+  { key: 'input',    label: '输入解析' },
+  { key: 'atomize',  label: 'CQ 原子化' },
+  { key: 'terms',    label: '术语精炼' },
+  { key: 'axioms',   label: '公理生成' },
+  { key: 'tests',    label: '测试生成' },
+  { key: 'generate', label: 'TBox 生成' },
+  { key: 'validate', label: '本地校验闭环' },
+  { key: 'package',  label: '产出打包' },
+];
+
+const TERMS = {
+  classes: [
+    { name: 'Order',          label: '订单',     from: 'CQ2 / CQ3 / CQ4 / CQ7' },
+    { name: 'OrderDetail',    label: '订单明细', from: 'CQ1 / CQ3 / CQ5 / CQ6' },
+    { name: 'Product',        label: '货品',     from: 'CQ1 / CQ10' },
+    { name: 'SchedTask',      label: '排产任务', from: 'CQ7 / CQ8' },
+    { name: 'SchedResult',    label: '排产结果', from: 'CQ9' },
+    { name: 'AlgorithmParam', label: '算法参数', from: 'CQ9' },
+    { name: 'PriorityLevel',  label: '优先级',   from: 'CQ4' },
+    { name: 'TaskStatus',     label: '任务状态', from: 'CQ8' },
+  ],
+  objectProps: [
+    { name: 'hasDetail',        label: '包含明细',     domain: 'Order',        range: 'OrderDetail',    from: 'CQ3' },
+    { name: 'hasProduct',       label: '包含货品',     domain: 'OrderDetail',  range: 'Product',        from: 'CQ1' },
+    { name: 'drivesScheduling', label: '驱动排产',     domain: 'Order',        range: 'SchedTask',      from: 'CQ7' },
+    { name: 'hasSchedResult',   label: '产生排产结果', domain: 'SchedTask',    range: 'SchedResult',    from: 'CQ9' },
+    { name: 'usesParameter',    label: '使用算法参数', domain: 'SchedResult',  range: 'AlgorithmParam', from: 'CQ9' },
+    { name: 'hasPriority',      label: '优先级为',     domain: 'Order',        range: 'PriorityLevel',  from: 'CQ4' },
+    { name: 'hasStatus',        label: '状态为',       domain: 'SchedTask',    range: 'TaskStatus',     from: 'CQ8' },
+  ],
+  dataProps: [
+    { name: 'orderCode',      label: '订单编号',   domain: 'Order',          range: 'string',   from: 'CQ2' },
+    { name: 'deliveryQty',    label: '交付数量',   domain: 'OrderDetail',    range: 'integer',  from: 'CQ5' },
+    { name: 'startDate',      label: '起排日期',   domain: 'OrderDetail',    range: 'dateTime', from: 'CQ6' },
+    { name: 'endDate',        label: '截止日期',   domain: 'OrderDetail',    range: 'dateTime', from: 'CQ6' },
+    { name: 'priorityScore',  label: '优先级分值', domain: 'Order',          range: 'integer',  from: 'CQ4' },
+    { name: 'algorithmName',  label: '算法名称',   domain: 'AlgorithmParam', range: 'string',   from: 'CQ9' },
+  ],
+};
+
+const TRACE = [
+  { cq: 'CQ3：一个订单包含哪些订单明细？', atomic: 'CQ3_a：一个 Order 包含哪些 OrderDetail？', tpl: 'T2', terms: 'Order、OrderDetail、hasDetail', axiom: 'Order ⊑ ∃hasDetail.OrderDetail', entity: 'hasDetail' },
+  { cq: 'CQ1：一个订单明细包含哪些货品？', atomic: 'CQ1_a：一个 OrderDetail 包含哪些 Product？', tpl: 'T2', terms: 'OrderDetail、Product、hasProduct', axiom: 'OrderDetail ⊑ ∃hasProduct.Product', entity: 'hasProduct' },
+  { cq: 'CQ7：订单可以产生哪些排产任务？', atomic: 'CQ7_a：一个 Order 驱动哪些 SchedTask？', tpl: 'T2', terms: 'Order、SchedTask、drivesScheduling', axiom: 'Order ⊑ ∃drivesScheduling.SchedTask', entity: 'drivesScheduling' },
+  { cq: 'CQ8：排产任务的状态有哪些？', atomic: 'CQ8_a：一个 SchedTask 的状态属于哪个 TaskStatus？', tpl: 'T4', terms: 'SchedTask、TaskStatus、hasStatus', axiom: 'SchedTask ⊑ ∃hasStatus.TaskStatus', entity: 'hasStatus' },
+  { cq: 'CQ4：订单的优先级如何表示？', atomic: 'CQ4_a：一个 Order 的优先级属于哪个 PriorityLevel？', tpl: 'T4', terms: 'Order、PriorityLevel、priorityScore', axiom: 'Order ⊑ ∃hasPriority.PriorityLevel', entity: 'priorityScore' },
+  { cq: 'CQ6：订单明细的起排日期和截止日期是什么？', atomic: 'CQ6_a：一个 OrderDetail 的起排日期是什么？', tpl: 'T6', terms: 'OrderDetail、startDate、endDate', axiom: 'OrderDetail ⊑ ∃startDate.xsd:dateTime', entity: 'startDate' },
+];
+
+const SAMPLE_CQS = [
+  'CQ1：一个订单明细包含哪些货品？',
+  'CQ2：订单的类型和编号如何表示？',
+  'CQ3：一个订单包含哪些订单明细？',
+  'CQ4：订单的优先级如何表示？',
+  'CQ5：订单明细的交付数量是多少？',
+  'CQ6：订单明细的起排日期和截止日期是什么？',
+  'CQ7：订单可以产生哪些排产任务？',
+  'CQ8：排产任务的状态有哪些？',
+  'CQ9：排产结果包含哪些算法参数？',
+  'CQ10：哪些订单明细属于同一货品？',
+].join('\n');
+
+const OWL_SAMPLE = `<?xml version="1.0" encoding="UTF-8"?>
+<rdf:RDF
+    xml:base="http://www.semanticweb.org/order-scheduling#"
+    xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+    xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+    xmlns:owl="http://www.w3.org/2002/07/owl#"
+    xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:vaem="http://www.linkedmodel.org/schema/vaem#"
+    xmlns:order="http://www.semanticweb.org/order-scheduling#">
+
+  <owl:Ontology rdf:about="http://www.semanticweb.org/order-scheduling">
+    <rdfs:label xml:lang="zh">订单排程 TBox（AI初稿）</rdfs:label>
+    <rdfs:comment xml:lang="zh">由 OPTONTO AI初稿根据 10 条 CQ 生成；仅含 TBox，不含实例。</rdfs:comment>
+    <owl:versionInfo>ai-draft-20261225_163000_a1b2</owl:versionInfo>
+  </owl:Ontology>
+
+  <!-- ── 类 ─────────────────────────────────────────────── -->
+  <owl:Class rdf:about="http://www.semanticweb.org/order-scheduling#Order">
+    <rdfs:label xml:lang="zh">订单</rdfs:label>
+    <rdfs:comment xml:lang="zh">客户销售订单，包含订单头信息。</rdfs:comment>
+    <dc:source>(competency_question) CQ2</dc:source>
+    <vaem:rationale>Created class Order</vaem:rationale>
+  </owl:Class>
+
+  <owl:Class rdf:about="http://www.semanticweb.org/order-scheduling#OrderDetail">
+    <rdfs:label xml:lang="zh">订单明细</rdfs:label>
+    <rdfs:comment xml:lang="zh">订单的具体行项，记录货品、数量与交期。</rdfs:comment>
+    <dc:source>(competency_question) CQ3</dc:source>
+    <rdfs:subClassOf>
+      <owl:Restriction>
+        <owl:onProperty rdf:resource="#hasDetail"/>
+        <owl:someValuesFrom rdf:resource="#OrderDetail"/>
+      </owl:Restriction>
+    </rdfs:subClassOf>
+  </owl:Class>
+  <!-- Product / SchedTask / SchedResult / AlgorithmParam / PriorityLevel / TaskStatus 略（同结构） -->
+
+  <!-- ── 对象属性 ───────────────────────────────────────── -->
+  <owl:ObjectProperty rdf:about="http://www.semanticweb.org/order-scheduling#hasDetail">
+    <rdfs:label xml:lang="zh">包含明细</rdfs:label>
+    <rdfs:domain rdf:resource="#Order"/>
+    <rdfs:range rdf:resource="#OrderDetail"/>
+    <owl:inverseOf rdf:resource="#isDetailOf"/>
+    <dc:source>(competency_question) CQ3</dc:source>
+  </owl:ObjectProperty>
+
+  <owl:ObjectProperty rdf:about="http://www.semanticweb.org/order-scheduling#drivesScheduling">
+    <rdfs:label xml:lang="zh">驱动排产</rdfs:label>
+    <rdfs:domain rdf:resource="#Order"/>
+    <rdfs:range rdf:resource="#SchedTask"/>
+    <dc:source>(competency_question) CQ7</dc:source>
+  </owl:ObjectProperty>
+  <!-- hasProduct / hasSchedResult / usesParameter / hasPriority / hasStatus 略 -->
+
+  <!-- ── 数据属性 ───────────────────────────────────────── -->
+  <owl:DatatypeProperty rdf:about="http://www.semanticweb.org/order-scheduling#deliveryQty">
+    <rdfs:label xml:lang="zh">交付数量</rdfs:label>
+    <rdfs:domain rdf:resource="#OrderDetail"/>
+    <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#integer"/>
+    <dc:source>(competency_question) CQ5</dc:source>
+  </owl:DatatypeProperty>
+
+  <owl:DatatypeProperty rdf:about="http://www.semanticweb.org/order-scheduling#startDate">
+    <rdfs:label xml:lang="zh">起排日期</rdfs:label>
+    <rdfs:domain rdf:resource="#OrderDetail"/>
+    <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#dateTime"/>
+    <dc:source>(competency_question) CQ6</dc:source>
+  </owl:DatatypeProperty>
+  <!-- orderCode / endDate / priorityScore / algorithmName 略 -->
+</rdf:RDF>`;
+
+const TTL_SAMPLE = `@prefix : <http://www.semanticweb.org/order-scheduling#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix dc: <http://purl.org/dc/elements/1.1/> .
+@prefix vaem: <http://www.linkedmodel.org/schema/vaem#> .
+
+<http://www.semanticweb.org/order-scheduling> a owl:Ontology ;
+    rdfs:label "订单排程 TBox（AI初稿）"@zh ;
+    owl:versionInfo "ai-draft-20261225_163000_a1b2" .
+
+:Order a owl:Class ;
+    rdfs:label "订单"@zh ;
+    rdfs:comment "客户销售订单，包含订单头信息。"@zh ;
+    dc:source "(competency_question) CQ2" .
+
+:OrderDetail a owl:Class ;
+    rdfs:label "订单明细"@zh ;
+    rdfs:subClassOf [
+        a owl:Restriction ;
+        owl:onProperty :hasDetail ;
+        owl:someValuesFrom :OrderDetail
+    ] .
+
+:hasDetail a owl:ObjectProperty ;
+    rdfs:label "包含明细"@zh ;
+    rdfs:domain :Order ;
+    rdfs:range :OrderDetail ;
+    owl:inverseOf :isDetailOf .
+
+:deliveryQty a owl:DatatypeProperty ;
+    rdfs:label "交付数量"@zh ;
+    rdfs:domain :OrderDetail ;
+    rdfs:range xsd:integer .`;
+
+/* ═══════════════════════════════════════════════════════════════════
+   构造示例运行数据
+   ═══════════════════════════════════════════════════════════════════ */
+function mkStages(overrides = {}) {
+  return STAGES.map(s => Object.assign({ key: s.key, status: 'wait', duration_ms: null, detail: '' }, overrides[s.key] || {}));
+}
+function st(status, duration_ms, detail = '') { return { status, duration_ms, detail }; }
+function ev(ts, stage, type, actor, status, message, detail = '') {
+  return { ts, stage, type, actor, status, message, detail };
+}
+function chk(tool, round, phase, attempt, kind, summary, report) {
+  return {
+    tool, round, phase, attempt, kind,
+    summary: summary || '',
+    report: report || (kind === 'pass' ? '检查通过。' : ''),
+  };
+}
+
+function baseStats(extra = {}) {
+  return Object.assign({
+    cq_count: 10, atomic_cq_count: 23, class_count: 8, object_property_count: 7,
+    datatype_property_count: 6, axiom_count: 31, test_count: 24, checks_passed: 6,
+    checks_total: 6, llm_calls: 19, elapsed_ms: 124740,
+  }, extra);
+}
+
+function defaultArtifacts() {
+  return [
+    { name: 'draft.owl', size: 18234, primary: true, kind: 'owl' },
+    { name: 'draft.ttl', size: 14120, primary: false, kind: 'ttl' },
+    { name: 'draft_prov.owl', size: 24980, primary: false, kind: 'owl' },
+    { name: 'report.md', size: 6210, primary: false, kind: 'md' },
+    { name: 'ai_draft_bundle.zip', size: 58211, primary: false, kind: 'zip' },
+  ];
+}
+
+function buildOkRun() {
+  const checks = [
+    // 第 1 轮 loop
+    chk('syntax_check', 1, 'loop', 1, 'fail', 'XML 未闭合：rdfs:comment 缺少结束标签',
+      'SYNTAX ERRORS:\n- XML is not well-formed: mismatched tag: line 42, column 8\n\n[Suggestion] 补全 rdfs:comment 的闭合标签后重新序列化。'),
+    chk('syntax_check', 1, 'loop', 2, 'pass', '24 条三元组可解析'),
+    chk('tbox_guard', 1, 'loop', 1, 'pass', '零 ABox / 零 NamedIndividual / 无悬空引用'),
+    chk('cq_coverage', 1, 'loop', 1, 'pass', 'Covered 10/10. All competency-question terms are captured.'),
+    chk('oops_scan', 1, 'loop', 1, 'pass', 'No major pitfalls.'),
+    chk('hermit_consistency', 1, 'loop', 1, 'pass', 'Consistent: yes · Unsatisfiable classes: none'),
+    chk('themis_test', 1, 'loop', 1, 'fail', 'Themis tests: 9/10 CQs pass all their tests',
+      'FAILING TESTS:\nCQ7:\n  Order drivesScheduling some SchedTask -> Absent\n\n[Suggestion] 为 drivesScheduling 声明 domain/range，并在 Order 的 restriction 中引用。'),
+    // 第 1 轮 loop：themis 修正后复检通过
+    chk('themis_test', 1, 'loop', 2, 'pass', 'Every competency-question test passed.'),
+    // verify 轮
+    chk('syntax_check', 1, 'verify', 1, 'pass', '24 条三元组可解析'),
+    chk('tbox_guard', 1, 'verify', 1, 'pass', '零 ABox / 零 NamedIndividual / 无悬空引用'),
+    chk('cq_coverage', 1, 'verify', 1, 'pass', 'Covered 10/10.'),
+    chk('oops_scan', 1, 'verify', 1, 'pass', 'No major pitfalls.'),
+    chk('hermit_consistency', 1, 'verify', 1, 'pass', 'Consistent: yes · Unsatisfiable classes: none'),
+    chk('themis_test', 1, 'verify', 1, 'pass', 'Themis tests: 10/10 CQs pass all their tests'),
+  ];
+
+  return {
+    run_id: '20261225_163000_a1b2',
+    created_at: '2026-12-25 16:30',
+    finished_at: '2026-12-25 16:32',
+    status: 'succeeded',
+    all_passed: true,
+    mode: 'standard',
+    model: MODEL,
+    base_uri: 'http://www.semanticweb.org/order-scheduling#',
+    stages: mkStages({
+      input: st('finish', 120, '10 CQ 已规范化 · 2 个辅助文件'),
+      atomize: st('finish', 18420, '10 CQ → 23 原子 CQ'),
+      terms: st('finish', 25100, '3 次 Agent 调用 · 过滤 6 个噪声项 · 合并 2 组近义词'),
+      axioms: st('finish', 9200, '31 条原子公理'),
+      tests: st('finish', 8600, '24 条 Themis 测试'),
+      generate: st('finish', 31200, '8 类 / 7 对象属性 / 6 数据属性'),
+      validate: st('finish', 41800, '1 轮 · 修正 2 次 · verify 通过'),
+      package: st('finish', 300, 'draft.owl / draft.ttl / report.md / ZIP'),
+    }),
+    checks,
+    events: [
+      ev('16:30:00', 'input', 'run.started', 'AI初稿引擎', 'running', '开始处理 10 条 CQ（模式：标准）'),
+      ev('16:30:00', 'input', 'stage.started', 'input', 'running', '输入解析'),
+      ev('16:30:00', 'input', 'stage.finished', 'input', 'ok', '输入解析完成', '10 CQ 已规范化为 CQ1..CQ10；辅助文件：术语表.csv、领域说明.md\n文件副本保存至 inputs/'),
+      ev('16:30:01', 'atomize', 'stage.started', 'atomize', 'running', 'CQ 原子化'),
+      ev('16:30:19', 'atomize', 'agent.call', 'CQAtomization', 'ok', '10 CQ → 23 原子 CQ（CLaRO 模板 T2/T4/T6）'),
+      ev('16:30:19', 'atomize', 'stage.finished', 'atomize', 'ok', '原子化完成'),
+      ev('16:30:19', 'terms', 'stage.started', 'terms', 'running', '术语抽取 → 识别 → 精炼'),
+      ev('16:30:27', 'terms', 'agent.call', 'TermExtraction', 'ok', '23 原子 CQ → 候选术语 31 项（含 R1–R4 隐含术语）'),
+      ev('16:30:33', 'terms', 'agent.call', 'TermIdentification', 'ok', '过滤 6 个元名词/系动词，保留 25 个候选'),
+      ev('16:30:44', 'terms', 'agent.call', 'TermRefinement', 'ok', '合并 2 组近义词、统一拼写 → 8 类 / 7 对象属性 / 6 数据属性'),
+      ev('16:30:44', 'terms', 'stage.finished', 'terms', 'ok', '绑定术语表已生成（cq_refined_terms.json）'),
+      ev('16:30:44', 'axioms', 'stage.started', 'axioms', 'running', '公理生成'),
+      ev('16:30:53', 'axioms', 'agent.call', 'AxiomGeneration', 'ok', '按 CQ 生成 31 条原子公理'),
+      ev('16:30:53', 'axioms', 'stage.finished', 'axioms', 'ok', '公理集已生成（axiom.json）'),
+      ev('16:30:53', 'tests', 'stage.started', 'tests', 'running', '测试生成'),
+      ev('16:31:02', 'tests', 'agent.call', 'TestGeneration', 'ok', '生成 24 条 Themis 测试表达式'),
+      ev('16:31:02', 'tests', 'stage.finished', 'tests', 'ok', '测试集已生成（tests.json）'),
+      ev('16:31:02', 'generate', 'stage.started', 'generate', 'running', 'TBox 生成'),
+      ev('16:31:33', 'generate', 'agent.call', 'OntoGeneration', 'ok', '生成 8 类 / 7 对象属性 / 6 数据属性 / 31 公理'),
+      ev('16:31:33', 'generate', 'artifact.ready', 'generate', 'ok', 'draft_initial.owl 已写出（校验前快照）'),
+      ev('16:31:33', 'generate', 'stage.finished', 'generate', 'ok', '初稿已生成'),
+      ev('16:31:33', 'validate', 'stage.started', 'validate', 'running', '本地校验闭环 · 第 1 轮'),
+      ev('16:31:34', 'validate', 'tool.finished', 'syntax_check', 'failed', '语法检查未通过：XML 第 42 行未闭合'),
+      ev('16:31:36', 'validate', 'correction.applied', 'OntoCorrection', 'ok', '已补全 rdfs:comment 闭合标签', '触发工具：syntax_check\n变更：1 个实体（OrderDetail）\n追加 rationale：修复 XML 标签'),
+      ev('16:31:37', 'validate', 'tool.finished', 'syntax_check', 'passed', '语法检查通过（24 条三元组）'),
+      ev('16:31:37', 'validate', 'tool.finished', 'tbox_guard', 'passed', 'TBox 闸门通过：零 ABox / 零 NamedIndividual'),
+      ev('16:31:38', 'validate', 'tool.finished', 'cq_coverage', 'passed', 'CQ 覆盖 10/10'),
+      ev('16:31:41', 'validate', 'tool.finished', 'oops_scan', 'passed', '本地 OOPS!：无 Critical / Important 陷阱'),
+      ev('16:31:43', 'validate', 'tool.finished', 'hermit_consistency', 'passed', 'HermiT：一致，无不可满足类'),
+      ev('16:31:45', 'validate', 'tool.finished', 'themis_test', 'failed', 'Themis：9/10 条 CQ 测试通过（CQ7：drivesScheduling → Absent）'),
+      ev('16:31:47', 'validate', 'correction.applied', 'OntoCorrection', 'ok', '为 drivesScheduling 补充 domain/range 与 restriction', '触发工具：themis_test\n变更：drivesScheduling 增加 rdfs:domain Order、rdfs:range SchedTask；Order 增加 ∃drivesScheduling.SchedTask\n追加 rationale：满足 CQ7'),
+      ev('16:31:48', 'validate', 'tool.finished', 'themis_test', 'passed', 'Themis：10/10 条 CQ 测试通过'),
+      ev('16:31:52', 'validate', 'stage.finished', 'validate', 'ok', 'verify 复检：6/6 工具全部通过'),
+      ev('16:31:52', 'package', 'stage.started', 'package', 'running', '产出打包'),
+      ev('16:31:53', 'package', 'artifact.ready', 'package', 'ok', 'draft.owl、draft.ttl、report.md、ai_draft_bundle.zip 已生成'),
+      ev('16:31:53', 'package', 'run.finished', 'AI初稿引擎', 'ok', '生成完成 · 全部校验通过'),
+    ],
+    stats: baseStats(),
+    artifacts: defaultArtifacts(),
+    owl: OWL_SAMPLE,
+    ttl: TTL_SAMPLE,
+    report: buildReport({
+      conclusion: '全部校验通过', tone: 'green',
+      summary: '初稿包含 8 个类、7 个对象属性、6 个数据属性与 31 条原子公理，零 ABox、零 NamedIndividual；6 项本地校验全部通过（共 2 次自动修正）。',
+      notes: ['校验闭环绕行 1 轮，共修正 2 次（syntax_check 1 次、themis_test 1 次），verify 复检 6/6 通过。', '辅助文件“术语表.csv”“领域说明.md”已注入，总注入 5,240 字符，未触发截断。', '本初稿仅含 TBox，不参与 ontology.yaml 与版本合并。'],
+      failedTools: [], exercised: true,
+    }),
+  };
+}
+
+function buildWarnRun() {
+  const checks = [];
+  const mkRound = (round, phase) => {
+    const add = (tool, attempt, kind, summary, report) =>
+      checks.push(chk(tool, round, phase, attempt, kind, summary, report));
+    if (phase === 'loop') {
+      add('syntax_check', 1, 'pass', '24 条三元组可解析');
+      add('tbox_guard', 1, 'pass', '零 ABox / 零 NamedIndividual');
+      add('cq_coverage', 1, 'pass', 'Covered 10/10.');
+      add('oops_scan', 1, 'pass', 'No major pitfalls.');
+      add('hermit_consistency', 1, 'pass', 'Consistent: yes');
+      add('themis_test', 1, 'fail', 'Themis tests: 9/10 CQs pass all their tests', 'FAILING TESTS:\nCQ7:\n  Order drivesScheduling some SchedTask -> Absent\n\n[Suggestion] 补齐 drivesScheduling 公理。');
+      if (round === 1) add('themis_test', 2, 'fail', 'Themis tests: 9/10 CQs pass all their tests', 'FAILING TESTS:\nCQ7:\n  Order drivesScheduling some SchedTask -> Absent\n\n[Note] 第 2 次尝试后仍缺失，已用尽该工具重试次数。');
+    } else {
+      add('syntax_check', 1, 'pass', '24 条三元组可解析');
+      add('tbox_guard', 1, 'pass', '零 ABox / 零 NamedIndividual');
+      add('cq_coverage', 1, 'pass', 'Covered 10/10.');
+      add('oops_scan', 1, 'pass', 'No major pitfalls.');
+      add('hermit_consistency', 1, 'pass', 'Consistent: yes');
+      add('themis_test', 1, 'fail', 'Themis tests: 9/10 CQs pass all their tests', 'FAILING TESTS:\nCQ7:\n  Order drivesScheduling some SchedTask -> Absent');
+    }
+  };
+  mkRound(1, 'loop');
+  mkRound(1, 'verify');
+  mkRound(2, 'loop');
+  mkRound(2, 'verify');
+
+  return {
+    run_id: '20261225_150200_c3d4',
+    created_at: '2026-12-25 15:02',
+    finished_at: '2026-12-25 15:05',
+    status: 'succeeded',
+    all_passed: false,
+    mode: 'standard',
+    model: MODEL,
+    base_uri: 'http://www.semanticweb.org/order-scheduling#',
+    stages: mkStages({
+      input: st('finish', 110, '10 CQ 已规范化'),
+      atomize: st('finish', 17900, '10 CQ → 23 原子 CQ'),
+      terms: st('finish', 24800, '3 次 Agent 调用'),
+      axioms: st('finish', 9100, '30 条原子公理'),
+      tests: st('finish', 8500, '24 条 Themis 测试'),
+      generate: st('finish', 30800, '8 类 / 7 对象属性 / 6 数据属性'),
+      validate: st('finish', 86200, '2 轮 · 修正 2 次 · themis_test 仍有 1 条 CQ 未通过'),
+      package: st('finish', 290, 'draft.owl / report.md / ZIP（含未解决项说明）'),
+    }),
+    checks,
+    events: [
+      ev('15:02:00', 'input', 'run.started', 'AI初稿引擎', 'running', '开始处理 10 条 CQ（模式：标准）'),
+      ev('15:02:00', 'input', 'stage.finished', 'input', 'ok', '输入解析完成（10 CQ）'),
+      ev('15:02:01', 'atomize', 'agent.call', 'CQAtomization', 'ok', '10 CQ → 23 原子 CQ'),
+      ev('15:02:19', 'atomize', 'stage.finished', 'atomize', 'ok', '原子化完成'),
+      ev('15:02:19', 'terms', 'agent.call', 'TermExtraction', 'ok', '候选术语 31 项'),
+      ev('15:02:27', 'terms', 'agent.call', 'TermIdentification', 'ok', '保留 25 个候选'),
+      ev('15:02:44', 'terms', 'stage.finished', 'terms', 'ok', '术语精炼完成（8 类 / 7 对象属性 / 6 数据属性）'),
+      ev('15:02:45', 'axioms', 'stage.finished', 'axioms', 'ok', '生成 30 条原子公理'),
+      ev('15:02:54', 'tests', 'stage.finished', 'tests', 'ok', '生成 24 条 Themis 测试'),
+      ev('15:03:25', 'generate', 'stage.finished', 'generate', 'ok', 'TBox 初稿已生成（draft_initial.owl）'),
+      ev('15:03:25', 'validate', 'stage.started', 'validate', 'running', '第 1 轮校验'),
+      ev('15:03:26', 'validate', 'tool.finished', 'syntax_check', 'passed', '语法检查通过'),
+      ev('15:03:26', 'validate', 'tool.finished', 'tbox_guard', 'passed', 'TBox 闸门通过'),
+      ev('15:03:27', 'validate', 'tool.finished', 'cq_coverage', 'passed', 'CQ 覆盖 10/10'),
+      ev('15:03:29', 'validate', 'tool.finished', 'oops_scan', 'passed', '本地 OOPS!：无 Critical / Important 陷阱'),
+      ev('15:03:31', 'validate', 'tool.finished', 'hermit_consistency', 'passed', 'HermiT：一致'),
+      ev('15:03:33', 'validate', 'tool.finished', 'themis_test', 'failed', 'Themis：9/10（CQ7 drivesScheduling → Absent）'),
+      ev('15:03:36', 'validate', 'correction.applied', 'OntoCorrection', 'ok', '尝试为 Order 增加 ∃drivesScheduling.SchedTask', '触发工具：themis_test\n变更：Order 增加 restriction\n结果：复检仍为 Absent（属性 domain/range 与 CQ 术语映射未对齐）'),
+      ev('15:03:38', 'validate', 'tool.finished', 'themis_test', 'failed', 'Themis：9/10（第 2 次尝试仍失败，用尽重试）'),
+      ev('15:03:40', 'validate', 'loop.round', 'validate', 'warn', '第 1 轮结束，仍有未通过项 → 进入 verify 复检'),
+      ev('15:03:46', 'validate', 'tool.finished', 'themis_test', 'failed', 'verify 复检：9/10（themis_test 仍未通过）'),
+      ev('15:03:47', 'validate', 'loop.round', 'validate', 'warn', 'verify 未通过 → 进入第 2 轮（loop_rounds=2）'),
+      ev('15:04:12', 'validate', 'correction.applied', 'OntoCorrection', 'ok', '再次尝试补齐 drivesScheduling 公理', '触发工具：themis_test\n变更：补 rdfs:domain Order / rdfs:range SchedTask\n结果：CQ7 原子测试仍报 Absent'),
+      ev('15:04:15', 'validate', 'tool.finished', 'themis_test', 'failed', '第 2 轮：9/10（CQ7 仍失败）'),
+      ev('15:04:52', 'validate', 'loop.round', 'validate', 'warn', '第 2 轮 verify 仍未通过，轮数耗尽 → 以 all_passed=false 收尾'),
+      ev('15:04:53', 'validate', 'stage.finished', 'validate', 'warn', '校验结束：5/6 工具通过，themis_test 仍有 1 条 CQ 未通过'),
+      ev('15:04:54', 'package', 'artifact.ready', 'package', 'ok', 'draft.owl、draft.ttl、report.md、ZIP 已生成'),
+      ev('15:04:54', 'package', 'run.finished', 'AI初稿引擎', 'warn', '初稿已生成，但有 1 项校验未通过（themis_test）'),
+    ],
+    stats: baseStats({ axiom_count: 30, checks_passed: 5, checks_total: 6, llm_calls: 23, elapsed_ms: 174000 }),
+    artifacts: defaultArtifacts(),
+    owl: OWL_SAMPLE,
+    ttl: TTL_SAMPLE,
+    report: buildReport({
+      conclusion: '初稿已生成，但有 1 项校验未通过', tone: 'yellow',
+      summary: '初稿包含 8 个类、7 个对象属性、6 个数据属性与 30 条原子公理，零 ABox、零 NamedIndividual；5/6 项本地校验通过，themis_test 在 2 轮校验后仍有 1 条 CQ（CQ7）测试未通过。',
+      notes: ['未通过项：themis_test —— CQ7 的测试 “Order drivesScheduling some SchedTask” 结果为 Absent。', '已自动修正 2 次但未能解决；建议补充 drivesScheduling 的 domain/range 后点击「相同输入再跑」，或人工审阅 draft.owl 后继续编辑。', 'draft.owl 仍为零 ABox 的 TBox 初稿，可安全下载审阅。'],
+      failedTools: ['themis_test'], exercised: true,
+    }),
+  };
+}
+
+function buildFailRun() {
+  return {
+    run_id: '20261224_211800_e5f6',
+    created_at: '2026-12-24 21:18',
+    finished_at: '2026-12-24 21:21',
+    status: 'failed',
+    all_passed: false,
+    mode: 'standard',
+    model: MODEL,
+    base_uri: 'http://www.semanticweb.org/order-scheduling#',
+    stages: mkStages({
+      input: st('finish', 115, '10 CQ 已规范化'),
+      atomize: st('finish', 18100, '10 CQ → 23 原子 CQ'),
+      terms: st('finish', 25200, '8 类 / 7 对象属性 / 6 数据属性'),
+      axioms: st('finish', 9200, '31 条原子公理'),
+      tests: st('finish', 8600, '24 条 Themis 测试'),
+      generate: st('error', 96200, '模型输出超过 max_tokens（finish_reason=length），重试 2 次仍失败'),
+      validate: st('skip', null, '未执行'),
+      package: st('skip', null, '已写出失败报告'),
+    }),
+    checks: [],
+    events: [
+      ev('21:18:00', 'input', 'run.started', 'AI初稿引擎', 'running', '开始处理 10 条 CQ（模式：标准）'),
+      ev('21:18:01', 'atomize', 'agent.call', 'CQAtomization', 'ok', '10 CQ → 23 原子 CQ'),
+      ev('21:18:20', 'terms', 'agent.call', 'TermExtraction', 'ok', '候选术语 31 项'),
+      ev('21:18:27', 'terms', 'agent.call', 'TermIdentification', 'ok', '保留 25 个候选'),
+      ev('21:18:45', 'terms', 'agent.call', 'TermRefinement', 'ok', '8 类 / 7 对象属性 / 6 数据属性'),
+      ev('21:18:54', 'axioms', 'agent.call', 'AxiomGeneration', 'ok', '31 条原子公理'),
+      ev('21:19:03', 'tests', 'agent.call', 'TestGeneration', 'ok', '24 条 Themis 测试'),
+      ev('21:19:04', 'generate', 'agent.call', 'OntoGeneration', 'running', '正在生成 TBox…'),
+      ev('21:20:40', 'generate', 'agent.retry', 'OntoGeneration', 'warn', '回复被截断（finish_reason=length），自动重试 (1/2)', '原因：模型输出超过 llm.max_tokens=16384\n建议：调大 max_tokens，或先用「快速」模式减少单次输出。'),
+      ev('21:20:44', 'generate', 'agent.retry', 'OntoGeneration', 'warn', '回复被截断（finish_reason=length），自动重试 (2/2)', '原因：模型输出超过 llm.max_tokens=16384\n建议：调大 max_tokens，或减少 CQ 数量后分批生成。'),
+      ev('21:20:48', 'generate', 'agent.failed', 'OntoGeneration', 'failed', '模型输出超过 max_tokens，重试 2 次后仍失败'),
+      ev('21:20:49', 'package', 'artifact.ready', 'package', 'ok', '已写出失败报告 report.md 与 manifest.json'),
+      ev('21:20:49', 'package', 'run.failed', 'AI初稿引擎', 'failed', '运行失败：模型输出被截断（finish_reason=length）'),
+    ],
+    stats: { cq_count: 10, atomic_cq_count: 23, class_count: 0, object_property_count: 0, datatype_property_count: 0, axiom_count: 31, test_count: 24, checks_passed: 0, checks_total: 0, llm_calls: 12, elapsed_ms: 169000 },
+    artifacts: [
+      { name: 'report.md', size: 2140, primary: true, kind: 'md' },
+      { name: 'ai_draft_bundle.zip', size: 18930, primary: false, kind: 'zip' },
+    ],
+    owl: '', ttl: '',
+    report: buildReport({
+      conclusion: '运行失败：TBox 生成阶段模型输出被截断', tone: 'red',
+      summary: '流程在「TBox 生成」阶段失败（finish_reason=length，重试 2 次仍失败），未产出 draft.owl；已完成术语、公理、测试阶段的结果保留在产物目录中。',
+      notes: ['失败阶段：generate（OntoGeneration）。', '本可继续的操作：调大 ai-draft/config.yaml 的 llm.max_tokens，或减少 CQ 数量/改用快速模式后点击「相同输入重跑」。', '已保留：inputs/、cqs.json、cq_terms.json、cq_refined_terms.json、axiom.json、tests.json、steps.json、events.jsonl、status.json、manifest.json。'],
+      failedTools: [], exercised: false,
+    }),
+  };
+}
+
+function buildCancelledRun() {
+  return {
+    run_id: '20261224_180500_9a8b',
+    created_at: '2026-12-24 18:05',
+    finished_at: '2026-12-24 18:06',
+    status: 'cancelled',
+    all_passed: false,
+    mode: 'standard',
+    model: MODEL,
+    base_uri: 'http://www.semanticweb.org/order-scheduling#',
+    stages: mkStages({
+      input: st('finish', 120, '10 CQ 已规范化'),
+      atomize: st('finish', 18000, '10 CQ → 23 原子 CQ'),
+      terms: st('skip', null, '已取消'),
+      axioms: st('skip', null, ''), tests: st('skip', null, ''), generate: st('skip', null, ''),
+      validate: st('skip', null, ''), package: st('skip', null, ''),
+    }),
+    checks: [],
+    events: [
+      ev('18:05:00', 'input', 'run.started', 'AI初稿引擎', 'running', '开始处理 10 条 CQ（模式：标准）'),
+      ev('18:05:00', 'input', 'stage.finished', 'input', 'ok', '输入解析完成（10 CQ）'),
+      ev('18:05:01', 'atomize', 'agent.call', 'CQAtomization', 'ok', '10 CQ → 23 原子 CQ'),
+      ev('18:05:19', 'atomize', 'stage.finished', 'atomize', 'ok', '原子化完成'),
+      ev('18:05:20', 'terms', 'agent.call', 'TermExtraction', 'running', '正在抽取候选术语…'),
+      ev('18:05:36', 'terms', 'run.cancelled', '用户', 'cancelled', '用户取消任务，已保留已完成阶段的产物与事件'),
+    ],
+    stats: { cq_count: 10, atomic_cq_count: 23, class_count: 0, object_property_count: 0, datatype_property_count: 0, axiom_count: 0, test_count: 0, checks_passed: 0, checks_total: 0, llm_calls: 2, elapsed_ms: 36000 },
+    artifacts: [
+      { name: 'report.md', size: 1320, primary: true, kind: 'md' },
+      { name: 'ai_draft_bundle.zip', size: 9410, primary: false, kind: 'zip' },
+    ],
+    owl: '', ttl: '',
+    report: buildReport({
+      conclusion: '任务已取消', tone: 'gray',
+      summary: '任务在「术语精炼」阶段被用户取消，未产出 draft.owl；已完成的输入解析与 CQ 原子化结果保留在产物目录中。',
+      notes: ['取消位置：terms（TermExtraction 调用中）。', '可点击「相同输入再跑」重新开始。'],
+      failedTools: [], exercised: false,
+    }),
+  };
+}
+
+function latestCheck(run, tool) {
+  const list = run.checks.filter(c => c.tool === tool);
+  return list.length ? list[list.length - 1] : null;
+}
+function failedTools(run) {
+  return TOOLS.filter(t => { const c = latestCheck(run, t.key); return c && c.kind === 'fail'; }).map(t => t.key);
+}
+
+/* 生成通用报告 HTML（避免手写大段字符串） */
+function buildReport(opt) {
+  const toneClass = opt.tone;
+  const icon = { green: '✓', yellow: '!', red: '✕', gray: '–' }[toneClass] || '·';
+  return `<div class="callout ${toneClass}"><b>${icon} ${opt.conclusion}</b></div>` +
+    `<p>${opt.summary}</p>` +
+    `<ul>${opt.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` +
+    `<p class="hint">完整报告由 report.md 渲染；统计、校验矩阵、术语表与 CQ→公理溯源见下方页签。</p>`;
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   应用状态
+   ═══════════════════════════════════════════════════════════════════ */
+const state = {
+  health: { engine: 'ok', model: { configured: true, name: MODEL }, oops: 'ok' },
+  runs: [],
+  selectedRunId: null,
+  composing: true,
+  activeTab: 'report',
+  stageFilter: null,
+  form: {
+    cqsMode: 'upload',
+    cqsFile: null,
+    cqsText: '',
+    aux: { glossary: [], reference: [], doc: [], constraints: [] },
+    baseUri: 'http://www.semanticweb.org/order-scheduling#',
+    mode: 'standard',
+    options: { atomic: true, identification: true, refinement: true, axioms: true, tests: true },
+  },
+  anim: { token: 0, running: false },
+  expandedEvt: new Set(),
+};
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+function toast(msg, ms = 2600) {
+  const el = $('#toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => el.classList.remove('show'), ms);
+}
+
+function showModal(title, bodyHtml, footHtml = '') {
+  $('#modalTitle').textContent = title;
+  $('#modalBody').innerHTML = bodyHtml;
+  const foot = $('#modalFoot');
+  if (footHtml) { foot.innerHTML = footHtml; foot.style.display = 'flex'; } else { foot.style.display = 'none'; }
+  $('#modal').hidden = false;
+}
+function hideModal() { $('#modal').hidden = true; }
+
+function currentRun() { return state.runs.find(r => r.run_id === state.selectedRunId) || null; }
+
+function fmtDur(ms) {
+  if (ms == null) return '';
+  if (ms < 1000) return ms + ' ms';
+  return (ms / 1000).toFixed(1) + ' s';
+}
+function durShort(ms) {
+  if (ms == null) return '';
+  if (ms < 1000) return ms + 'ms';
+  return (ms / 1000).toFixed(1) + 's';
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   侧栏 / 徽章
+   ═══════════════════════════════════════════════════════════════════ */
+function renderSidebar() {
+  const badges = [];
+  if (state.health.model.configured) {
+    badges.push(`<span class="pill ok"><span class="dot"></span>模型 ${esc(state.health.model.name)}</span>`);
+  } else {
+    badges.push(`<span class="pill bad"><span class="dot"></span>模型未配置</span>`);
+  }
+  badges.push(`<span class="pill ok"><span class="dot"></span>引擎就绪</span>`);
+  if (state.health.oops === 'degraded') {
+    badges.push(`<span class="pill warn"><span class="dot"></span>OOPS! 降级</span>`);
+  } else {
+    badges.push(`<span class="pill ok"><span class="dot"></span>6/6 本地工具</span>`);
+  }
+  $('#healthBadges').innerHTML = badges.join('');
+
+  const list = $('#runList');
+  $('#runCount').textContent = state.runs.length ? state.runs.length + ' 条' : '';
+  if (!state.runs.length) {
+    list.innerHTML = `<div class="empty-mini">暂无历史初稿<br><span style="font-size:11px">提交 CQs 后，结果会出现在这里</span></div>`;
+    return;
+  }
+  list.innerHTML = state.runs.map(r => {
+    const active = !state.composing && r.run_id === state.selectedRunId;
+    return `<div class="run-item ${active ? 'active' : ''}" data-run="${esc(r.run_id)}">
+      <div class="l1">
+        <span class="dot-status ${statusDotClass(r)}"></span>
+        <span class="time">${esc(r.created_at.slice(5))}</span>
+        <span class="rid">#${esc(r.run_id.slice(-4))}</span>
+      </div>
+      <div class="l2">
+        <span class="tag ${modeTagClass(r.mode)}">${modeLabel(r.mode)}</span>
+        <span>${statusShortLabel(r)}</span>
+        ${r.status === 'succeeded' ? `<span>·</span><span>${r.stats.class_count} 类 / ${r.stats.object_property_count} 属性</span>` : ''}
+      </div>
+    </div>`;
+  }).join('');
+  list.querySelectorAll('.run-item').forEach(el => el.addEventListener('click', () => {
+    cancelAnimation();
+    state.hideSelected = true;
+    state.composing = false;
+    state.selectedRunId = el.dataset.run;
+    state.stageFilter = null;
+    state.activeTab = 'report';
+    state.expandedEvt.clear();
+    renderAll();
+  }));
+}
+function statusDotClass(r) {
+  if (r.status === 'running' || r.status === 'queued') return 'run';
+  if (r.status === 'failed') return 'bad';
+  if (r.status === 'cancelled') return 'cancel';
+  return r.all_passed ? 'ok' : 'warn';
+}
+function modeLabel(m) { return m === 'fast' ? '快速' : m === 'custom' ? '自定义' : '标准'; }
+function modeTagClass(m) { return m === 'fast' ? 'purple' : m === 'custom' ? 'yellow' : 'blue'; }
+function statusShortLabel(r) {
+  if (r.status === 'running' || r.status === 'queued') return r.status === 'queued' ? '排队中' : '运行中';
+  if (r.status === 'failed') return '失败';
+  if (r.status === 'cancelled') return '已取消';
+  return r.all_passed ? '通过' : '有未解决项';
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   主区渲染
+   ═══════════════════════════════════════════════════════════════════ */
+function renderAll() {
+  renderSidebar();
+  renderMain();
+}
+
+function renderMain() {
+  const main = $('#main');
+  if (state.composing) main.innerHTML = renderCompose();
+  else {
+    const run = currentRun();
+    if (!run) { state.composing = true; main.innerHTML = renderCompose(); }
+    else main.innerHTML = renderRunView(run);
+  }
+  bindMain();
+}
+
+function healthAlerts(compact) {
+  const out = [];
+  if (!state.health.model.configured) {
+    out.push(`<div class="alert red"><span class="ico">✕</span><div class="body"><b>模型未配置，暂不能生成初稿。</b> 请在 <code>config/config.yaml</code>（<code>models[0].model</code>）与 <code>config/.env</code>（对应 API Key）中完成配置后重试。其余本地校验工具不受影响。</div><div class="actions"><button class="btn sm ghost" data-act="recheck">重新检测</button></div></div>`);
+  }
+  if (state.health.oops === 'degraded') {
+    out.push(`<div class="alert yellow"><span class="ico">!</span><div class="body"><b>本地 OOPS! 容器未就绪（oops_scan 降级）。</b> 可以继续生成，但校验矩阵中该列会标记为 <code>⊘ tool_error</code> 且不参与判定；启动 <code>docker compose up -d optonto-oops</code> 后点「重新检测」。</div><div class="actions"><button class="btn sm ghost" data-act="recheck">重新检测</button></div></div>`);
+  }
+  return out.join('');
+}
+
+/* ── 表单 / 空状态 ───────────────────────── */
+function renderCompose() {
+  const f = state.form;
+  const modelOk = state.health.model.configured;
+  const cqsReady = f.cqsMode === 'upload' ? !!f.cqsFile : f.cqsText.trim().split('\n').filter(l => l.trim() && !l.trim().startsWith('#')).length > 0;
+  const canGenerate = modelOk && cqsReady;
+  const cqsPreviewCount = f.cqsMode === 'upload'
+    ? (f.cqsFile ? f.cqsFile.count : 0)
+    : f.cqsText.trim().split('\n').filter(l => l.trim() && !l.trim().startsWith('#')).length;
+  const customOpen = f.mode === 'custom';
+
+  const guide = `
+    <div class="card">
+      <div class="card-title">三步生成 TBox 初稿 <span class="sub">只做 TBox，不产生实例与知识图谱</span></div>
+      <div class="guide">
+        <div class="step"><div class="num">1</div><h4>提交 CQs 与辅助文件</h4><p>上传或粘贴能力问题（最多 100 条）。可选补充术语表、参考本体、领域文档与建模约束。</p></div>
+        <div class="step"><div class="num">2</div><h4>本地校验闭环</h4><p>原子化 → 术语精炼 → 公理/测试 → 生成 TBox，再用 6 个本地工具（语法、TBox、覆盖、OOPS!、HermiT、Themis）自动修正。</p></div>
+        <div class="step"><div class="num">3</div><h4>审阅与下载</h4><p>查看校验矩阵、事件流与中文报告，下载 <code>draft.owl</code>、<code>draft.ttl</code> 与全量 ZIP。不写入 ontology.yaml。</p></div>
+      </div>
+    </div>`;
+
+  const auxBox = (key, title, fmt, examples) => `
+    <div class="aux-box" data-aux="${key}">
+      <div class="t">${title}</div>
+      <div class="fmt">${fmt}</div>
+    </div>`;
+
+  const auxChips = Object.entries(f.aux).flatMap(([k, files]) =>
+    files.map((file, i) => `<span class="file-chip"><span class="tag ${k === 'reference' ? 'purple' : 'blue'}">${auxLabel(k)}</span><span class="fname">${esc(file)}</span><button class="icon-btn x" data-remove-aux="${k}:${i}">✕</button></span>`)).join('');
+
+  return `
+    ${healthAlerts()}
+    <div class="card">
+      <div class="card-title">新建 AI 初稿 <span class="sub">产物保存到 <code>&lt;本体&gt;/draft/{run_id}/</code></span></div>
+
+      <div class="form-grid">
+        <div class="field">
+          <label>CQs 能力问题 <span class="req">*</span></label>
+          <div class="tabs" style="margin-bottom:10px">
+            <button class="tab ${f.cqsMode === 'upload' ? 'active' : ''}" data-cqs-tab="upload">上传文件</button>
+            <button class="tab ${f.cqsMode === 'paste' ? 'active' : ''}" data-cqs-tab="paste">在线粘贴</button>
+            <span style="margin-left:auto;display:flex;gap:8px;align-items:center">
+              <button class="link" data-act="download-tpl">下载 CQ 模板</button>
+              <button class="link" id="fillSample">填入示例</button>
+            </span>
+          </div>
+          ${f.cqsMode === 'upload'
+            ? (f.cqsFile
+                ? `<div class="file-chip"><span class="tag green">CQs</span><span class="fname">${esc(f.cqsFile.name)}</span><span class="fmeta">${f.cqsFile.size} · ${f.cqsFile.count} 条</span><button class="icon-btn x" data-clear-cqs>✕</button></div>
+                   <div class="hint" style="margin-top:6px">已解析 ${f.cqsFile.count} 条 CQ，ID 将按规则规范化为 <code>CQ1..CQ${f.cqsFile.count}</code>${f.cqsFile.count ? '' : ''}。</div>`
+                : `<div class="dropzone" data-cqs-pick><span class="big">点击选择或拖入 CQs 文件</span>支持 JSON（<code>[{"id","value"}]</code>）、CSV（<code>id,value</code>）、TXT / MD（每行一条）</div>`)
+            : `<textarea class="textarea" id="cqsText" placeholder="每行一条 CQ；# 开头为注释&#10;例：&#10;CQ1：一个订单明细包含哪些货品？&#10;CQ2：订单的编号如何表示？">${esc(f.cqsText)}</textarea>
+               <div class="hint" style="margin-top:5px">已识别 ${cqsPreviewCount} 条 CQ · 上限 100 条 · 单条 ≤ 1000 字符</div>`}
+        </div>
+
+        <div class="field">
+          <label>建模基础</label>
+          <div style="display:flex;flex-direction:column;gap:10px">
+            <div>
+              <div class="hint" style="margin-bottom:5px">Base URI <span style="opacity:.7">（由本体名生成，可修改；以 # 或 / 结尾）</span></div>
+              <input class="text-input mono" id="baseUri" value="${esc(f.baseUri)}" spellcheck="false" />
+            </div>
+            <div>
+              <div class="hint" style="margin-bottom:6px">生成模式</div>
+              <div class="segmented" role="tablist">
+                <button class="${f.mode === 'standard' ? 'active' : ''}" data-mode="standard">标准<span class="rec">推荐</span></button>
+                <button class="${f.mode === 'fast' ? 'active' : ''}" data-mode="fast">快速</button>
+                <button class="${f.mode === 'custom' ? 'active' : ''}" data-mode="custom">自定义（高级）</button>
+              </div>
+              <div class="hint" style="margin-top:7px">${f.mode === 'fast' ? '快速：跳过 TestGeneration 与 themis_test（校验矩阵少一列），约省 30% 时长。' : f.mode === 'standard' ? '标准：8 个 Agent + 6 个本地校验工具，质量最高。' : '自定义：按需开关 5 个环节；TermExtraction 始终运行，关闭语义与 MASEO 一致。'}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      ${customOpen ? `
+      <div style="margin-top:14px;background:var(--panel-2);border:1px solid var(--border);border-radius:9px;padding:12px 14px">
+        <div class="hint" style="margin-bottom:2px">环节开关</div>
+        <div class="switch-list">
+          ${[['atomic', 'CQ 原子化'], ['identification', '术语识别'], ['refinement', '术语精炼'], ['axioms', '公理生成'], ['tests', 'Themis 测试']]
+            .map(([k, label]) => `<label class="switch ${f.options[k] ? '' : 'off'}"><input type="checkbox" data-opt="${k}" ${f.options[k] ? 'checked' : ''}/>${label}</label>`).join('')}
+        </div>
+        <div class="hint" style="margin-top:8px">关闭原子化 → 原 CQ 作为单条原子 CQ；关闭识别/精炼 → 透传；关闭公理 → 生成只用术语；关闭测试 → 不生成也不运行 Themis。</div>
+      </div>` : ''}
+
+      <div style="margin-top:16px">
+        <div class="hint" style="margin-bottom:8px">辅助文件（可选，全部本地解析；只会把摘要注入提示词，不生成实例）</div>
+        <div class="aux-grid">
+          ${auxBox('glossary', '术语表', '.csv .tsv .md .txt .json')}
+          ${auxBox('reference', '参考本体', '.owl .rdf .ttl .xml')}
+          ${auxBox('doc', '领域文档', '.md .txt .csv .json')}
+          ${auxBox('constraints', '建模约束', '.yaml .yml .txt')}
+        </div>
+        ${auxChips ? `<div class="aux-files">${auxChips}</div>` : ''}
+        <div class="hint" style="margin-top:7px">单文件 ≤ 5 MB、最多 8 个 · 文本总注入上限 16,000 字符（超出会截断并写入报告）</div>
+      </div>
+
+      <div class="form-foot">
+        <span class="model"><span class="dot-status ${modelOk ? 'ok' : 'bad'}"></span>${modelOk ? `模型：<b>${esc(state.health.model.name)}</b>（来自 config/config.yaml，只读）` : '模型未配置'}</span>
+        <span class="privacy">仅 CQ 与辅助文件摘要会发送给所配置的大模型；校验与解析全部在本地执行。</span>
+        <button class="btn lg primary" id="generateBtn" ${canGenerate ? '' : 'disabled'}>生成 AI 初稿</button>
+      </div>
+      ${!cqsReady ? `<div class="field-error">请先上传 CQs 文件或粘贴至少一条能力问题。</div>` : ''}
+      ${!modelOk ? `<div class="field-error">模型未配置时无法生成；请检查 config/config.yaml 与 config/.env。</div>` : ''}
+    </div>
+    ${guide}`;
+}
+
+function auxLabel(k) {
+  return { glossary: '术语表', reference: '参考本体', doc: '领域文档', constraints: '建模约束' }[k] || k;
+}
+function auxExampleName(k) {
+  return { glossary: '术语表.csv', reference: '参考本体.ttl', doc: '领域说明.md', constraints: '建模约束.yaml' }[k];
+}
+
+/* ── 运行视图 ───────────────────────────── */
+function renderRunView(run) {
+  const isRunning = run.status === 'running' || run.status === 'queued';
+  const failedCount = failedTools(run).length;
+
+  // 顶部提示
+  let banner = '';
+  if (run.status === 'succeeded' && run.all_passed) {
+    banner = `<div class="alert green"><span class="ico">✓</span><div class="body"><b>全部校验通过，可审阅与下载。</b> 初稿仅含 TBox（零实例 / 零 NamedIndividual），不写入 ontology.yaml，也不参与版本合并。</div></div>`;
+  } else if (run.status === 'succeeded' && !run.all_passed) {
+    banner = `<div class="alert yellow"><span class="ico">!</span><div class="body"><b>初稿已生成，但有 ${failedCount} 项校验未通过</b>（${failedTools(run).map(t => t.replace('_', ' ')).join('、') || '见校验矩阵'}），详见下方校验矩阵与报告。可下载审阅后人工修改，或调整输入后重跑。</div><div class="actions"><button class="btn sm" data-act="rerun">相同输入再跑</button></div></div>`;
+  } else if (run.status === 'failed') {
+    const errDetail = (run.stages.find(s => s.status === 'error') || {}).detail || '流程异常中断';
+    banner = `<div class="alert red"><span class="ico">✕</span><div class="body"><b>运行失败：${esc(errDetail)}</b> 已保留已完成阶段的步骤与事件；可点击「相同输入再跑」重试。</div><div class="actions"><button class="btn sm" data-act="rerun">相同输入再跑</button></div></div>`;
+  } else if (run.status === 'cancelled') {
+    banner = `<div class="alert gray"><span class="ico">–</span><div class="body"><b>已取消。</b> 已保留已完成阶段的产物与事件，可点击「相同输入再跑」重新开始。</div><div class="actions"><button class="btn sm" data-act="rerun">相同输入再跑</button></div></div>`;
+  } else if (isRunning) {
+    banner = `<div class="alert blue"><span class="ico"><span class="spin" style="display:inline-block;vertical-align:-2px"></span></span><div class="body"><b>${run.status === 'queued' ? '排队中…' : '生成中…'}</b> 可离开页面，任务会在后台继续；关闭后重新打开会从 <code>status.json</code> 恢复。</div><div class="actions">${run.status === 'queued' ? '' : '<button class="btn sm danger" data-act="cancel">取消任务</button>'}</div></div>`;
+  }
+
+  // 进度
+  const doneCount = run.stages.filter(s => s.status === 'finish').length;
+  const progress = run.status === 'succeeded' ? 100 : Math.round((doneCount / STAGES.length) * 100);
+  const fillCls = run.status === 'failed' ? 'red' : run.status === 'cancelled' ? '' : (run.status === 'succeeded' && run.all_passed ? 'green' : run.status === 'succeeded' ? 'yellow' : '');
+  const errorStage = run.stages.find(s => s.status === 'error');
+  const activeStageObj = run.stages.find(s => s.status === 'process') || errorStage;
+  const progressLabel = isRunning
+    ? (run.status === 'queued' ? `队列中（第 ${run.queue_position || 1} 位）` : `阶段 ${Math.min(doneCount + 1, STAGES.length)}/${STAGES.length} · ${activeStageObj ? stageLabel(activeStageObj.key) : ''}`)
+    : run.status === 'succeeded' ? `8/8 阶段完成` : run.status === 'failed' ? `中断于「${stageLabel(errorStage ? errorStage.key : 'generate')}」` : `已取消（${doneCount}/8 阶段）`;
+
+  // 步骤条
+  const stepper = `<div class="stepper" id="stepper">` + run.stages.map(s => {
+    const idx = STAGES.findIndex(x => x.key === s.key) + 1;
+    let icon = idx;
+    if (s.status === 'finish') icon = '✓';
+    else if (s.status === 'error') icon = '✕';
+    else if (s.status === 'skip') icon = '–';
+    else if (s.status === 'process') icon = '<span class="spin"></span>';
+    const sel = state.stageFilter === s.key ? ' selected' : '';
+    const durText = s.status === 'process' ? '进行中'
+      : durShort(s.duration_ms) || (s.status === 'skip' ? (s.detail === '已取消' ? '已取消' : '跳过') : '');
+    return `<div class="step ${s.status}${sel}" data-stage="${s.key}" title="${esc(s.detail || stageLabel(s.key))}">
+      <div class="circle">${icon}</div>
+      <div class="name">${stageLabel(s.key)}</div>
+      <div class="dur">${durText}</div>
+    </div>`;
+  }).join('') + `</div>`;
+
+  // 矩阵
+  const matrixHtml = renderMatrix(run);
+  const matrixTools = TOOLS.filter(t => run.mode === 'fast' ? t.key !== 'themis_test' : true);
+  const passedNow = matrixTools.filter(t => { const c = latestCheck(run, t.key); return c && c.kind === 'pass'; }).length;
+  const matrixSub = run.checks.length
+    ? `${passedNow}/${matrixTools.length} 工具通过${run.status === 'succeeded' && !run.all_passed ? ' · 仍有未解决项' : ''}`
+    : (run.status === 'running' || run.status === 'queued' || run.status === 'succeeded' ? '尚未开始校验' : '未执行校验');
+
+  // 产物
+  const artifactHtml = renderArtifacts(run);
+
+  return `
+    ${banner}
+    <div class="run-head">
+      <div style="min-width:0">
+        <h1>${esc(run.run_id)} <span class="tag big ${run.status === 'succeeded' ? (run.all_passed ? 'green' : 'yellow') : run.status === 'failed' ? 'red' : run.status === 'cancelled' ? 'gray' : 'blue'}">${statusShortLabel(run)}</span></h1>
+        <div class="meta">
+          <span>${esc(run.created_at)}${run.finished_at ? ' → ' + esc(run.finished_at) : ''}</span>
+          <span>模式：<span class="tag ${modeTagClass(run.mode)}">${modeLabel(run.mode)}</span></span>
+          <span>模型：<code>${esc(run.model)}</code></span>
+          <span>Base URI：<code>${esc(run.base_uri)}</code></span>
+        </div>
+      </div>
+      <div class="actions">
+        <button class="btn ghost sm" data-act="rerun" ${isRunning ? 'disabled' : ''}>相同输入再跑</button>
+        <button class="btn ghost sm danger" data-act="delete" ${isRunning ? 'disabled' : ''}>删除</button>
+      </div>
+    </div>
+    <div class="progress-row">
+      <div class="progress-track"><div class="progress-fill ${fillCls}" style="width:${progress}%"></div></div>
+      <div class="progress-label">${progressLabel}</div>
+    </div>
+    ${stepper}
+
+    <div class="two-col">
+      <div class="card" style="margin-bottom:0">
+        <div class="panel-head">
+          <h3>实时事件流</h3>
+          <span class="sub">${run.events.length} 条 · 点击带 ▸ 的记录展开详情</span>
+        </div>
+        ${renderEvents(run)}
+      </div>
+      <div class="card" style="margin-bottom:0">
+        <div class="panel-head">
+          <h3>校验矩阵</h3>
+          <span class="sub">${matrixSub}</span>
+        </div>
+        ${matrixHtml}
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:14px">
+      ${artifactHtml}
+    </div>`;
+}
+
+function stageLabel(key) { return (STAGES.find(s => s.key === key) || {}).label || key; }
+
+function eventMeta(type) {
+  const map = {
+    'run.started': ['运行', 'blue'], 'run.finished': ['完成', 'green'], 'run.failed': ['失败', 'red'], 'run.cancelled': ['取消', 'gray'],
+    'stage.started': ['阶段', 'gray'], 'stage.finished': ['阶段', 'gray'],
+    'agent.call': ['Agent', 'purple'], 'agent.retry': ['重试', 'yellow'], 'agent.failed': ['失败', 'red'],
+    'tool.finished': ['工具', 'blue'], 'correction.applied': ['修正', 'yellow'],
+    'loop.round': ['轮次', 'yellow'], 'artifact.ready': ['产物', 'green'],
+  };
+  return map[type] || ['事件', 'gray'];
+}
+
+function renderEvents(run) {
+  const filter = state.stageFilter;
+  const list = filter ? run.events.filter(e => e.stage === filter) : run.events;
+  const filterBar = filter ? `<div class="filter-bar"><span>仅显示阶段：<b>${stageLabel(filter)}</b></span><button class="link" data-act="clear-filter">显示全部 ×</button></div>` : '';
+  if (!list.length) return filterBar + `<div class="empty-mini">该阶段暂无事件</div>`;
+  const rows = list.map(e => {
+    const [label, tagCls] = eventMeta(e.type);
+    const sev = e.status === 'failed' || e.status === 'fail' ? 'fail' : e.status === 'warn' || e.status === 'warning' ? 'warn' : e.status === 'passed' || e.status === 'ok' ? 'ok' : '';
+    const hasDetail = !!e.detail;
+    const evtKey = e.ts + '|' + e.type + '|' + e.actor;
+    const opened = hasDetail && state.expandedEvt.has(evtKey);
+    return `<div class="evt ${sev} ${hasDetail ? 'has-detail' : ''}${opened ? ' open' : ''}" data-evt="${esc(evtKey)}">
+      <span class="t">${esc(e.ts)}</span>
+      <span class="tag ${tagCls}">${label}</span>
+      <div class="body">
+        <div class="msg"><span class="actor">${esc(e.actor)}</span>${esc(e.message)}</div>
+        ${hasDetail ? `<div class="detail">${esc(e.detail)}</div>` : ''}
+      </div>
+      ${hasDetail ? `<span class="chev">▶</span>` : ''}
+    </div>`;
+  }).join('');
+  return `${filterBar}<div class="events" id="events">${rows}</div>`;
+}
+
+function colKey(c) { return c.phase === 'verify' ? `V${c.round}` : `R${c.round}·${c.attempt}`; }
+function colLabel(key) {
+  return key.replace('V', 'Verify ').replace('R', '轮次 ').replace('·', '·尝试 ');
+}
+
+function renderMatrix(run) {
+  if (!run.checks.length) {
+    if (run.status === 'failed' || run.status === 'cancelled' || run.status === 'running' || run.status === 'queued') {
+      return `<div class="empty-mini">${run.status === 'running' || run.status === 'queued' ? '尚未进入校验阶段' : '未执行校验'}</div>`;
+    }
+  }
+  const colKeys = [];
+  run.checks.forEach(c => { const k = colKey(c); if (!colKeys.includes(k)) colKeys.push(k); });
+  const tools = TOOLS.filter(t => run.mode === 'fast' ? t.key !== 'themis_test' : true);
+  const rows = tools.map(t => {
+    const cells = colKeys.map(k => {
+      const c = run.checks.find(x => x.tool === t.key && colKey(x) === k);
+      if (!c) return `<td><span class="cell none">·</span></td>`;
+      const glyph = { pass: '✓', fail: '✕', error: '⊘', skipped: '—' }[c.kind];
+      return `<td><button class="cell ${c.kind}" data-check="${esc(t.key)}|${esc(k)}" title="${esc(c.summary || c.kind)}">${glyph}</button></td>`;
+    }).join('');
+    const last = latestCheck(run, t.key);
+    return `<tr>
+      <td><span class="tool-name">${esc(t.label)}</span><span class="tool-key">${esc(t.key)}</span></td>
+      ${cells}
+    </tr>`;
+  }).join('');
+  const legend = `<div class="legend">
+    <span><span class="lg" style="color:var(--green);background:var(--green-bg);border-color:var(--green-line)">✓</span>通过</span>
+    <span><span class="lg" style="color:var(--red);background:var(--red-bg);border-color:var(--red-line)">✕</span>未通过（驱动修正后复检）</span>
+    <span><span class="lg" style="color:var(--gray);background:var(--gray-bg);border-color:var(--border-2)">⊘</span>工具未就绪（未参与判定）</span>
+    <span><span class="lg" style="color:var(--text-3);border:1px solid var(--border)">—</span>未启用（如快速模式关闭测试）</span>
+  </div>`;
+  const note = run.mode === 'fast'
+    ? `<div class="matrix-note">快速模式：TestGeneration 与 themis_test 未启用（测试阶段标记为 skip）。</div>`
+    : `<div class="matrix-note">每个工具失败时会交给 OntoCorrection 修正并重检（格式 <code>R轮次·尝试</code>）；一轮结束后进入 <code>Verify</code> 复检，全部通过即结束；点击色块查看工具原始报告。</div>`;
+  return `<div class="matrix-wrap"><table class="matrix"><thead><tr><th>工具</th>${colKeys.map(k => `<th>${colLabel(k)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>${legend}${note}`;
+}
+
+function artifactTabs(run) {
+  const hasTerms = run.status === 'succeeded' && !!run.owl;
+  const hasOwl = !!run.owl;
+  const tabs = [['report', '报告 report.md']];
+  if (hasOwl) tabs.push(['owl', 'RDF/XML'], ['ttl', 'Turtle']);
+  if (hasTerms) tabs.push(['terms', '术语表'], ['trace', 'CQ→公理溯源']);
+  return tabs.map(([k, label]) => `<button class="tab ${state.activeTab === k ? 'active' : ''}" data-tab="${k}">${label}</button>`).join('');
+}
+
+function renderArtifacts(run) {
+  const s = run.stats;
+  const stats = [
+    { v: s.cq_count ?? '—', k: 'CQ 数' },
+    { v: s.atomic_cq_count ?? '—', k: '原子 CQ' },
+    { v: s.class_count || '—', k: '类' },
+    { v: s.object_property_count || '—', k: '对象属性' },
+    { v: s.datatype_property_count || '—', k: '数据属性' },
+    { v: s.axiom_count || '—', k: '公理' },
+    { v: s.test_count || '—', k: '测试' },
+    { v: s.checks_total ? `${s.checks_passed}/${s.checks_total}` : '—', k: '工具通过', cls: s.checks_total ? (s.checks_passed === s.checks_total ? 'ok' : 'warn') : '' },
+  ].map(x => `<div class="stat ${x.cls || ''}"><div class="v">${x.v}</div><div class="k">${x.k}</div></div>`).join('');
+
+  const dl = run.artifacts;
+  const dlButtons = `<div class="download-row">
+    <span class="lbl">下载</span>
+    ${dl.filter(a => ['owl', 'ttl', 'md'].includes(a.kind)).map(a => `<button class="btn sm ${a.primary ? 'primary' : ''}" data-dl="${esc(a.name)}">${a.primary ? '↓ ' : '↓ '}${esc(a.name)}</button>`).join('')}
+    ${dl.some(a => a.kind === 'zip') ? `<button class="btn sm" data-dl="ai_draft_bundle.zip">↓ 全部产物 ZIP</button>` : ''}
+    <span class="hint" style="margin-left:auto">产物目录：<code>onto_market/生产调度/订单排程/draft/${esc(run.run_id)}/</code></span>
+  </div>`;
+
+  let panel = '';
+  const tab = state.activeTab;
+  if (tab === 'report') {
+    panel = `<div class="report">${renderReport(run)}</div>`;
+  } else if (tab === 'owl') {
+    panel = `<pre class="code">${esc(run.owl)}</pre>`;
+  } else if (tab === 'ttl') {
+    panel = `<pre class="code">${esc(run.ttl)}</pre>`;
+  } else if (tab === 'terms') {
+    panel = renderTerms();
+  } else if (tab === 'trace') {
+    panel = renderTrace();
+  }
+
+  return `
+    <div class="panel-head">
+      <h3>产出与统计</h3>
+      <span class="sub">不包含「导入 YAML」按钮 · 不自动部署</span>
+    </div>
+    <div class="stats">${stats}</div>
+    ${dlButtons}
+    <div class="tabs" style="margin-bottom:14px">${artifactTabs(run)}</div>
+    <div class="tab-panel">${panel}</div>`;
+}
+
+function renderReport(run) {
+  if (run.status === 'running' || run.status === 'queued') {
+    return `<div class="empty-mini">任务完成后生成报告</div>`;
+  }
+  const latest = TOOLS.filter(t => run.mode !== 'fast' || t.key !== 'themis_test').map(t => ({ tool: t, c: latestCheck(run, t.key) }));
+  const checksRows = latest.map(({ tool, c }) => {
+    let res = '—', cls = 'gray';
+    if (c) {
+      if (c.kind === 'pass') { res = '✓ 通过'; cls = 'green'; }
+      else if (c.kind === 'fail') { res = '✕ 未通过'; cls = 'red'; }
+      else if (c.kind === 'error') { res = '⊘ 工具异常'; cls = 'gray'; }
+    } else if (run.mode === 'fast' && tool.key === 'themis_test') { res = '— 未启用'; cls = 'gray'; }
+    return `<tr><td>${esc(tool.label)} <code>${esc(tool.key)}</code></td><td><span class="tag ${cls}">${res}</span></td><td>${esc(c ? (c.summary || '—') : '未执行')}</td></tr>`;
+  }).join('');
+
+  const reportTitle = run.status === 'failed' ? '运行失败报告' : run.status === 'cancelled' ? '已取消任务报告' : 'AI初稿生成报告';
+
+  return `
+    <h1>${reportTitle}</h1>
+    <div class="meta-line">run_id <code>${esc(run.run_id)}</code> · ${esc(run.created_at)}${run.finished_at ? ' → ' + esc(run.finished_at) : ''} · 模式 ${modeLabel(run.mode)} · 模型 ${esc(run.model)} · Base URI <code>${esc(run.base_uri)}</code></div>
+    ${run.report}
+    <h2>1. 概览</h2>
+    <table>
+      <tr><th style="width:160px">项目</th><th>值</th></tr>
+      <tr><td>CQs / 原子 CQ</td><td>${run.stats.cq_count ?? '—'} / ${run.stats.atomic_cq_count ?? '—'}</td></tr>
+      <tr><td>类 / 对象属性 / 数据属性</td><td>${run.stats.class_count || 0} / ${run.stats.object_property_count || 0} / ${run.stats.datatype_property_count || 0}</td></tr>
+      <tr><td>原子公理 / Themis 测试</td><td>${run.stats.axiom_count || 0} / ${run.stats.test_count || 0}</td></tr>
+      <tr><td>LLM 调用 / 总耗时</td><td>${run.stats.llm_calls ?? '—'} 次 / ${fmtDur(run.stats.elapsed_ms)}</td></tr>
+      <tr><td>TBox 合规</td><td>${run.status === 'succeeded' || run.checks.some(c => c.tool === 'tbox_guard') ? '零 ABox · 零 owl:NamedIndividual（tbox_guard 已校验，最终闸门 strip_abox 兜底）' : '未执行'}</td></tr>
+    </table>
+    <h2>2. 本地校验结果（最新一次）</h2>
+    <table><tr><th>工具</th><th style="width:120px">结果</th><th>摘要</th></tr>${checksRows}</table>
+    <h2>3. 产物与使用说明</h2>
+    <ul>
+      <li><code>draft.owl</code>：标准 OWL 2 DL（RDF/XML），可直接用 Protégé 打开；<code>draft.ttl</code> 为 Turtle 等价序列化。</li>
+      <li><code>draft_initial.owl</code>：校验闭环前的初稿快照；<code>draft_prov.owl</code>：附带 PROV-O + EARL 溯源。</li>
+      <li><code>cq_refined_terms.json</code>、<code>axiom.json</code>、<code>tests.json</code>：术语/公理/测试中间产物。</li>
+      <li>本目录不写 <code>ontology.yaml</code>、<code>meta.json</code> 或 <code>versions/</code>；初稿与平台部署链路解耦。</li>
+    </ul>`;
+}
+
+function renderTerms() {
+  const sub = (title, rows, cols) => `
+    <div class="subhead">${title} <span class="tag">${rows.length}</span></div>
+    <table class="data-table"><thead><tr>${cols.map(c => `<th>${c[0]}</th>`).join('')}</tr></thead><tbody>
+      ${rows.map(r => `<tr>${cols.map(c => `<td class="${c[2] || ''}">${esc(c[1](r))}</td>`).join('')}</tr>`).join('')}
+    </tbody></table>`;
+  return `
+    ${sub('类 owl:Class', TERMS.classes, [['名称', r => r.name, 'mono'], ['rdfs:label', r => r.label], ['来源 CQ', r => r.from]])}
+    ${sub('对象属性 owl:ObjectProperty', TERMS.objectProps, [['名称', r => r.name, 'mono'], ['label', r => r.label], ['domain', r => r.domain, 'mono'], ['range', r => r.range, 'mono'], ['来源 CQ', r => r.from]])}
+    ${sub('数据属性 owl:DatatypeProperty', TERMS.dataProps, [['名称', r => r.name, 'mono'], ['label', r => r.label], ['domain', r => r.domain, 'mono'], ['range (XSD)', r => r.range, 'mono'], ['来源 CQ', r => r.from]])}`;
+}
+
+function renderTrace() {
+  return `<table class="data-table"><thead><tr><th>原始 CQ</th><th>原子 CQ</th><th>CLaRO</th><th>术语</th><th>公理</th><th>实体</th></tr></thead><tbody>
+    ${TRACE.map(t => `<tr><td>${esc(t.cq)}</td><td>${esc(t.atomic)}</td><td class="mono">${esc(t.tpl)}</td><td class="mono">${esc(t.terms)}</td><td class="mono">${esc(t.axiom)}</td><td class="mono">${esc(t.entity)}</td></tr>`).join('')}
+  </tbody></table>
+  <div class="matrix-note">溯源依据：<code>cqs.json</code> + <code>cq_refined_terms.json</code> + <code>axiom.json</code> + <code>draft.owl</code> 中的 <code>dc:source "(competency_question) CQn"</code> 与 <code>vaem:rationale</code> 注释。</div>`;
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   交互绑定
+   ═══════════════════════════════════════════════════════════════════ */
+function bindMain() {
+  const main = $('#main');
+
+  // 通用动作
+  main.querySelectorAll('[data-act="recheck"]').forEach(b => b.addEventListener('click', () => {
+    toast(state.health.oops === 'degraded' ? '重新检测：OOPS! 仍不可用；可在演示场景里切回“全部通过”' : '重新检测完成：引擎、模型与工具均就绪');
+  }));
+
+  if (state.composing) { bindCompose(); return; }
+
+  const run = currentRun();
+  if (!run) return;
+
+  main.querySelectorAll('.step').forEach(el => el.addEventListener('click', () => {
+    const key = el.dataset.stage;
+    state.stageFilter = state.stageFilter === key ? null : key;
+    renderMain();
+  }));
+  main.querySelectorAll('[data-act="clear-filter"]').forEach(b => b.addEventListener('click', () => { state.stageFilter = null; renderMain(); }));
+
+  main.querySelectorAll('.evt.has-detail').forEach(el => el.addEventListener('click', () => {
+    const key = el.dataset.evt;
+    const opened = el.classList.toggle('open');
+    if (opened) state.expandedEvt.add(key); else state.expandedEvt.delete(key);
+  }));
+
+  main.querySelectorAll('[data-check]').forEach(el => el.addEventListener('click', () => {
+    const [toolKey, col] = el.dataset.check.split('|');
+    const c = run.checks.find(x => x.tool === toolKey && colKey(x) === col) || run.checks.find(x => x.tool === toolKey);
+    const t = TOOLS.find(x => x.key === toolKey);
+    if (!c) return;
+    const label = { pass: '✓ 通过', fail: '✕ 未通过', error: '⊘ 工具异常', skipped: '— 未启用' }[c.kind];
+    showModal(`${t.label} · ${colLabel(col)} · ${label}`,
+      `<div style="margin-bottom:8px;color:var(--text)">${esc(c.summary || '')}</div>
+       <div class="hint" style="margin-bottom:2px">工具：<code>${esc(c.tool)}</code> · 阶段：${c.phase === 'verify' ? 'Verify 复检' : '校验闭环'} · 第 ${c.round} 轮 · 尝试 ${c.attempt}</div>
+       <pre>${esc(c.report || '（无详细报告）')}</pre>`);
+  }));
+
+  main.querySelectorAll('[data-tab]').forEach(el => el.addEventListener('click', () => {
+    state.activeTab = el.dataset.tab;
+    renderMain();
+  }));
+
+  main.querySelectorAll('[data-act="cancel"]').forEach(b => b.addEventListener('click', () => {
+    showModal('取消本次生成？', `<p>取消后已完成的阶段产物与事件会保留，任务状态标记为「已取消」；后续可点击「相同输入再跑」重新开始。</p>`,
+      `<button class="btn" data-modal-close>继续运行</button><button class="btn danger" data-modal-confirm="cancel">确认取消</button>`);
+    bindModalActions();
+  }));
+  main.querySelectorAll('[data-act="rerun"]').forEach(b => b.addEventListener('click', () => startRerun(run)));
+  main.querySelectorAll('[data-act="delete"]').forEach(b => b.addEventListener('click', () => {
+    showModal('删除该初稿？', `<p>将删除产物目录 <code>onto_market/生产调度/订单排程/draft/${esc(run.run_id)}/</code> 并从历史初稿中移除。此操作不可恢复。</p>`,
+      `<button class="btn" data-modal-close>取消</button><button class="btn danger" data-modal-confirm="delete-run">确认删除</button>`);
+    bindModalActions();
+  }));
+  main.querySelectorAll('[data-dl]').forEach(b => b.addEventListener('click', () => downloadArtifact(run, b.dataset.dl)));
+
+  // 事件流滚动到底
+  if (run.status === 'running') {
+    const ev = $('#events');
+    if (ev) ev.scrollTop = ev.scrollHeight;
+  }
+}
+
+function bindCompose() {
+  const main = $('#main');
+  const f = state.form;
+
+  // 重新渲染前保留在线粘贴输入
+  main.querySelectorAll('[data-cqs-tab]').forEach(el => el.addEventListener('click', () => {
+    f.cqsMode = el.dataset.cqsTab;
+    renderMain();
+  }));
+  main.querySelectorAll('[data-clear-cqs]').forEach(b => b.addEventListener('click', () => { f.cqsFile = null; renderMain(); }));
+  main.querySelectorAll('[data-cqs-pick]').forEach(z => z.addEventListener('click', async () => {
+    // 演示环境：直接用示例文件，避免弹系统文件框；也可用“填入示例”
+    f.cqsMode = 'paste';
+    f.cqsText = SAMPLE_CQS;
+    toast('已载入示例 CQs（10 条）');
+    renderMain();
+  }));
+  const cqsText = $('#cqsText');
+  if (cqsText) {
+    cqsText.addEventListener('input', () => {
+      f.cqsText = cqsText.value;
+      // 仅更新按钮可用态与计数，避免重渲染丢失焦点
+      const btn = $('#generateBtn');
+      if (btn) {
+        const cnt = f.cqsText.trim().split('\n').filter(l => l.trim() && !l.trim().startsWith('#')).length;
+        btn.disabled = !(state.health.model.configured && cnt > 0);
+      }
+    });
+    cqsText.addEventListener('blur', () => renderMain());
+  }
+  const fillSample = $('#fillSample');
+  if (fillSample) fillSample.addEventListener('click', () => { f.cqsMode = 'paste'; f.cqsText = SAMPLE_CQS; renderMain(); });
+
+  const baseUri = $('#baseUri');
+  if (baseUri) baseUri.addEventListener('input', () => { f.baseUri = baseUri.value; });
+
+  main.querySelectorAll('[data-mode]').forEach(el => el.addEventListener('click', () => {
+    f.mode = el.dataset.mode;
+    renderMain();
+  }));
+  main.querySelectorAll('[data-opt]').forEach(el => el.addEventListener('change', () => {
+    f.options[el.dataset.opt] = el.checked;
+    renderMain();
+  }));
+  main.querySelectorAll('.aux-box').forEach(el => el.addEventListener('click', () => {
+    const key = el.dataset.aux;
+    if (f.aux[key].length >= 2) { toast('演示中每个分类最多添加 2 个示例文件'); return; }
+    f.aux[key].push(auxExampleName(key));
+    toast(`已添加辅助文件：${auxExampleName(key)}`);
+    renderMain();
+  }));
+  main.querySelectorAll('[data-remove-aux]').forEach(b => b.addEventListener('click', ev => {
+    ev.stopPropagation();
+    const [k, i] = b.dataset.removeAux.split(':');
+    f.aux[k].splice(Number(i), 1);
+    renderMain();
+  }));
+  main.querySelectorAll('[data-act="download-tpl"]').forEach(b => b.addEventListener('click', () => {
+    download('cqs_template.json', JSON.stringify([
+      { id: 'CQ1', value: '一个订单明细包含哪些货品？' },
+      { id: 'CQ2', value: '订单的编号如何表示？' },
+    ], null, 2), 'application/json');
+    toast('已下载 CQ 模板 cqs_template.json');
+  }));
+
+  const gen = $('#generateBtn');
+  if (gen) gen.addEventListener('click', () => { if (!gen.disabled) startGenerate(); });
+}
+
+/* ── 弹窗按钮 ───────────────────────────── */
+function bindModalActions() {
+  $('#modal').querySelectorAll('[data-modal-close]').forEach(b => b.addEventListener('click', hideModal));
+  $('#modal').querySelectorAll('[data-modal-confirm="cancel"]').forEach(b => b.addEventListener('click', () => {
+    hideModal();
+    const run = currentRun();
+    if (run) doCancel(run);
+  }));
+  $('#modal').querySelectorAll('[data-modal-confirm="delete-run"]').forEach(b => b.addEventListener('click', () => {
+    hideModal();
+    const run = currentRun();
+    if (!run) return;
+    state.runs = state.runs.filter(r => r.run_id !== run.run_id);
+    state.selectedRunId = state.runs.length ? state.runs[0].run_id : null;
+    state.composing = !state.selectedRunId;
+    state.stageFilter = null;
+    toast('已删除初稿：' + run.run_id);
+    renderAll();
+  }));
+}
+
+/* ── 下载 ───────────────────────────────── */
+function download(filename, content, mime = 'text/plain;charset=utf-8') {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 300);
+}
+function downloadArtifact(run, name) {
+  if (name === 'ai_draft_bundle.zip') {
+    toast('演示环境：实际会打包 draft.owl、draft.ttl、report.md 与全部中间产物为 ai_draft_bundle.zip');
+    return;
+  }
+  if (name === 'draft.owl') { download(`${run.run_id}_draft.owl`, run.owl, 'application/rdf+xml'); toast('已下载 draft.owl（演示文件）'); return; }
+  if (name === 'draft.ttl') { download(`${run.run_id}_draft.ttl`, run.ttl, 'text/turtle'); toast('已下载 draft.ttl（演示文件）'); return; }
+  if (name === 'report.md') {
+    const md = `# AI初稿生成报告\n\n- run_id: ${run.run_id}\n- 模式: ${modeLabel(run.mode)}\n- 模型: ${run.model}\n- Base URI: ${run.base_uri}\n- 状态: ${run.status}（all_passed=${run.all_passed}）\n\n## 概览\n\n- CQ / 原子 CQ: ${run.stats.cq_count ?? '—'} / ${run.stats.atomic_cq_count ?? '—'}\n- 类 / 对象属性 / 数据属性: ${run.stats.class_count || 0} / ${run.stats.object_property_count || 0} / ${run.stats.datatype_property_count || 0}\n- 公理 / 测试: ${run.stats.axiom_count || 0} / ${run.stats.test_count || 0}\n- 工具通过: ${run.stats.checks_passed}/${run.stats.checks_total || 6}\n\n（演示文件，完整报告以页面“报告”页签内容为准）\n`;
+    download(`${run.run_id}_report.md`, md, 'text/markdown;charset=utf-8'); toast('已下载 report.md（演示文件）'); return;
+  }
+  toast('演示环境：实际会下载 ' + name);
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   生成模拟（运行中 → 完成）
+   ═══════════════════════════════════════════════════════════════════ */
+function sleep(ms, token) {
+  return new Promise((resolve, reject) => {
+    setTimeout(() => { if (token !== state.anim.token) reject(new Error('cancelled')); else resolve(); }, ms);
+  });
+}
+
+function makeRunningRun(cfg) {
+  const run = {
+    run_id: newRunId(),
+    created_at: formatNow(),
+    finished_at: '',
+    status: 'running',
+    all_passed: false,
+    mode: cfg.mode,
+    model: MODEL,
+    base_uri: cfg.baseUri,
+    stages: mkStages({ input: st('process', null, '解析中…') }),
+    checks: [],
+    events: [ev(timeNow(), 'input', 'run.started', 'AI初稿引擎', 'running', `开始处理 ${cfg.cqCount} 条 CQ（模式：${modeLabel(cfg.mode)}）`)],
+    stats: { cq_count: cfg.cqCount, atomic_cq_count: 0, class_count: 0, object_property_count: 0, datatype_property_count: 0, axiom_count: 0, test_count: 0, checks_passed: 0, checks_total: 0, llm_calls: 0, elapsed_ms: 0 },
+    artifacts: [],
+    owl: '', ttl: '',
+    report: buildReport({ conclusion: '生成中', tone: 'gray', summary: '正在生成，请稍候…', notes: ['可离开页面，任务会在后台继续；关闭后重新打开会从 status.json 恢复。'], failedTools: [], exercised: false }),
+    _cfg: cfg,
+  };
+  return run;
+}
+
+function newRunId() {
+  const d = new Date();
+  const p = n => String(n).padStart(2, '0');
+  const rand = Math.floor(1000 + Math.random() * 9000).toString(16).slice(0, 4);
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}_${rand}`;
+}
+function formatNow() {
+  const d = new Date();
+  const p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+function timeNow() {
+  const d = new Date();
+  const p = n => String(n).padStart(2, '0');
+  return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+function pushEv(run, stage, type, actor, status, message, detail = '') {
+  run.events.push(ev(timeNow(), stage, type, actor, status, message, detail));
+}
+function setStage(run, key, status, duration, detail = '') {
+  const s = run.stages.find(x => x.key === key);
+  if (s) { s.status = status; s.duration_ms = duration; s.detail = detail; }
+}
+
+async function startGenerate() {
+  const f = state.form;
+  const raw = f.cqsMode === 'upload'
+    ? Array.from({ length: f.cqsFile ? f.cqsFile.count : 0 }, (_, i) => ({ id: 'CQ' + (i + 1), value: '…' }))
+    : f.cqsText.trim().split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('#')).map((l, i) => ({ id: 'CQ' + (i + 1), value: l.replace(/^CQ\d+[：:]\s*/, '') }));
+  if (!raw.length) { toast('请先提供 CQs'); return; }
+  if (!/^https?:\/\/.+[#/]$/.test(f.baseUri.trim())) { toast('Base URI 需为绝对 IRI 且以 # 或 / 结尾'); return; }
+  const opts = f.mode === 'fast'
+    ? { atomic: true, identification: true, refinement: true, axioms: true, tests: false }
+    : f.mode === 'standard'
+      ? { atomic: true, identification: true, refinement: true, axioms: true, tests: true }
+      : { ...f.options };
+  const cfg = { mode: f.mode, baseUri: f.baseUri.trim(), cqCount: raw.length, options: opts };
+  startRunAnimation(cfg);
+}
+
+function startRerun(oldRun) {
+  const opts = oldRun._cfg ? { ...oldRun._cfg.options } : (oldRun.mode === 'fast'
+    ? { atomic: true, identification: true, refinement: true, axioms: true, tests: false }
+    : { atomic: true, identification: true, refinement: true, axioms: true, tests: true });
+  startRunAnimation({
+    mode: oldRun.mode, baseUri: oldRun.base_uri, cqCount: oldRun.stats.cq_count,
+    options: opts, rerunOf: oldRun.run_id,
+  });
+}
+
+function startRunAnimation(cfg) {
+  cancelAnimation();
+  const token = ++state.anim.token;
+  state.anim.running = true;
+  const run = makeRunningRun(cfg);
+  state.runs.unshift(run);
+  state.selectedRunId = run.run_id;
+  state.composing = false;
+  state.stageFilter = null;
+  state.activeTab = 'report';
+  state.expandedEvt.clear();
+  renderAll();
+  animateRun(run, cfg, token).catch(() => { /* 取消以事件为准 */ });
+}
+
+function cancelAnimation() {
+  state.anim.token++;
+  state.anim.running = false;
+}
+
+async function doCancel(run) {
+  cancelAnimation();
+  const cur = run.stages.find(s => s.status === 'process');
+  run.status = 'cancelled';
+  run.finished_at = formatNow();
+  run.stages.forEach(s => {
+    if (s.status === 'process') { s.status = 'skip'; s.detail = '已取消'; }
+    else if (s.status === 'wait') { s.status = 'skip'; s.detail = ''; }
+  });
+  pushEv(run, cur ? cur.key : 'input', 'run.cancelled', '用户', 'cancelled', '用户取消任务，已保留已完成阶段的产物与事件');
+  run.artifacts = [{ name: 'report.md', size: 1320, primary: true, kind: 'md' }, { name: 'ai_draft_bundle.zip', size: 9410, primary: false, kind: 'zip' }];
+  run.report = buildReport({
+    conclusion: '任务已取消', tone: 'gray',
+    summary: `任务在「${stageLabel(cur ? cur.key : 'input')}」阶段被用户取消，未产出 draft.owl；已完成阶段的产物与事件已保留。`,
+    notes: ['可点击「相同输入再跑」重新开始。'], failedTools: [], exercised: false,
+  });
+  state.anim.running = false;
+  renderAll();
+  toast('已取消本次生成');
+}
+
+async function animateRun(run, cfg, token) {
+  const opts = cfg.options;
+  const t0 = performance.now();
+  const fast = !opts.tests;
+
+  // 1. input
+  setStage(run, 'input', 'process');
+  await sleep(520, token);
+  setStage(run, 'input', 'finish', 120, `${cfg.cqCount} CQ 已规范化 · ${Object.values(state.form.aux).flat().length} 个辅助文件`);
+  pushEv(run, 'input', 'stage.finished', 'input', 'ok', '输入解析完成', `${cfg.cqCount} 条 CQ 已规范化；Base URI：${cfg.baseUri}`);
+  // 2. atomize
+  setStage(run, 'atomize', 'process');
+  pushEv(run, 'atomize', 'stage.started', 'atomize', 'running', 'CQ 原子化');
+  renderMain();
+  await sleep(950, token);
+  const atomicCount = cfg.cqCount + Math.max(3, Math.round(cfg.cqCount * 1.3));
+  setStage(run, 'atomize', 'finish', 18420, `${cfg.cqCount} CQ → ${atomicCount} 原子 CQ`);
+  pushEv(run, 'atomize', 'agent.call', 'CQAtomization', 'ok', `${cfg.cqCount} CQ → ${atomicCount} 原子 CQ（CLaRO 模板）`);
+  pushEv(run, 'atomize', 'stage.finished', 'atomize', 'ok', '原子化完成');
+  renderMain();
+
+  // 3. terms
+  setStage(run, 'terms', 'process');
+  pushEv(run, 'terms', 'stage.started', 'terms', 'running', '术语抽取 → 识别 → 精炼');
+  renderMain();
+  await sleep(420, token);
+  pushEv(run, 'terms', 'agent.call', 'TermExtraction', 'ok', `${atomicCount} 原子 CQ → 候选术语 31 项（含 R1–R4 隐含术语）`);
+  renderMain();
+  await sleep(420, token);
+  pushEv(run, 'terms', 'agent.call', 'TermIdentification', 'ok', '过滤 6 个元名词/系动词，保留 25 个候选');
+  renderMain();
+  await sleep(480, token);
+  pushEv(run, 'terms', 'agent.call', 'TermRefinement', 'ok', '合并 2 组近义词、统一拼写 → 8 类 / 7 对象属性 / 6 数据属性');
+  setStage(run, 'terms', 'finish', 25100, '3 次 Agent 调用 · 8 类 / 7 对象属性 / 6 数据属性');
+  pushEv(run, 'terms', 'stage.finished', 'terms', 'ok', '绑定术语表已生成（cq_refined_terms.json）');
+  run.stats.class_count = 8; run.stats.object_property_count = 7; run.stats.datatype_property_count = 6;
+  run.stats.axiom_count = 31; run.stats.test_count = fast ? 0 : 24; run.stats.llm_calls = 6;
+  renderMain();
+
+  // 4. axioms
+  setStage(run, 'axioms', 'process');
+  pushEv(run, 'axioms', 'stage.started', 'axioms', 'running', '公理生成');
+  renderMain();
+  await sleep(650, token);
+  pushEv(run, 'axioms', 'agent.call', 'AxiomGeneration', 'ok', '按 CQ 生成 31 条原子公理');
+  setStage(run, 'axioms', 'finish', 9200, '31 条原子公理');
+  pushEv(run, 'axioms', 'stage.finished', 'axioms', 'ok', '公理集已生成（axiom.json）');
+  renderMain();
+
+  // 5. tests
+  if (fast) {
+    setStage(run, 'tests', 'skip', null, '已关闭（快速模式）');
+    pushEv(run, 'tests', 'stage.finished', 'tests', 'ok', '测试生成已关闭（快速模式，跳过）');
+    renderMain();
+  } else {
+    setStage(run, 'tests', 'process');
+    pushEv(run, 'tests', 'stage.started', 'tests', 'running', '测试生成');
+    renderMain();
+    await sleep(650, token);
+    pushEv(run, 'tests', 'agent.call', 'TestGeneration', 'ok', '生成 24 条 Themis 测试表达式');
+    setStage(run, 'tests', 'finish', 8600, '24 条 Themis 测试');
+    pushEv(run, 'tests', 'stage.finished', 'tests', 'ok', '测试集已生成（tests.json）');
+    renderMain();
+  }
+
+  // 6. generate
+  setStage(run, 'generate', 'process');
+  pushEv(run, 'generate', 'stage.started', 'generate', 'running', 'TBox 生成');
+  renderMain();
+  await sleep(1050, token);
+  pushEv(run, 'generate', 'agent.call', 'OntoGeneration', 'ok', '生成 8 类 / 7 对象属性 / 6 数据属性 / 31 公理');
+  pushEv(run, 'generate', 'artifact.ready', 'generate', 'ok', 'draft_initial.owl 已写出（校验前快照）');
+  setStage(run, 'generate', 'finish', 31200, '8 类 / 7 对象属性 / 6 数据属性');
+  pushEv(run, 'generate', 'stage.finished', 'generate', 'ok', '初稿已生成');
+  renderMain();
+
+  // 7. validate
+  const tools = TOOLS.filter(t => fast ? t.key !== 'themis_test' : true);
+  setStage(run, 'validate', 'process', null, '第 1 轮校验');
+  pushEv(run, 'validate', 'stage.started', 'validate', 'running', '本地校验闭环 · 第 1 轮');
+  renderMain();
+  const addCheck = (tool, round, phase, attempt, kind, summary, report) => {
+    run.checks.push(chk(tool, round, phase, attempt, kind, summary, report));
+    renderMain();
+  };
+  const checkPass = async (tool, round, phase, attempt) => {
+    await sleep(230, token);
+    const summaries = {
+      syntax_check: '24 条三元组可解析', tbox_guard: '零 ABox / 零 NamedIndividual / 无悬空引用',
+      cq_coverage: 'Covered 10/10. All competency-question terms are captured.', oops_scan: 'No major pitfalls.',
+      hermit_consistency: 'Consistent: yes · Unsatisfiable classes: none', themis_test: 'Themis tests: 10/10 CQs pass all their tests',
+    };
+    addCheck(tool, round, phase, attempt, 'pass', summaries[tool]);
+    pushEv(run, 'validate', 'tool.finished', tool, 'passed', summaries[tool]);
+    renderMain();
+  };
+
+  // 第 1 轮 loop：syntax 故意失败一次 → 修正 → 重检
+  await sleep(260, token);
+  addCheck('syntax_check', 1, 'loop', 1, 'fail', 'XML 未闭合：rdfs:comment 缺少结束标签', 'SYNTAX ERRORS:\n- XML is not well-formed: mismatched tag: line 42, column 8\n\n[Suggestion] 补全 rdfs:comment 的闭合标签。');
+  pushEv(run, 'validate', 'tool.finished', 'syntax_check', 'failed', '语法检查未通过：XML 第 42 行未闭合');
+  renderMain();
+  await sleep(420, token);
+  pushEv(run, 'validate', 'correction.applied', 'OntoCorrection', 'ok', '已补全 rdfs:comment 闭合标签', '触发工具：syntax_check\n变更：1 个实体（OrderDetail）\n追加 rationale：修复 XML 标签');
+  renderMain();
+  await checkPass('syntax_check', 1, 'loop', 2);
+  await checkPass('tbox_guard', 1, 'loop', 1);
+  await checkPass('cq_coverage', 1, 'loop', 1);
+  await checkPass('oops_scan', 1, 'loop', 1);
+  await checkPass('hermit_consistency', 1, 'loop', 1);
+  if (fast) {
+    run.stats.checks_total = 5;
+    run.stats.checks_passed = 5;
+  } else {
+    await checkPass('themis_test', 1, 'loop', 1);
+    run.stats.checks_total = 6;
+    run.stats.checks_passed = 6;
+  }
+  // verify 复检
+  pushEv(run, 'validate', 'loop.round', 'validate', 'ok', '第 1 轮结束，无失败项 → verify 全量复检');
+  renderMain();
+  await sleep(260, token);
+  for (const t of tools) {
+    await sleep(140, token);
+    addCheck(t.key, 1, 'verify', 1, 'pass', { syntax_check: '24 条三元组可解析', tbox_guard: '零 ABox / 零 NamedIndividual', cq_coverage: 'Covered 10/10.', oops_scan: 'No major pitfalls.', hermit_consistency: 'Consistent: yes', themis_test: 'Themis tests: 10/10 CQs pass all their tests' }[t.key]);
+    pushEv(run, 'validate', 'tool.finished', t.key, 'passed', { syntax_check: '语法检查通过', tbox_guard: 'TBox 闸门通过', cq_coverage: 'CQ 覆盖 10/10', oops_scan: '本地 OOPS!：无 Critical / Important 陷阱', hermit_consistency: 'HermiT：一致，无不可满足类', themis_test: 'Themis：10/10 条 CQ 测试通过' }[t.key]);
+    renderMain();
+  }
+  setStage(run, 'validate', 'finish', 41800, '1 轮 · 修正 1 次 · verify 全部通过');
+  pushEv(run, 'validate', 'stage.finished', 'validate', 'ok', 'verify 复检：全部工具通过');
+  renderMain();
+
+  // 8. package
+  setStage(run, 'package', 'process');
+  pushEv(run, 'package', 'stage.started', 'package', 'running', '产出打包');
+  renderMain();
+  await sleep(500, token);
+  run.owl = OWL_SAMPLE;
+  run.ttl = TTL_SAMPLE;
+  run.artifacts = defaultArtifacts();
+  run.stats.elapsed_ms = Math.round(performance.now() - t0) + 118000;
+  run.stats.llm_calls = fast ? 15 : 19;
+  run.report = buildReport({
+    conclusion: '全部校验通过', tone: 'green',
+    summary: `初稿包含 8 个类、7 个对象属性、6 个数据属性与 31 条原子公理，零 ABox、零 NamedIndividual；${run.stats.checks_total} 项本地校验全部通过（共 1 次自动修正）。`,
+    notes: ['校验闭环共修正 1 次（syntax_check），verify 复检全部通过。', cfg.rerunOf ? `本次为「相同输入再跑」（源 run：${cfg.rerunOf}）。` : '辅助文件已注入，未触发截断。', '本初稿仅含 TBox，不参与 ontology.yaml 与版本合并。'],
+    failedTools: [], exercised: true,
+  });
+  setStage(run, 'package', 'finish', 300, 'draft.owl / draft.ttl / report.md / ZIP');
+  pushEv(run, 'package', 'artifact.ready', 'package', 'ok', 'draft.owl、draft.ttl、report.md、ai_draft_bundle.zip 已生成');
+  run.status = 'succeeded';
+  run.all_passed = true;
+  run.finished_at = formatNow();
+  pushEv(run, 'package', 'run.finished', 'AI初稿引擎', 'ok', '生成完成 · 全部校验通过');
+  state.anim.running = false;
+  renderAll();
+  toast('AI初稿生成完成：全部校验通过');
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   演示场景切换 / 初始化
+   ═══════════════════════════════════════════════════════════════════ */
+const RUN_OK = buildOkRun();
+const RUN_WARN = buildWarnRun();
+const RUN_FAIL = buildFailRun();
+const RUN_CANCEL = buildCancelledRun();
+
+function applyScenario(name) {
+  cancelAnimation();
+  state.stageFilter = null;
+  state.activeTab = 'report';
+  state.expandedEvt.clear();
+  state.health = { engine: 'ok', model: { configured: true, name: MODEL }, oops: 'ok' };
+
+  if (name === 'ok') {
+    state.runs = [RUN_OK, RUN_WARN, RUN_FAIL, RUN_CANCEL];
+    state.composing = false; state.selectedRunId = RUN_OK.run_id;
+  } else if (name === 'warn') {
+    state.runs = [RUN_WARN, RUN_OK, RUN_FAIL, RUN_CANCEL];
+    state.composing = false; state.selectedRunId = RUN_WARN.run_id;
+  } else if (name === 'fail') {
+    state.runs = [RUN_FAIL, RUN_OK, RUN_WARN, RUN_CANCEL];
+    state.composing = false; state.selectedRunId = RUN_FAIL.run_id;
+  } else if (name === 'cancelled') {
+    state.runs = [RUN_CANCEL, RUN_OK, RUN_WARN, RUN_FAIL];
+    state.composing = false; state.selectedRunId = RUN_CANCEL.run_id;
+  } else if (name === 'empty') {
+    state.runs = []; state.composing = true; state.selectedRunId = null;
+  } else if (name === 'oops-degraded') {
+    state.runs = [RUN_OK, RUN_WARN, RUN_FAIL, RUN_CANCEL];
+    state.health.oops = 'degraded';
+    state.composing = true; state.selectedRunId = null;
+  } else if (name === 'not-ready') {
+    state.runs = [RUN_OK, RUN_WARN, RUN_FAIL, RUN_CANCEL];
+    state.health.model.configured = false;
+    state.composing = true; state.selectedRunId = null;
+  }
+  renderAll();
+}
+
+$('#scenarioSelect').addEventListener('change', e => {
+  if (e.target.value === 'not-ready' && state.health.model.configured) state.health.model.configured = false;
+  applyScenario(e.target.value);
+});
+
+$('#newBtn').addEventListener('click', () => {
+  cancelAnimation();
+  state.composing = true;
+  state.selectedRunId = null;
+  state.stageFilter = null;
+  state.expandedEvt.clear();
+  renderAll();
+});
+
+$('#modalClose').addEventListener('click', hideModal);
+$('#modal').addEventListener('click', e => { if (e.target === $('#modal')) hideModal(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') hideModal(); });
+
+applyScenario('ok');
+</script>
+</body>
+</html>

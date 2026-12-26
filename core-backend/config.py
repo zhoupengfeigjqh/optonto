@@ -22,16 +22,14 @@ def _env_int(name: str, default: int) -> int:
 DATA_DIR = BASE_DIR / ".data"
 ONTO_MARKET_DIR = DATA_DIR / "onto_market"
 
-# 会话线程统一存放（.data/threads，与本体目录解耦）
-THREADS_DIR = DATA_DIR / "threads"
-DEMAND_THREADS_DIR = THREADS_DIR / "demand"
+# 会话线程按本体保存：onto_market/{场景}/{本体}/versions/threads/{thread_id}/
+# （路径构造与读写统一收口在 services.thread_store）
 
 # 数据库连接清单（平台级共享，无本体归属；清单文件常量见 services.database_connections）
 DATABASE_DIR = DATA_DIR / "database"
 
 # Ensure directories exist
 ONTO_MARKET_DIR.mkdir(parents=True, exist_ok=True)
-DEMAND_THREADS_DIR.mkdir(parents=True, exist_ok=True)
 DATABASE_DIR.mkdir(parents=True, exist_ok=True)
 
 # SQLite 已移除，元数据改用 meta.json 文件存储
@@ -77,6 +75,7 @@ from prompts import (  # noqa: E402,F401
     TITLE_SUMMARIZE_PROMPT,
     ONTOLOGY_GENERATE_SYSTEM_PROMPT,
     ONTOLOGY_GENERATE_PROMPT_TEMPLATE,
+    ONTOLOGY_TEMPLATE_YAML,
     MAPPING_ANALYSIS_SYSTEM_PROMPT,
     MAPPING_ANALYSIS_PROMPT,
     FUNCTION_CODE_SYSTEM_PROMPT,

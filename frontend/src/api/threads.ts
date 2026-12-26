@@ -158,7 +158,7 @@ export const generateOntology = (threadId: string, filename: string, sections: s
     `/api/threads/${threadId}/generate-ontology`, { method: 'POST', body: JSON.stringify({ filename, sections }) }
   );
 
-/** 本体模板的一级目录（后端从 onto_template.yaml 动态解析） */
+/** 本体模板的一级目录（后端从提示词内嵌模板常量动态解析） */
 export const getOntologyTemplateSections = () =>
   request<{ sections: string[] }>('/api/threads/ontology-template/sections');
 

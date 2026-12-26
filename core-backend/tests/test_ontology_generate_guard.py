@@ -16,12 +16,11 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from prompts import ONTOLOGY_TEMPLATE_YAML  # noqa: E402
 from errors import InvalidInputError  # noqa: E402
 from schemas import BehaviorItem, OntologyData  # noqa: E402
 from services.ontology_generate_guard import validate_generated_ontology  # noqa: E402
 from services.validators import validate_op_type  # noqa: E402
-
-TEMPLATE_PATH = Path(__file__).resolve().parent.parent.parent / ".data" / "templates" / "onto_template.yaml"
 
 
 def base_doc() -> dict:
@@ -86,7 +85,7 @@ class TestGenerateGuard(unittest.TestCase):
 
     def test_模板本身通过闸(self) -> None:
         """模板是提示词的骨架，必须与校验口径同源（模板违规 = 教模型违规）。"""
-        validate_generated_ontology(OntologyData(**yaml.safe_load(TEMPLATE_PATH.read_text(encoding="utf-8"))))
+        validate_generated_ontology(OntologyData(**yaml.safe_load(ONTOLOGY_TEMPLATE_YAML)))
 
     def test_前缀与返回结构冲突被拒(self) -> None:
         doc = base_doc()

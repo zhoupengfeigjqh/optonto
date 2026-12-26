@@ -51,7 +51,7 @@ class ChatGenerateCase(unittest.TestCase):
         self.root = Path(self.tmp.name)
 
         for patcher in (
-            mock.patch("services.thread_store.DEMAND_THREADS_DIR", self.root),
+            mock.patch("services.ONTO_MARKET_DIR", self.root),
             mock.patch("services.thread_store.resolve_ids", return_value=("1", "2")),
             mock.patch("services.thread_store.read_template_text", return_value=""),
         ):

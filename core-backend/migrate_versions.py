@@ -8,7 +8,7 @@ from pathlib import Path
 from config import ONTO_MARKET_DIR
 from repositories import fs_store
 from services.ontology_publication import DEPLOY_FILES, STATE, recover_publication
-from version_paths import version_path
+from version_paths import THREADS_DIR_NAME, version_path
 
 
 def migrate_skills(root: Path, active: str) -> bool:
@@ -29,6 +29,8 @@ def migrate_skills(root: Path, active: str) -> bool:
         source.rename(target)
         changed = True
     for directory in (root / "versions").iterdir():
+        if directory.name == THREADS_DIR_NAME:
+            continue
         if directory.is_dir() and not directory.is_symlink() and not (directory / "skills").exists():
             (directory / "skills").mkdir()
             changed = True

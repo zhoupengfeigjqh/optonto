@@ -221,7 +221,7 @@ class MergeDigestTest(unittest.TestCase):
 class CompressThreadTest(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
-        self._patch = patch.object(thread_store, "DEMAND_THREADS_DIR", Path(self._tmp.name))
+        self._patch = patch("services.ONTO_MARKET_DIR", Path(self._tmp.name))
         self._patch.start()
         self.thread = make_thread(121)
         # 压缩改为按字段增量写盘（thread_store.patch_thread），要求线程已存在于磁盘；
@@ -257,7 +257,7 @@ class CompressThreadTest(unittest.TestCase):
         # 红线：messages 一个字都不能少
         self.assertEqual(len(self.thread["messages"]), self.before_len)
         # 落盘成功
-        saved = fs_store.read_json(Path(self._tmp.name) / self.thread["id"] / ".data.json")
+        saved = fs_store.read_json(thread_store.thread_dir(self.thread["id"]) / ".data.json")
         self.assertEqual(saved["context"]["covered_until"], self.plan["covered_to"])
 
     def test_failure_does_not_advance_covered_until(self):
@@ -309,7 +309,7 @@ class CompressThreadTest(unittest.TestCase):
 
 class ClearMessagesTest(unittest.TestCase):
     def test_clear_also_drops_context_and_digest(self):
-        with tempfile.TemporaryDirectory() as tmp, patch.object(thread_store, "DEMAND_THREADS_DIR", Path(tmp)):
+        with tempfile.TemporaryDirectory() as tmp, patch("services.ONTO_MARKET_DIR", Path(tmp)):
             data = {
                 "id": "t-clear",
                 "title": "x",
@@ -319,11 +319,12 @@ class ClearMessagesTest(unittest.TestCase):
                 "context": {"summary": "旧摘要", "covered_until": 1},
                 "digest": {"concepts": [{"name": "订单"}]},
             }
-            fs_store.write_json(Path(tmp) / "t-clear" / ".data.json", data)
+            path = Path(tmp) / "场景" / "本体" / "versions" / "threads" / "t-clear" / ".data.json"
+            fs_store.write_json(path, data)
 
             thread_store.clear_messages("t-clear")
 
-            saved = fs_store.read_json(Path(tmp) / "t-clear" / ".data.json")
+            saved = fs_store.read_json(path)
             self.assertEqual(saved["messages"], [])
             self.assertNotIn("context", saved)
             self.assertNotIn("digest", saved)

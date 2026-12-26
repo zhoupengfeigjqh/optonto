@@ -3,6 +3,8 @@ import json
 from pathlib import Path
 
 DEPLOY_FILES = ("ontology.yaml", "securities.yaml", "data_engines.yaml")
+# 按本体分目录保存的对话线程根目录名：versions/threads/{thread_id}/
+THREADS_DIR_NAME = "threads"
 
 # meta.json 解析缓存：path → ((mtime_ns, size), meta)。
 # active_dir 处于行为/查询热路径，而 .data 常挂在慢文件系统上；读盘+解析一次后按文件指纹复用。

@@ -143,13 +143,12 @@ class VersionSwitchTest(ReleaseCase):
         from concurrent.futures import ThreadPoolExecutor
         from services import thread_store
         save_ontology_version(SC, ON, "v1.9", ontology([]))
-        with mock.patch.object(thread_store, "DEMAND_THREADS_DIR", self.root / "threads"):
-            self.assertEqual(thread_store.next_thread_version(SC, ON), "v1.10")
-            def create(_):
-                return thread_store.create_versioned_thread(title="new", scenario_name=SC, ontology_name=ON)["version"]
-            with ThreadPoolExecutor(3) as pool:
-                self.assertEqual(set(pool.map(create, range(3))), {"v1.10", "v1.11", "v1.12"})
-            self.assertEqual(thread_store.next_thread_version(SC, ON), "v1.13")
+        self.assertEqual(thread_store.next_thread_version(SC, ON), "v1.10")
+        def create(_):
+            return thread_store.create_versioned_thread(title="new", scenario_name=SC, ontology_name=ON)["version"]
+        with ThreadPoolExecutor(3) as pool:
+            self.assertEqual(set(pool.map(create, range(3))), {"v1.10", "v1.11", "v1.12"})
+        self.assertEqual(thread_store.next_thread_version(SC, ON), "v1.13")
 
     def test_worker_exit_releases_lock_and_next_read_recovers(self):
         from services import load_ontology_data

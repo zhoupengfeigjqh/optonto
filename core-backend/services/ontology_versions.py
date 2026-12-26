@@ -9,7 +9,7 @@ from pathlib import Path
 from repositories import fs_store
 from services.ontology_publication import DEPLOY_FILES, recover_publication
 
-from version_paths import active_dir, version_path
+from version_paths import THREADS_DIR_NAME, active_dir, version_path
 from errors import InvalidInputError
 
 
@@ -72,8 +72,10 @@ def version_dir(scenario_name: str, ontology_name: str, version: str) -> Path:
 
 
 def stored_versions(scenario_name: str, ontology_name: str) -> list[str]:
+    # versions/threads 是按本体保存对话的目录，不是本体版本存档，必须排除
     return [p.name for p in fs_store.list_dir(versions_dir(scenario_name, ontology_name))
-            if p.is_dir() and not p.name.startswith(".") and not p.is_symlink()]
+            if p.is_dir() and not p.name.startswith(".") and not p.is_symlink()
+            and p.name != THREADS_DIR_NAME]
 
 
 @serialized_ontology_io

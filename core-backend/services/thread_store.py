@@ -3,7 +3,8 @@
 分层（章程 II）：接口层（``routers.threads`` / ``routers.chat`` / ``routers.deploy``）一律经本模块，
 不再直连 ``repositories``；三个 router 也不再互相 import 私有函数。
 
-目录布局：``.data/threads/demand/{thread_id}/``
+目录布局：``.data/onto_market/{场景名}/{本体名}/versions/threads/{thread_id}/``
+（按本体分开保存；不再区分 agent / demand 层级）
 - ``.data.json``：线程元数据（id / title / status / version / messages / 身份四元组）
 - ``{本体名}_{内容}.md``：需求文档（导出产物）
 - ``{本体名}_{内容}.yaml``：由该需求生成的本体分片（生成产物；部署时合并）
@@ -18,23 +19,84 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator, Optional
 
-from config import DATA_DIR, DEMAND_THREADS_DIR
 from errors import InternalError, InvalidInputError, NotFoundError
+from prompts import ONTOLOGY_TEMPLATE_YAML
 from repositories import fs_store
 from repositories.metadata import ontology_identity_by_name
-
-# 本体 YAML 模板（「本体生成」勾选范围与生成基线）
-ONTOLOGY_TEMPLATE_PATH = DATA_DIR / "templates" / "onto_template.yaml"
+from version_paths import THREADS_DIR_NAME
 
 # 需求文档保留名：与线程元数据文件冲突
 _RESERVED_CONTENT_NAMES = {"data"}
 
 
+def _market_root() -> Path:
+    """本体市场根目录（动态读取 services.ONTO_MARKET_DIR，兼容测试替换目录）。"""
+    from services import ONTO_MARKET_DIR
+    return ONTO_MARKET_DIR
+
+
+def _validate_segment(name: str, label: str) -> None:
+    """路径片段校验：禁止空值、路径分隔符与相对路径名。"""
+    if (not isinstance(name, str) or not name or name in (".", "..")
+            or "/" in name or "\\" in name or Path(name).name != name):
+        raise InvalidInputError(f"请提供有效{label}")
+
+
+def threads_root(scenario_name: str, ontology_name: str) -> Path:
+    """该本体下全部线程的根目录：onto_market/{场景}/{本体}/versions/threads/。"""
+    _validate_segment(scenario_name, "场景名称")
+    _validate_segment(ontology_name, "本体名称")
+    return _market_root() / scenario_name / ontology_name / "versions" / THREADS_DIR_NAME
+
+
+def _iter_thread_dir_candidates(thread_id: str) -> Iterator[Path]:
+    """按物理布局在全部本体下查找指定 thread_id 的目录（按名称排序，结果稳定）。"""
+    try:
+        _validate_segment(thread_id, "对话 ID")
+    except InvalidInputError:
+        return
+    root = _market_root()
+    for scenario_dir in sorted(fs_store.list_dir(root), key=lambda p: p.name):
+        if not scenario_dir.is_dir():
+            continue
+        for ontology_dir in sorted(fs_store.list_dir(scenario_dir), key=lambda p: p.name):
+            if not ontology_dir.is_dir():
+                continue
+            tdir = ontology_dir / "versions" / THREADS_DIR_NAME / thread_id
+            if tdir.is_dir():
+                yield tdir
+
+
+def _iter_market_thread_dirs() -> Iterator[Path]:
+    """遍历 onto_market 下全部按本体分目录保存的线程目录。"""
+    root = _market_root()
+    for scenario_dir in sorted(fs_store.list_dir(root), key=lambda p: p.name):
+        if not scenario_dir.is_dir():
+            continue
+        for ontology_dir in sorted(fs_store.list_dir(scenario_dir), key=lambda p: p.name):
+            if not ontology_dir.is_dir():
+                continue
+            for tdir in sorted(
+                fs_store.list_dir(ontology_dir / "versions" / THREADS_DIR_NAME),
+                key=lambda p: p.name,
+            ):
+                if tdir.is_dir():
+                    yield tdir
+
+
 # ─── 目录与线程元数据 ───────────────────────────────────────────────────────────
 
-def thread_dir(thread_id: str) -> Path:
-    """需求线程目录（扁平位于 threads/demand/ 下）。"""
-    return DEMAND_THREADS_DIR / thread_id
+def thread_dir(thread_id: str, scenario_name: str = "", ontology_name: str = "") -> Path:
+    """线程目录。
+
+    给定场景/本体时直接拼出 ``onto_market/{场景}/{本体}/versions/threads/{thread_id}``；
+    否则在全部本体下查找该线程（不存在 → 404）。
+    """
+    if scenario_name and ontology_name:
+        return threads_root(scenario_name, ontology_name) / thread_id
+    for tdir in _iter_thread_dir_candidates(thread_id):
+        return tdir
+    raise NotFoundError("对话不存在")
 
 
 def _thread_path(thread_id: str) -> Path:
@@ -47,10 +109,7 @@ def all_thread_dirs(scenario: str = "", ontology: str = "") -> list[tuple[Path, 
     可按场景/本体过滤（过滤依据 = 线程 ``.data.json`` 内记录的名称）。
     """
     results: list[tuple[Path, str, str]] = []
-    if not fs_store.exists(DEMAND_THREADS_DIR):
-        return results
-    dirs = [d for d in fs_store.list_dir(DEMAND_THREADS_DIR) if d.is_dir()]
-    for tdir in sorted(dirs, key=lambda p: p.stat().st_mtime, reverse=True):
+    for tdir in _iter_market_thread_dirs():
         data = fs_store.read_json(tdir / ".data.json")
         if not isinstance(data, dict):
             continue
@@ -61,16 +120,13 @@ def all_thread_dirs(scenario: str = "", ontology: str = "") -> list[tuple[Path, 
         if ontology and onto != ontology:
             continue
         results.append((tdir, sc, onto))
+    results.sort(key=lambda item: fs_store.mtime(item[0]), reverse=True)
     return results
 
 
 def iter_thread_dirs() -> Iterator[Path]:
     """全部需求线程目录（未过滤；生成器）——供部署版本归集等跨线程扫描使用。"""
-    if not fs_store.exists(DEMAND_THREADS_DIR):
-        return
-    for d in fs_store.list_dir(DEMAND_THREADS_DIR):
-        if d.is_dir():
-            yield d
+    yield from _iter_market_thread_dirs()
 
 
 def read_thread_json(tdir: Path) -> Optional[dict]:
@@ -81,15 +137,16 @@ def read_thread_json(tdir: Path) -> Optional[dict]:
 
 def find_thread(thread_id: str) -> tuple[Path, str, str]:
     """定位线程：返回 (目录, 场景名, 本体名)；不存在 → 404；元数据损坏 → 500。"""
-    tdir = thread_dir(thread_id)
-    path = tdir / ".data.json"
-    if not fs_store.exists(path):
-        raise NotFoundError("对话不存在")
-    # 文件存在却解析不出内容 = 数据损坏，与「不存在」区分开，避免用 404 掩盖故障
-    data = fs_store.read_json(path)
-    if not isinstance(data, dict):
-        raise InternalError("对话数据损坏")
-    return tdir, data.get("scenario_name", ""), data.get("ontology_name", "")
+    for tdir in _iter_thread_dir_candidates(thread_id):
+        path = tdir / ".data.json"
+        if not fs_store.exists(path):
+            continue
+        # 文件存在却解析不出内容 = 数据损坏，与「不存在」区分开，避免用 404 掩盖故障
+        data = fs_store.read_json(path)
+        if not isinstance(data, dict):
+            raise InternalError("对话数据损坏")
+        return tdir, data.get("scenario_name", ""), data.get("ontology_name", "")
+    raise NotFoundError("对话不存在")
 
 
 def load_thread(thread_id: str) -> tuple[dict, str, str]:
@@ -102,12 +159,14 @@ def load_thread(thread_id: str) -> tuple[dict, str, str]:
 
 
 def save_thread(data: dict) -> None:
-    """保存线程数据（要求含场景名与本体名）。"""
+    """保存线程数据（要求含场景名与本体名，按本体目录落盘）。"""
     sc = data.get("scenario_name", "")
     onto = data.get("ontology_name", "")
     if not sc or not onto:
         raise InvalidInputError("缺少场景或本体名称")
-    fs_store.write_json(_thread_path(data["id"]), data)
+    thread_id = data.get("id", "")
+    _validate_segment(thread_id, "对话 ID")
+    fs_store.write_json(threads_root(sc, onto) / thread_id / ".data.json", data)
 
 
 # ─── 消息级增量写入（并发安全） ─────────────────────────────────────────────────
@@ -205,7 +264,9 @@ def next_thread_version(scenario_name: str, ontology_name: str) -> str:
 def create_versioned_thread(*, title: str, scenario_name: str, ontology_name: str,
                             ontology_refs: Optional[dict] = None) -> dict:
     """扫描和保存共用跨进程锁，未导出文档的对话也占用版本号。"""
-    with fs_store.publication_lock(fs_store.ensure_dir(DEMAND_THREADS_DIR)):
+    # 锁按本体隔离：不同本体的线程版本分配互不阻塞，同一本体保持串行
+    threads_dir = fs_store.ensure_dir(threads_root(scenario_name, ontology_name))
+    with fs_store.publication_lock(threads_dir):
         version = next_thread_version(scenario_name, ontology_name)
         return create_thread(title=title, scenario_name=scenario_name, ontology_name=ontology_name,
                              version=version, ontology_refs=ontology_refs)
@@ -406,10 +467,8 @@ def mark_documented(thread_id: str) -> None:
 # ─── 本体模板 ───────────────────────────────────────────────────────────────────
 
 def read_template_text() -> str:
-    """读取本体 YAML 模板全文（缺失 → 500）。"""
-    if not fs_store.exists(ONTOLOGY_TEMPLATE_PATH):
-        raise InternalError("本体模板文件不存在")
-    return fs_store.read_text(ONTOLOGY_TEMPLATE_PATH)
+    """读取本体 YAML 模板全文（内嵌于提示词模块，不再读取 .data 文件）。"""
+    return ONTOLOGY_TEMPLATE_YAML
 
 
 def template_sections() -> list[str]:
@@ -509,7 +568,8 @@ def delete_requirement_file(thread_id: str, filename: str) -> None:
 
 def write_generated_yaml(thread_id: str, yaml_filename: str, doc: dict) -> Path:
     """写入由需求生成的本体分片 yaml（同名覆盖）。"""
-    path = thread_dir(thread_id) / yaml_filename
+    tdir, _, _ = find_thread(thread_id)
+    path = tdir / yaml_filename
     fs_store.write_yaml(path, doc)
     return path
 

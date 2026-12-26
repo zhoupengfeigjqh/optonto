@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Optional
 
 from config import ONTO_MARKET_DIR
-from version_paths import DEPLOY_FILES, active_dir
+from version_paths import DEPLOY_FILES, THREADS_DIR_NAME, active_dir
 
 from . import fs_store
 
@@ -278,7 +278,8 @@ def refresh_identity_metadata(scenario_name: str, ontology_name: str) -> bool:
         return False
     directories = [current] if current == ontology_dir else fs_store.list_dir(ontology_dir / "versions")
     for directory in directories:
-        if not directory.is_dir() or directory.is_symlink():
+        if (not directory.is_dir() or directory.is_symlink()
+                or directory.name == THREADS_DIR_NAME):
             continue
         path = directory / "ontology.yaml"
         raw = fs_store.read_yaml(path)

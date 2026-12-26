@@ -91,7 +91,7 @@ class ThreadOntologyRefsEndpointTest(unittest.TestCase):
         self.patches = [
             mock.patch("services.load_ontology_data", side_effect=fake_load),
             mock.patch("services.thread_store.resolve_ids", side_effect=fake_resolve),
-            mock.patch("services.thread_store.DEMAND_THREADS_DIR", self.root),
+            mock.patch("services.ONTO_MARKET_DIR", self.root),
             mock.patch("services.ontology_registry.list_all_ontologies", side_effect=fake_registry),
         ]
         for patcher in self.patches:
@@ -112,7 +112,7 @@ class ThreadOntologyRefsEndpointTest(unittest.TestCase):
         return self.client.post("/api/threads", json=body)
 
     def stored(self, thread_id: str) -> dict:
-        path = self.root / thread_id / ".data.json"
+        path = thread_store.thread_dir(thread_id) / ".data.json"
         return json.loads(path.read_text(encoding="utf-8"))
 
     # ─── 候选清单 ──────────────────────────────────────────────────────────
@@ -262,7 +262,7 @@ class ThreadOntologyRefsEndpointTest(unittest.TestCase):
         self.assertIn("ontology_refs", detail)
         self.assertEqual(detail["messages"], [])
         self.assertEqual(self.client.delete(f"/api/threads/{thread_id}").status_code, 200)
-        self.assertFalse((self.root / thread_id).exists())
+        self.assertFalse(thread_store.thread_dir(thread_id, "订单场景", "订单排程").exists())
 
 
 if __name__ == "__main__":

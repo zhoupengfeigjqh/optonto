@@ -1,4 +1,4 @@
-"""本体生成模板（`.data/templates/onto_template.yaml`）的契约测试。
+"""本体生成模板（内嵌于 `prompts/ontology_generate.py`）的契约测试。
 
 模板是「AI 生成本体」的结构基线，必须同时满足：
 1. 可被 ``OntologyData`` 解析为完整字典；
@@ -15,13 +15,12 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from prompts import ONTOLOGY_TEMPLATE_YAML  # noqa: E402
 from schemas import OntologyData, parse_cardinality  # noqa: E402
 from services import slice_yaml_sections, validators  # noqa: E402
 from services.behavior_response import validate_behavior_response  # noqa: E402
 from services.inheritance import effective_map  # noqa: E402
 from services.thread_store import template_sections  # noqa: E402
-
-TEMPLATE_PATH = Path(__file__).resolve().parent.parent.parent / ".data" / "templates" / "onto_template.yaml"
 
 # 与 routers/deploy.py 的合并节保持一致（securities/data_engines 不进需求生成链路）
 EXPECTED_SECTIONS = [
@@ -33,7 +32,7 @@ EXPECTED_SECTIONS = [
 class TestOntologyTemplate(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.text = TEMPLATE_PATH.read_text(encoding="utf-8")
+        cls.text = ONTOLOGY_TEMPLATE_YAML
         cls.data = OntologyData(**yaml.safe_load(cls.text))
         cls.attrs = {
             concept: {row.name: row.attribute for row in rows}

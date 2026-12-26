@@ -45,7 +45,6 @@ class PendingCase(unittest.TestCase):
         for patcher in (
             mock.patch("services.ONTO_MARKET_DIR", self.market),
             mock.patch("repositories.metadata.ONTO_MARKET_DIR", self.market),
-            mock.patch("services.thread_store.DEMAND_THREADS_DIR", self.threads),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -230,7 +229,7 @@ class FirstMergeActivationTest(PendingCase):
         detail = self.client.get(f"/api/ontologies/{oid}").json()
         self.assertFalse(detail["has_version"])
         self.assertIsNone(detail["active_version"])
-        self.assertFalse((self.ontology_dir() / "versions").exists())
+        self.assertFalse((self.ontology_dir() / "versions" / "v1.0").exists())
 
     def test_second_merge_keeps_active_version_and_manual_deploy_switches(self):
         onto = self.create_ontology()

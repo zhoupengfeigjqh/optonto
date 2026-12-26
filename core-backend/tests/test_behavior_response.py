@@ -1,7 +1,7 @@
 """行为返回结构（``response``）契约的单元 + 端点测试。
 
 口径来源：``prompts/ontology_generate.py`` 的 behaviors 段（生成提示词）与
-``.data/templates/onto_template.yaml`` 的样例——配置层只描述统一信封里的 ``data``：
+``prompts/ontology_generate.py`` 的样例——配置层只描述统一信封里的 ``data``：
 
 * 顶层键二选一：``result``（query / 创建类 command）与 ``affected_rows``（状态变更 / 删除类）；
 * 禁止 ``code`` / ``data`` / ``success`` / ``error`` 包装层；
