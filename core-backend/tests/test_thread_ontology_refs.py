@@ -220,7 +220,7 @@ class ThreadOntologyRefsEndpointTest(unittest.TestCase):
     def test_create_self_reference_is_400(self):
         resp = self.create([{"scenario_name": "订单场景", "ontology_name": "订单排程"}])
         self.assertEqual(resp.status_code, 400)
-        self.assertIn("不能引用当前对话所属的本体", resp.json()["message"])
+        self.assertIn("不能引用当前定稿所属的本体", resp.json()["message"])
         self.assertEqual(list(self.root.iterdir()), [])
 
     def test_create_over_token_limit_is_400_without_leftover_dir(self):

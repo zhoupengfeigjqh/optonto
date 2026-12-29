@@ -11,6 +11,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from errors import DomainError
 
+from routers.ai_draft import router as ai_draft_router
 from routers import (
     scenarios_router,
     ontologies_router,
@@ -37,7 +38,10 @@ from routers import (
 )
 
 
+from services.ai_draft_queue import lifespan as draft_lifespan
+
 app = FastAPI(
+    lifespan=draft_lifespan,
     title="OPTONTO 本体开发平台",
     description="本体开发平台后端 API",
     version="1.0.0",
@@ -69,6 +73,7 @@ app.include_router(mcp_publish_router)
 app.include_router(mcp_probe_router)
 app.include_router(files_router)
 app.include_router(threads_router)
+app.include_router(ai_draft_router)
 app.include_router(chat_router)
 app.include_router(ontology_refs_router)
 app.include_router(data_engines_router)

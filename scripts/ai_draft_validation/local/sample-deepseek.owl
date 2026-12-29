@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rdf:RDF
+    xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+    xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+    xmlns:owl="http://www.w3.org/2002/07/owl#"
+    xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+    xmlns:os="http://www.semanticweb.org/order-scheduling#">
+
+    <owl:Ontology rdf:about="http://www.semanticweb.org/order-scheduling">
+        <rdfs:label xml:lang="zh">订单排产本体</rdfs:label>
+    </owl:Ontology>
+
+    <owl:Class rdf:about="http://www.semanticweb.org/order-scheduling#Order">
+        <rdfs:label xml:lang="zh">订单</rdfs:label>
+    </owl:Class>
+
+    <owl:Class rdf:about="http://www.semanticweb.org/order-scheduling#SchedTask">
+        <rdfs:label xml:lang="zh">排产任务</rdfs:label>
+    </owl:Class>
+
+    <owl:ObjectProperty rdf:about="http://www.semanticweb.org/order-scheduling#drivesScheduling">
+        <rdfs:label xml:lang="zh">产生排产任务</rdfs:label>
+        <rdfs:domain rdf:resource="http://www.semanticweb.org/order-scheduling#Order"/>
+        <rdfs:range rdf:resource="http://www.semanticweb.org/order-scheduling#SchedTask"/>
+    </owl:ObjectProperty>
+
+</rdf:RDF>

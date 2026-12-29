@@ -110,6 +110,8 @@ class TestOntologyPrompt(unittest.TestCase):
         self.assertIn("表头：编号｜业务问题｜预期答案或验收依据", ANALYSIS_SYSTEM_PROMPT)
         self.assertNotIn("编号｜业务问题｜标签｜预期答案或验收依据", ANALYSIS_SYSTEM_PROMPT)
         self.assertNotIn("标签从概念、关系、行为、函数、规则中按需多选", ANALYSIS_SYSTEM_PROMPT)
+        # 引用草稿原始 CQ 时以其为需求基准，不允许随意发散
+        self.assertIn("以这些原始 CQ 为需求基准逐条覆盖，不得随意发散、增删或改写问题", ANALYSIS_SYSTEM_PROMPT)
 
     def test_大阶段完成后只输出阶段明细定稿(self) -> None:
         self.assertIn("## 阶段定稿（强制，贯穿所有阶段）", ANALYSIS_SYSTEM_PROMPT)

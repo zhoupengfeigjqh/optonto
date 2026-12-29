@@ -172,7 +172,7 @@ class RenderTest(unittest.TestCase):
                                              items["functions"], items["behaviors"])], "2026-11-20T10:00:00+00:00")
         self.assertTrue(text.startswith("\n\n=== 存量本体参考（既有约定，硬约束）===\n"))
         self.assertTrue(text.endswith("=== 存量本体参考结束 ===\n"))
-        self.assertIn("本次对话引用了 1 个存量本体", text)
+        self.assertIn("本次人机定稿引用了 1 个存量本体", text)
         self.assertIn("[1] 订单场景 - 货品BOM（快照 2026-11-20T10:00:00+00:00：概念 1 / 函数 1 / 行为 1）", text)
         self.assertIn("概念：\n- Material（物料）", text)
         self.assertIn("  - materialNo（物料编号）: string；约束=唯一；必填", text)

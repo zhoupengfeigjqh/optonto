@@ -1,6 +1,6 @@
-/** 需求线程、对话与需求文件接口 —— 自原 client.ts 拆出，行为不变。 */
+/** 人机定稿线程、定稿对话与需求文档接口 —— 自原 client.ts 拆出，行为不变。 */
 import { request } from './http';
-import type { OntologyRefInput } from './ontology-refs';
+import type { DraftRefSnapshot, OntologyRefInput } from './ontology-refs';
 
 export interface ThreadSummary {
   id: string;
@@ -98,6 +98,8 @@ export interface Thread {
   last_error?: { message: string; at: string } | null;
   /** 存量本体引用快照；未引用时**不出现该键**（不是 null） */
   ontology_refs?: OntologyRefSnapshot;
+  /** 本体草稿参考快照；未引用时**不出现该键** */
+  draft_refs?: DraftRefSnapshot;
 }
 
 export const getNextThreadVersion = (scenario: string, ontology: string) =>
@@ -107,16 +109,18 @@ export const getThreads = (query: string = '') =>
   request<ThreadSummary[]>(`/api/threads${query ? '?' + query : ''}`);
 
 /**
- * 新建对话线程。
+ * 新建人机定稿线程。
  *
  * `ontology_refs`（spec 010）：省略或空数组时**请求体不带该键**——与后端「未引用时线程 JSON
  * 不出现该字段」的约定一一对应（SC-005 零回归的前提）。
+ * `draft_ref`（方案 B）：选中当前本体草稿时传 `{ontology_id, run_id}`；不选则不传该键。
  */
 export const createThread = (
-  title: string = '新对话',
+  title: string = '新定稿',
   scenario_name: string = '',
   ontology_name: string = '',
   ontology_refs?: OntologyRefInput[],
+  draft_ref?: { ontology_id: string; run_id: string },
 ) =>
   request<Thread>('/api/threads', {
     method: 'POST',
@@ -125,6 +129,7 @@ export const createThread = (
       scenario_name,
       ontology_name,
       ...(ontology_refs && ontology_refs.length ? { ontology_refs } : {}),
+      ...(draft_ref ? { draft_ref } : {}),
     }),
   });
 

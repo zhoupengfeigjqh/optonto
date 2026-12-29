@@ -1,11 +1,12 @@
 'use client';
+import AiDraft from './AiDraft';
 
 /**
  * 设计页内容区（自 `app/design/[id]/page.tsx` 抽取，行为不变）。
  *
  * 依据「一级栏目 + 页签」渲染对应组件：
  * - 本体展示与本体明细用 `display:none` 常驻，保留其编辑状态；
- * - 需求、权限、数据引擎、智能体用条件渲染，避免常驻内存。
+ * - 人机定稿、权限、数据引擎、智能体用条件渲染，避免常驻内存。
  */
 import OntologyGraph from '@/components/View/OntologyGraph';
 import InstanceGraph from '@/components/View/InstanceGraph';
@@ -42,9 +43,12 @@ export default function DesignContent({
 }: DesignContentProps) {
   return (
     <div className="h-full">
-      {/* ── 本体构建（需求）：条件渲染，避免常驻内存 ── */}
+      {/* ── 本体构建（人机定稿）：条件渲染，避免常驻内存 ── */}
+      {activeSection === 'requirements' && activeTab === 'ai-draft' && (
+        <AiDraft key={ontologyId} ontologyId={ontologyId} />
+      )}
       {activeSection === 'requirements' && activeTab === 'requirements' && (
-        <ConversationManager activeTab={activeTab} initialThreadId={threadParam} scenarioName={scenarioName} ontologyName={ontologyName} />
+        <ConversationManager activeTab={activeTab} initialThreadId={threadParam} ontologyId={ontologyId} scenarioName={scenarioName} ontologyName={ontologyName} />
       )}
       {activeSection === 'requirements' && activeTab === 'requirement-summary' && (
         <RequirementSummary ontologyId={ontologyId} activeTab={activeTab} scenarioName={scenarioName || ''} ontologyName={ontologyName || ''} />

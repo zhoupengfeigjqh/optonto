@@ -70,6 +70,9 @@ export default defineConfig({
         // ConversationChat 抽出的标签组件，均已配齐单测，随单测一起进门禁
         'src/components/Design/conversation-ontology-refs.ts',
         'src/components/Design/OntologyRefTags.tsx',
+        // 2026-12-29 引用当前本体 AI 初稿草稿（方案 B）：纯逻辑 + 头部标签组件
+        'src/components/Design/conversation-draft-refs.ts',
+        'src/components/Design/OntologyDraftRefTags.tsx',
         // 2026-12-05 数据库配置（数据引擎 → 数据库配置）：容器 + 弹窗 + 卡片 + 纯逻辑
         // 全部配齐 co-located 单测后登记（章程 III：抽出即须进门禁）
         'src/components/Design/DatabaseConfig.tsx',
@@ -104,6 +107,24 @@ export default defineConfig({
         'src/components/Design/deploy-merge.ts',
         // 2026-12-18 聊天轮次切分（删除对话轮次），纯函数配齐单测后进门禁
         'src/components/Design/conversation-rounds.ts',
+        // 2026-12-26 AI 初稿（八阶段工作流前端）：容器 + 契约/格式化/模型/API/SSE + 全部视图组件
+        'src/components/Design/AiDraft.tsx',
+        'src/components/Design/ai-draft/constants.ts',
+        'src/components/Design/ai-draft/format.ts',
+        'src/components/Design/ai-draft/model.ts',
+        'src/components/Design/ai-draft/api.ts',
+        'src/components/Design/ai-draft/sse.ts',
+        'src/components/Design/ai-draft/ui.tsx',
+        'src/components/Design/ai-draft/HistorySidebar.tsx',
+        'src/components/Design/ai-draft/ComposeForm.tsx',
+        'src/components/Design/ai-draft/ModeSelector.tsx',
+        'src/components/Design/ai-draft/RunProgress.tsx',
+        'src/components/Design/ai-draft/RunHeader.tsx',
+        'src/components/Design/ai-draft/ArtifactsPanel.tsx',
+        'src/components/Design/ai-draft/ConceptMap.tsx',
+        'src/components/Design/ai-draft/ReviewPanel.tsx',
+        'src/components/Design/ai-draft/RunView.tsx',
+        'src/components/Design/ai-draft/compose.ts',
       ],
       exclude: ['src/**/*.{test,spec}.{ts,tsx}', 'src/test/**'],
       thresholds: {

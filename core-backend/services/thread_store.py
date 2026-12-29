@@ -262,22 +262,25 @@ def next_thread_version(scenario_name: str, ontology_name: str) -> str:
 
 
 def create_versioned_thread(*, title: str, scenario_name: str, ontology_name: str,
-                            ontology_refs: Optional[dict] = None) -> dict:
-    """扫描和保存共用跨进程锁，未导出文档的对话也占用版本号。"""
-    # 锁按本体隔离：不同本体的线程版本分配互不阻塞，同一本体保持串行
+                            ontology_refs: Optional[dict] = None,
+                            draft_refs: Optional[dict] = None) -> dict:
+    """扫描和保存共用跨进程锁，未导出文档的定稿也占用版本号。"""
+    # 锁按本体隔离：不同本体的定稿版本分配互不阻塞，同一本体保持串行
     threads_dir = fs_store.ensure_dir(threads_root(scenario_name, ontology_name))
     with fs_store.publication_lock(threads_dir):
         version = next_thread_version(scenario_name, ontology_name)
         return create_thread(title=title, scenario_name=scenario_name, ontology_name=ontology_name,
-                             version=version, ontology_refs=ontology_refs)
+                             version=version, ontology_refs=ontology_refs, draft_refs=draft_refs)
 
 
 def create_thread(*, title: str, scenario_name: str, ontology_name: str, version: str,
-                  ontology_refs: Optional[dict] = None) -> dict:
+                  ontology_refs: Optional[dict] = None,
+                  draft_refs: Optional[dict] = None) -> dict:
     """新建线程（校验入参 → 落盘 → 返回线程对象）。
 
     ``ontology_refs``（spec 010）：存量本体引用快照，由 ``services.ontology_refs.build_snapshot``
-    生成并已校验；为 ``None``/空时**不写该键**——保证未选引用时线程 JSON 与改动前逐字节一致。
+    生成并已校验；``draft_refs``（方案 B）：本体草稿参考快照，由 ``services.draft_refs.build_snapshot``
+    生成并已校验；二者为 ``None``/空时**不写对应键**——保证未选引用时线程 JSON 与改动前逐字节一致。
     """
     if not version:
         raise InvalidInputError("请提供版本号(version)")
@@ -300,6 +303,8 @@ def create_thread(*, title: str, scenario_name: str, ontology_name: str, version
     }
     if ontology_refs:
         thread["ontology_refs"] = ontology_refs
+    if draft_refs:
+        thread["draft_refs"] = draft_refs
     save_thread(thread)
     return thread
 

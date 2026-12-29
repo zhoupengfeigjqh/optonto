@@ -40,6 +40,20 @@ class ConflictError(DomainError):
         super().__init__(detail, 400)
 
 
+class PayloadTooLargeError(DomainError):
+    """上传内容超限（HTTP 413）：文件数量、单文件或总量超出上限。"""
+
+    def __init__(self, detail: Any = "上传内容超出大小限制"):
+        super().__init__(detail, 413)
+
+
+class UnprocessableError(DomainError):
+    """格式问题（HTTP 422）：文件格式不支持、内容无法解析等。"""
+
+    def __init__(self, detail: Any = "请求内容格式不正确"):
+        super().__init__(detail, 422)
+
+
 class ResourceConflictError(DomainError):
     """资源冲突（HTTP 409）。
 

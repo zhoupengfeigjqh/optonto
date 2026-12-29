@@ -77,3 +77,63 @@ export const precheckOntologyRefs = (refs: OntologyRefInput[]) =>
     method: 'POST',
     body: JSON.stringify({ refs }),
   });
+
+// ─── 本体草稿引用（方案 B：当前本体 AI 初稿，参考建议非硬约束） ──────────────────
+
+export interface DraftRefCounts {
+  concepts: number;
+  attributes: number;
+  relations: number;
+  constraints: number;
+  /** 草稿的原始 CQ 条数（一并引入，仅作建模目标参考） */
+  cqs: number;
+}
+
+export interface DraftRefCandidate {
+  run_id: string;
+  name: string;
+  display_name: string;
+  topic: string;
+  created_at: string;
+  status: string;
+  delivery_status: string | null;
+  delivery_label: string | null;
+  question_count: number;
+  parent_run_id: string | null;
+  referenceable: boolean;
+  skip_reason: string | null;
+}
+
+export interface DraftRefPrecheckResult {
+  allowed: boolean;
+  max_tokens: number;
+  token_estimate: number;
+  reason: string | null;
+  name: string;
+  display_name: string;
+  counts: DraftRefCounts;
+}
+
+/** 线程顶层定格的草稿参考快照（创建时生成，草稿后续变化不漂移） */
+export interface DraftRefSnapshot {
+  snapshot_at: string;
+  max_tokens: number;
+  token_estimate: number;
+  run_id: string;
+  name: string;
+  display_name: string;
+  created_at: string;
+  counts: DraftRefCounts;
+  prompt_text: string;
+}
+
+export const listDraftRefCandidates = (ontologyId: string) =>
+  request<{ candidates: DraftRefCandidate[] }>(
+    `/api/ontology-refs/draft-candidates?${new URLSearchParams({ ontology_id: ontologyId })}`,
+  );
+
+export const precheckDraftRef = (ontologyId: string, runId: string) =>
+  request<DraftRefPrecheckResult>('/api/ontology-refs/draft-precheck', {
+    method: 'POST',
+    body: JSON.stringify({ ontology_id: ontologyId, run_id: runId }),
+  });

@@ -18,6 +18,8 @@ vi.mock('@/api/client', () => ({
   deleteRound: vi.fn(),
   exportThread: vi.fn(),
   validateAnalysis: vi.fn(),
+  listOntologyRefCandidates: vi.fn(),
+  listDraftRefCandidates: vi.fn(),
 }));
 vi.mock('@/lib/markdown', () => ({ renderMarkdown: (text: string) => text }));
 
@@ -44,7 +46,7 @@ const okResponse = (stream: ReadableStream<Uint8Array>) => ({ ok: true, body: st
 function thread(over: Record<string, unknown> = {}) {
   return {
     id: 't1',
-    title: '需求对话',
+    title: '人机定稿',
     status: 'exploring',
     created_at: '',
     updated_at: '',
@@ -68,12 +70,13 @@ async function send(text: string) {
 
 beforeEach(() => {
   vi.mocked(api.getThread).mockResolvedValue(thread());
+  vi.mocked(api.listDraftRefCandidates).mockResolvedValue({ candidates: [] } as any);
 });
 
 describe('ConversationChat 上下文归档展示', () => {
   it('无 context 时不显示归档徽标', async () => {
     setup();
-    await screen.findByText('需求对话');
+    await screen.findByText('人机定稿');
     expect(screen.queryByText(/轮已归档/)).toBeNull();
   });
 
@@ -95,7 +98,7 @@ describe('ConversationChat 上下文归档展示', () => {
       context: { summary: '', covered_until: 0, archived_rounds: 0 },
     }));
     setup();
-    await screen.findByText('需求对话');
+    await screen.findByText('人机定稿');
     expect(screen.queryByText(/轮已归档/)).toBeNull();
   });
 });
@@ -105,7 +108,7 @@ describe('ConversationChat 压缩相关 SSE 事件', () => {
     const s = controlledStream();
     vi.mocked(api.chatStream).mockResolvedValue(okResponse(s.stream));
     setup();
-    await screen.findByText('需求对话');
+    await screen.findByText('人机定稿');
 
     await send('继续');
     s.push({ status: '正在整理更早的对话…', done: false });
@@ -123,7 +126,7 @@ describe('ConversationChat 压缩相关 SSE 事件', () => {
     const s = controlledStream();
     vi.mocked(api.chatStream).mockResolvedValue(okResponse(s.stream));
     setup();
-    await screen.findByText('需求对话');
+    await screen.findByText('人机定稿');
 
     await send('继续');
     s.push({ error: 'context length exceeded', done: false });
@@ -143,7 +146,7 @@ describe('ConversationChat 压缩相关 SSE 事件', () => {
     const s = controlledStream();
     vi.mocked(api.chatStream).mockResolvedValue(okResponse(s.stream));
     setup();
-    await screen.findByText('需求对话');
+    await screen.findByText('人机定稿');
 
     await send('继续');
     s.push({ status: '已归档前 31 轮对话', archived_rounds: 31, done: false });
@@ -218,5 +221,46 @@ describe('ConversationChat 删除对话轮次', () => {
     await screen.findByText('第二问');
     expect(screen.getByRole('button', { name: '删除第 1 轮对话' })).toBeDisabled();
     expect(screen.getByRole('button', { name: '删除第 2 轮对话' })).toBeEnabled();
+  });
+});
+
+describe('ConversationChat 本体草稿参考标签', () => {
+  const draftSnapshot = {
+    snapshot_at: new Date(2026, 11, 29, 14, 5).toISOString(),
+    max_tokens: 8000,
+    token_estimate: 512,
+    run_id: 'run-1',
+    name: '入库草稿',
+    display_name: '入库流程草稿',
+    created_at: '2026-12-01T02:03:00.000Z',
+    counts: { concepts: 2, attributes: 5, relations: 1, constraints: 1, cqs: 2 },
+    prompt_text: '=== 本体草稿参考（参考建议，非硬约束）===',
+  };
+
+  it('展示草稿名与快照时间；候选里已无该草稿时标注缺失', async () => {
+    vi.mocked(api.getThread).mockResolvedValue(thread({ draft_refs: draftSnapshot }));
+    vi.mocked(api.listDraftRefCandidates).mockResolvedValue({ candidates: [] } as any);
+    render(<ConversationChat threadId="t1" onBack={vi.fn()} ontologyId="oid-1" />);
+    expect(await screen.findByText('草稿：入库流程草稿')).toBeInTheDocument();
+    expect(screen.getByText(/快照 2026-12-29 14:05/)).toBeInTheDocument();
+    await waitFor(() => expect(api.listDraftRefCandidates).toHaveBeenCalledWith('oid-1'));
+    expect(await screen.findByText(/原草稿已不存在/)).toBeInTheDocument();
+  });
+
+  it('草稿仍在时不标注缺失；未传本体 id 时不做判定', async () => {
+    vi.mocked(api.getThread).mockResolvedValue(thread({ draft_refs: draftSnapshot }));
+    vi.mocked(api.listDraftRefCandidates).mockResolvedValue({
+      candidates: [{ run_id: 'run-1' }],
+    } as any);
+    const { unmount } = render(
+      <ConversationChat threadId="t1" onBack={vi.fn()} ontologyId="oid-1" />,
+    );
+    await waitFor(() => expect(api.listDraftRefCandidates).toHaveBeenCalledWith('oid-1'));
+    expect(screen.queryByText(/原草稿已不存在/)).toBeNull();
+    unmount();
+
+    render(<ConversationChat threadId="t1" onBack={vi.fn()} />);
+    expect(await screen.findByText('草稿：入库流程草稿')).toBeInTheDocument();
+    expect(screen.queryByText(/原草稿已不存在/)).toBeNull();
   });
 });

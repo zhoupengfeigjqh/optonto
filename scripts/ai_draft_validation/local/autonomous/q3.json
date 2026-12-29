@@ -1,0 +1,18 @@
+{
+  "model": "deepseek-flash",
+  "question": "供应商可以供应哪些原材料？原材料可以存放在哪些仓库？",
+  "rows": [
+    {
+      "source": "供应商",
+      "relation": "供应",
+      "target": "原材料",
+      "required": false
+    },
+    {
+      "source": "原材料",
+      "relation": "存放",
+      "target": "仓库",
+      "required": false
+    }
+  ]
+}

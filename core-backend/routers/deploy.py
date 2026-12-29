@@ -1,6 +1,6 @@
 """本体部署 API：版本合并预览 + 部署到 onto_market。
 
-版本语义：以对话创建时自动分配的版本号（.data.json 中的 version 字段）为准。
+版本语义：以定稿创建时自动分配的版本号（.data.json 中的 version 字段）为准。
 同一版本下的所有已生成 yaml（含 metadata.source_file 回退匹配到的）合并为该版本的完整本体。
 合并只发生在部署时的内存里，需求侧分片文件保持不动（单一事实来源）。
 
@@ -70,7 +70,7 @@ def merge_section_key(section: str, item):
 def _collect_version_docs(ontology_name: str, scenario: str = "") -> dict[str, list[dict]]:
     """扫描全部需求线程，收集指定本体下已生成 yaml 的文档，按版本分组。
 
-    版本号取自 thread .data.json 的 version 字段（对话创建时自动分配）。
+    版本号取自 thread .data.json 的 version 字段（定稿创建时自动分配）。
     返回 {版本: [{md, yaml, thread_id, thread_title}]}；yaml 匹配规则与
     list_requirements 一致（同名优先 + source_file 回退）。
     """

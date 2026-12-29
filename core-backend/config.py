@@ -34,7 +34,7 @@ DATABASE_DIR.mkdir(parents=True, exist_ok=True)
 
 # SQLite 已移除，元数据改用 meta.json 文件存储
 
-# ─── 上下文压缩（需求对话，2026-11-20 定稿） ──────────────────────────────────
+# ─── 上下文压缩（人机定稿，2026-11-20 定稿） ──────────────────────────────────
 # 不按"模型名义窗口"做预算：全量塞满会带来成本、延迟与长上下文信息衰减问题，
 # 因此只用轮数 / tokens 双阈值触发。全部可用环境变量覆盖（模型会换，禁止硬编码）。
 # 触发阈值：未压缩轮数超过 120，或估算 tokens（system + 摘要 + 未压原文）达到 200K
@@ -51,12 +51,15 @@ CONTEXT_SINGLE_MSG_MAX_TOKENS = _env_int("CONTEXT_SINGLE_MSG_MAX_TOKENS", 20_000
 # 摘要源对话上限：一次只归档能完整放入预算的轮次
 CONTEXT_SUMMARY_SOURCE_MAX_TOKENS = _env_int("CONTEXT_SUMMARY_SOURCE_MAX_TOKENS", 120_000)
 
-# ─── 存量本体引用（需求对话新建时选择要复用的本体，spec 010） ──────────────────
+# ─── 存量本体引用（人机定稿新建时选择要复用的本体，spec 010） ──────────────────
 # 注入上限：引用段拼进 system prompt 的体量上限。与 CONTEXT_SINGLE_MSG_MAX_TOKENS 同量级；
 # 判定与注入共用 context_compactor.estimate_tokens，不存在第二套度量。
 ONTOLOGY_REF_MAX_TOKENS = _env_int("ONTOLOGY_REF_MAX_TOKENS", 20_000)
 # 单次引用数量上限：防手滑全选的前置闸门，不替代体量校验
 ONTOLOGY_REF_MAX_COUNT = _env_int("ONTOLOGY_REF_MAX_COUNT", 20)
+# ─── 本体草稿引用（人机定稿新建时可选引用当前本体的 AI 初稿，方案 B） ──────────────
+# 草稿是未部署的参考建议（非硬约束）；提取内容注入 system prompt 的体量上限
+ONTOLOGY_DRAFT_REF_MAX_TOKENS = _env_int("ONTOLOGY_DRAFT_REF_MAX_TOKENS", 8_000)
 
 # LLM 调用参数（此前未设置，输出上限缺失会导致生成本体时 YAML 被截断）
 LLM_MAX_TOKENS_CHAT = _env_int("LLM_MAX_TOKENS_CHAT", 16_384)

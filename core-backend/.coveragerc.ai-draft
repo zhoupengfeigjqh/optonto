@@ -1,0 +1,29 @@
+# AI 初稿后端覆盖率门禁（章程 III：核心逻辑覆盖率 ≥80%，新增核心模块进 include 白名单）。
+# 与存量 .coveragerc（数据库配置特性 4 模块）分开：include 只统计本次新增的
+# AI 初稿 core 模块，避免与存量门禁互相稀释或互相影响。
+# 用法（在 core-backend 目录）：
+#   COVERAGE_RCFILE=.coveragerc.ai-draft python -m coverage run -m pytest tests/test_ai_draft.py
+#   COVERAGE_RCFILE=.coveragerc.ai-draft python -m coverage report --fail-under=80
+# 共享契约 ai-draft/contract.py 两侧同源，单独由引擎侧测试与两侧契约测试覆盖。
+[run]
+include =
+    */routers/ai_draft.py
+    */services/ai_draft.py
+    */services/ai_draft_local.py
+    */services/ai_draft_payload.py
+    */services/ai_draft_queue.py
+    */services/ai_draft_views.py
+    */services/draft_contract.py
+    */services/draft_engine_client.py
+    */services/draft_inputs.py
+    */services/draft_model.py
+    */services/draft_store.py
+branch = True
+
+[report]
+fail_under = 80
+skip_empty = True
+exclude_lines =
+    pragma: no cover
+    if TYPE_CHECKING:
+    raise NotImplementedError

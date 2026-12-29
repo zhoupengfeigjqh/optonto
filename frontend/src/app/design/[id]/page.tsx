@@ -60,6 +60,7 @@ function Workspace({ ontologyId }: { ontologyId: string }) {
     if (extra?.expand !== undefined) setExpandedSection(extra.expand);
     if (extra?.thread !== undefined) setThreadParam(extra.thread);
     const params = new URLSearchParams(window.location.search);
+    if (extra?.thread === null) params.delete('thread');
     params.set('section', section);
     params.set('tab', tab);
     window.history.replaceState(null, '', `${window.location.pathname}?${params}`);
@@ -90,7 +91,7 @@ function Workspace({ ontologyId }: { ontologyId: string }) {
       try {
         const onto = await getOntology(ontologyId);
         if (cancelled) return;
-        const buildTab = section === 'requirements' && ['requirements', 'requirement-summary', 'deployment'].includes(tabKey);
+        const buildTab = section === 'requirements' && ['ai-draft', 'requirements', 'requirement-summary', 'deployment'].includes(tabKey);
         if (!hasVersion(onto) && !buildTab && section !== 'data-engine') {
           navigateTo('requirements', 'requirements', { expand: 'requirements' });
         } else {
@@ -195,13 +196,23 @@ function Workspace({ ontologyId }: { ontologyId: string }) {
               <div className="ml-4 mt-1 space-y-0.5">
                 <button
                   className={`w-full text-left px-3 py-1.5 rounded-lg text-sm transition-colors flex items-center gap-2 ${
+                    activeTab === 'ai-draft'
+                      ? 'text-accent-blue bg-accent-blue/5'
+                      : 'text-text-muted hover:text-text-secondary'
+                  }`}
+                  onClick={() => { navigateTo('requirements', 'ai-draft', { thread: null }); }}
+                >
+                  <span>AI 初稿</span>
+                </button>
+                <button
+                  className={`w-full text-left px-3 py-1.5 rounded-lg text-sm transition-colors flex items-center gap-2 ${
                     activeTab === 'requirements'
                       ? 'text-accent-blue bg-accent-blue/5'
                       : 'text-text-muted hover:text-text-secondary'
                   }`}
                   onClick={() => { navigateTo('requirements', 'requirements'); }}
                 >
-                  <span>需求对话</span>
+                  <span>人机定稿</span>
                 </button>
                 <button
                   className={`w-full text-left px-3 py-1.5 rounded-lg text-sm transition-colors flex items-center gap-2 ${
@@ -450,7 +461,7 @@ function Workspace({ ontologyId }: { ontologyId: string }) {
             {activeSection === 'design'
               ? DESIGN_TABS.find(t => t.key === activeTab)?.label
               : activeSection === 'requirements'
-              ? activeTab === 'requirements' ? '需求对话' : activeTab === 'requirement-summary' ? '需求汇总' : '本体部署'
+              ? activeTab === 'requirements' ? '人机定稿' : activeTab === 'requirement-summary' ? '需求汇总' : '本体部署'
               : activeSection === 'security'
               ? '权限控制'
               : activeSection === 'data-engine'

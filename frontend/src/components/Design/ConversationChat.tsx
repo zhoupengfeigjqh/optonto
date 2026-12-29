@@ -6,21 +6,24 @@ import { Button, Input, Modal, message, Space, Spin, Switch, Tooltip } from 'ant
 import { ArrowLeftOutlined, SendOutlined, ClearOutlined, RobotOutlined, UserOutlined, FileTextOutlined, FileSearchOutlined, CheckCircleFilled, CheckCircleOutlined, AuditOutlined, HistoryOutlined, DeleteOutlined } from '@ant-design/icons';
 import {
   getThread, chatStream, clearChat, deleteRound, exportThread, validateAnalysis, ThreadMessage,
-  listOntologyRefCandidates, type OntologyRefSnapshot,
+  listOntologyRefCandidates, listDraftRefCandidates,
+  type OntologyRefSnapshot, type DraftRefSnapshot,
 } from '@/api/client';
 import { renderMarkdown } from '@/lib/markdown';
 import OntologyRefTags from './OntologyRefTags';
+import OntologyDraftRefTags from './OntologyDraftRefTags';
 import { refIdentityKey } from './conversation-ontology-refs';
 import { isArchivedRound, isDeletedMessage, messageRounds, type MessageRound } from './conversation-rounds';
 
 interface Props {
   threadId: string;
   onBack: () => void;
+  ontologyId?: string;
   scenarioName?: string;
   ontologyName?: string;
 }
 
-export default function ConversationChat({ threadId, onBack, scenarioName, ontologyName }: Props) {
+export default function ConversationChat({ threadId, onBack, ontologyId, scenarioName, ontologyName }: Props) {
   const formId = useId();
   const [messages, setMessages] = useState<ThreadMessage[]>([]);
   const [input, setInput] = useState('');
@@ -52,6 +55,10 @@ export default function ConversationChat({ threadId, onBack, scenarioName, ontol
   const [refSnapshot, setRefSnapshot] = useState<OntologyRefSnapshot | null>(null);
   // 当前仍存在的本体身份 key（用于标注「原本体已不存在」）；加载失败则不做判定
   const [refCandidateKeys, setRefCandidateKeys] = useState<Set<string> | undefined>(undefined);
+  // 本体草稿参考快照（方案 B）：创建时定格，草稿后续改名/删除不影响本定稿
+  const [draftSnapshot, setDraftSnapshot] = useState<DraftRefSnapshot | null>(null);
+  // 当前本体的草稿 run_id 集合（用于标注「原草稿已不存在」）；加载失败或未传本体 id 则不做判定
+  const [draftCandidateRunIds, setDraftCandidateRunIds] = useState<Set<string> | undefined>(undefined);
 
   const applyArchive = (ctx?: { summary?: string; covered_until?: number; archived_rounds?: number; summary_tokens?: number } | null) => {
     const coveredUntil = ctx?.covered_until || 0;
@@ -79,6 +86,18 @@ export default function ConversationChat({ threadId, onBack, scenarioName, ontol
         listOntologyRefCandidates()
           .then((res) => setRefCandidateKeys(new Set(res.candidates.map(refIdentityKey))))
           .catch(() => setRefCandidateKeys(undefined));
+      }
+      const draft = thread.draft_refs ?? null;
+      setDraftSnapshot(draft);
+      if (draft) {
+        if (ontologyId) {
+          // 非阻塞：候选清单仅用于标注「原草稿已不存在」，失败就不做判定
+          listDraftRefCandidates(ontologyId)
+            .then((res) => setDraftCandidateRunIds(new Set(res.candidates.map(c => c.run_id))))
+            .catch(() => setDraftCandidateRunIds(undefined));
+        } else {
+          setDraftCandidateRunIds(undefined);
+        }
       }
     } catch (e) {
       message.error('加载对话失败: ' + errorMessage(e));
@@ -369,10 +388,11 @@ export default function ConversationChat({ threadId, onBack, scenarioName, ontol
       {/* Header */}
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-3">
-          <Button aria-label="返回对话列表" type="text" icon={<ArrowLeftOutlined />} onClick={onBack} className="text-text-muted hover:text-text-primary" />
-          <h3 className="text-base font-semibold text-text-primary truncate max-w-md">{title || '新对话'}</h3>
+          <Button aria-label="返回定稿列表" type="text" icon={<ArrowLeftOutlined />} onClick={onBack} className="text-text-muted hover:text-text-primary" />
+          <h3 className="text-base font-semibold text-text-primary truncate max-w-md">{title || '新定稿'}</h3>
           {version && <span className="text-sm text-text-secondary">{version}</span>}
           {refSnapshot && <OntologyRefTags snapshot={refSnapshot} candidateKeys={refCandidateKeys} />}
+          {draftSnapshot && <OntologyDraftRefTags snapshot={draftSnapshot} candidateRunIds={draftCandidateRunIds} />}
           {archived && (
             <Tooltip title="早期对话已压缩为摘要注入上下文，原文仍完整保留，可正常导出与验证">
               <button
@@ -408,8 +428,8 @@ export default function ConversationChat({ threadId, onBack, scenarioName, ontol
         {visibleCount === 0 ? (
           <div className="flex flex-col items-center justify-center h-48 text-text-muted">
             <RobotOutlined style={{ fontSize: 48, marginBottom: 16 }} />
-            <p className="text-sm">开始一段新的需求探索对话</p>
-            <p className="text-xs mt-1">输入您的问题或需求描述，如DB schema、API 文档和业务需求等，AI 将协助您梳理</p>
+            <p className="text-sm">开始一段新的人机协同定稿</p>
+            <p className="text-xs mt-1">输入您的问题或需求描述，如 DB schema、API 文档和业务需求等，AI 将协助您逐阶段确认并定稿</p>
           </div>
         ) : messagesContent}
         {statusText && (
@@ -524,7 +544,7 @@ export default function ConversationChat({ threadId, onBack, scenarioName, ontol
 
       {/* Validation result modal */}
       <Modal
-        title="需求分析验证结果"
+        title="定稿验证结果"
         open={showValidateModal}
         onCancel={() => setShowValidateModal(false)}
         footer={<Button onClick={() => setShowValidateModal(false)}>关闭</Button>}

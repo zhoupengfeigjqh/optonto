@@ -1,0 +1,25 @@
+{
+  "relations": [
+    [
+      "订单",
+      "产生",
+      "排产任务",
+      true
+    ]
+  ],
+  "hermit": {
+    "minimumOne": [
+      true
+    ],
+    "status": "ok"
+  },
+  "themis": [
+    "C1 type Class",
+    "C2 type Class"
+  ],
+  "findings": {
+    "P13-N": 1,
+    "P08-A": 2,
+    "P10": 1
+  }
+}

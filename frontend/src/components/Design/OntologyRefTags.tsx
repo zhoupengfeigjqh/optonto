@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * 对话 Header 的存量本体引用标签组（spec 010）。
+ * 人机定稿 Header 的存量本体引用标签组（spec 010）。
  *
  * 单独成组件的两个原因：
  * 1. `ConversationChat.tsx` 已接近 500 行硬上限（章程 I），不得再往父组件堆 JSX；
@@ -32,7 +32,7 @@ export default function OntologyRefTags({ snapshot, candidateKeys }: Props) {
           <Tooltip
             key={key}
             title={isMissing
-              ? '原本体已不存在；本对话仍按创建时的快照生效，内容不会缺失'
+              ? '原本体已不存在；本定稿仍按创建时的快照生效，内容不会缺失'
               : `概念 ${ref.counts.concepts} / 函数 ${ref.counts.functions} / 行为 ${ref.counts.behaviors}`}
           >
             <Tag color={isMissing ? undefined : 'blue'} style={isMissing ? { opacity: 0.55 } : undefined}>

@@ -6,7 +6,7 @@ import { Button, Table, Modal, message, Space, Tag, Input, Spin, Select, Alert }
 import { PlusOutlined, DeleteOutlined, MessageOutlined, EditOutlined, CheckOutlined, CloseOutlined } from '@ant-design/icons';
 import {
   getThreads, getNextThreadVersion, createThread, deleteThread, updateThread, ThreadSummary,
-  listOntologyRefCandidates, precheckOntologyRefs,
+  listOntologyRefCandidates, precheckOntologyRefs, listDraftRefCandidates, precheckDraftRef,
 } from '@/api/client';
 import ConversationChat from './ConversationChat';
 import {
@@ -14,10 +14,21 @@ import {
   clampSelection, groupConflicts, toRefInputs, toSelectOptions,
   type ConflictGroup, type RefSelectOption,
 } from './conversation-ontology-refs';
+import {
+  DRAFT_REF_EMPTY_TEXT, DRAFT_REF_HINT_TEXT, DRAFT_REF_LOAD_FAILED_TEXT,
+  formatDraftSnapshotTime, toDraftSelectOptions, type DraftSelectOption,
+} from './conversation-draft-refs';
+import type { DraftRefPrecheckResult } from '@/api/ontology-refs';
 
-interface Props { activeTab?: string; initialThreadId?: string | null; scenarioName?: string; ontologyName?: string; }
+interface Props {
+  activeTab?: string;
+  initialThreadId?: string | null;
+  ontologyId?: string;
+  scenarioName?: string;
+  ontologyName?: string;
+}
 
-export default function ConversationManager({ activeTab, initialThreadId, scenarioName, ontologyName }: Props) {
+export default function ConversationManager({ activeTab, initialThreadId, ontologyId, scenarioName, ontologyName }: Props) {
   const formId = useId();
   const [threads, setThreads] = useState<ThreadSummary[]>([]);
   const [loading, setLoading] = useState(false);
@@ -36,6 +47,16 @@ export default function ConversationManager({ activeTab, initialThreadId, scenar
   const [prechecking, setPrechecking] = useState(false);
   const [conflictGroups, setConflictGroups] = useState<ConflictGroup[] | null>(null);
   const [refTokens, setRefTokens] = useState<{ estimate: number; max: number; allowed: boolean } | null>(null);
+
+  // ─── 本体草稿参考（方案 B：当前本体 AI 初稿，参考建议非硬约束） ────────────
+  const [draftOptions, setDraftOptions] = useState<DraftSelectOption[]>([]);
+  const [draftLoading, setDraftLoading] = useState(false);
+  const [draftLoaded, setDraftLoaded] = useState(false);
+  const [draftLoadFailed, setDraftLoadFailed] = useState(false);
+  const [selectedDraft, setSelectedDraft] = useState<string | undefined>(undefined);
+  const [draftPrecheck, setDraftPrecheck] = useState<DraftRefPrecheckResult | null>(null);
+  const [draftPrechecking, setDraftPrechecking] = useState(false);
+  const [draftPrecheckError, setDraftPrecheckError] = useState('');
 
   const load = async () => {
     setLoading(true);
@@ -91,41 +112,106 @@ export default function ConversationManager({ activeTab, initialThreadId, scenar
     return () => { cancelled = true; };
   }, [showVersionModal, scenarioName, ontologyName]);
 
+  // 打开新建弹窗时拉当前本体的 AI 初稿草稿候选：未指定本体或加载失败均不阻断创建
+  useEffect(() => {
+    if (!showVersionModal || !ontologyId) return;
+    let cancelled = false;
+    setDraftLoading(true);
+    setDraftLoaded(false);
+    setDraftLoadFailed(false);
+    listDraftRefCandidates(ontologyId)
+      .then((res) => {
+        if (cancelled) return;
+        setDraftOptions(toDraftSelectOptions(res.candidates));
+      })
+      .catch((e: unknown) => {
+        if (cancelled) return;
+        setDraftOptions([]);
+        setDraftLoadFailed(true);
+        message.error(`${DRAFT_REF_LOAD_FAILED_TEXT}: ${errorMessage(e)}`);
+      })
+      .finally(() => {
+        if (cancelled) return;
+        setDraftLoading(false);
+        setDraftLoaded(true);
+      });
+    return () => { cancelled = true; };
+  }, [showVersionModal, ontologyId]);
+
+  // 选中草稿即预检，提前给出体量提示；创建时仍会重新预检作为权威判定
+  useEffect(() => {
+    if (!showVersionModal || !ontologyId || !selectedDraft) {
+      setDraftPrecheck(null);
+      setDraftPrecheckError('');
+      return;
+    }
+    let cancelled = false;
+    setDraftPrechecking(true);
+    setDraftPrecheck(null);
+    setDraftPrecheckError('');
+    precheckDraftRef(ontologyId, selectedDraft)
+      .then((res) => { if (!cancelled) setDraftPrecheck(res); })
+      .catch((e: unknown) => { if (!cancelled) setDraftPrecheckError(errorMessage(e)); })
+      .finally(() => { if (!cancelled) setDraftPrechecking(false); });
+    return () => { cancelled = true; };
+  }, [showVersionModal, ontologyId, selectedDraft]);
+
   const handleNew = () => {
     setPreview(null);
     setSelectedRefs([]);
     setConflictGroups(null);
     setRefTokens(null);
+    setSelectedDraft(undefined);
+    setDraftPrecheck(null);
+    setDraftPrecheckError('');
     setShowVersionModal(true);
   };
 
   const doCreate = async () => {
     const refs = toRefInputs(selectedRefs);
+    const draftRef = ontologyId && selectedDraft
+      ? { ontology_id: ontologyId, run_id: selectedDraft }
+      : undefined;
     setShowVersionModal(false);
     setConflictGroups(null);
     setCreating(true);
     try {
       const thread = await createThread(
-        '新对话', scenarioName || '', ontologyName || '',
-        refs.length ? refs : undefined,
+        '新定稿', scenarioName || '', ontologyName || '',
+        refs.length ? refs : undefined, draftRef,
       );
-      message.success(thread.version ? `对话已创建，版本号为 ${thread.version}` : '对话已创建');
+      message.success(thread.version ? `定稿已创建，版本号为 ${thread.version}` : '定稿已创建');
       setActiveThreadId(thread.id);
     } catch (e) { message.error('创建失败: ' + errorMessage(e)); } finally { setCreating(false); }
   };
 
   /**
-   * 预检 → 分支（spec 010 US3）：
+   * 预检 → 分支（spec 010 US3 + 方案 B 草稿参考）：
+   * - 草稿超限：阻断并给出可操作提示，保持弹窗打开；
    * - 超限：阻断并给出可操作提示，保持弹窗打开；
    * - 有冲突：弹第二层 Modal，取消后**保留**已选状态；
    * - 无冲突：直接创建。
    * 预检期间必须有加载态，禁止静默等待（章程 IV 三态）。
    */
   const handleConfirmNew = async () => {
-    if (selectedRefs.length === 0) { await doCreate(); return; }
-
     setPrechecking(true);
     try {
+      if (selectedDraft) {
+        if (!ontologyId) { message.error('缺少本体标识，无法引用草稿'); return; }
+        setDraftPrechecking(true);
+        try {
+          const draft = await precheckDraftRef(ontologyId, selectedDraft);
+          setDraftPrecheck(draft);
+          if (!draft.allowed) {
+            message.error(draft.reason || '草稿参考内容超出限制，请改选其他草稿');
+            return;
+          }
+        } finally {
+          setDraftPrechecking(false);
+        }
+      }
+      if (selectedRefs.length === 0) { await doCreate(); return; }
+
       const result = await precheckOntologyRefs(toRefInputs(selectedRefs));
       setRefTokens({ estimate: result.token_estimate, max: result.max_tokens, allowed: result.allowed });
       if (!result.allowed) {
@@ -177,20 +263,20 @@ export default function ConversationManager({ activeTab, initialThreadId, scenar
   );
 
   if (activeThreadId) {
-    return <ConversationChat threadId={activeThreadId} onBack={() => { setActiveThreadId(null); load(); }} scenarioName={scenarioName} ontologyName={ontologyName} />;
+    return <ConversationChat threadId={activeThreadId} ontologyId={ontologyId} onBack={() => { setActiveThreadId(null); load(); }} scenarioName={scenarioName} ontologyName={ontologyName} />;
   }
 
   const columns = [
     {
-      title: '会话标题', dataIndex: 'title', key: 'title',
+      title: '定稿标题', dataIndex: 'title', key: 'title',
       render: (v: string, r: ThreadSummary) => {
         if (editingTitle === r.id) {
           return (
             <Space.Compact style={{ width: '100%' }}>
-              <Input aria-label="对话标题" size="small" value={editValue} onChange={e => setEditValue(e.target.value)}
+              <Input aria-label="定稿标题" size="small" value={editValue} onChange={e => setEditValue(e.target.value)}
                 onPressEnter={() => handleRename(r.id)}
                 className="bg-dark-bg border-dark-border text-text-primary" autoFocus />
-              <Button type="link" size="small" aria-label="保存对话标题" icon={<CheckOutlined />} onClick={() => handleRename(r.id)}
+              <Button type="link" size="small" aria-label="保存定稿标题" icon={<CheckOutlined />} onClick={() => handleRename(r.id)}
                 style={{ color: '#10b981', height: 24, width: 24 }} />
               <Button type="link" size="small" aria-label="取消编辑标题" icon={<CloseOutlined />} onClick={handleCancelEdit}
                 style={{ color: '#ef4444', height: 24, width: 24 }} />
@@ -200,7 +286,7 @@ export default function ConversationManager({ activeTab, initialThreadId, scenar
         return (
           <button type="button" className="text-left text-text-primary hover:text-accent-blue focus-visible:ring-2 focus-visible:ring-blue-400"
             onClick={() => setActiveThreadId(r.id)}>
-            {v || '未命名对话'}
+            {v || '未命名定稿'}
           </button>
         );
       },
@@ -216,10 +302,10 @@ export default function ConversationManager({ activeTab, initialThreadId, scenar
       title: '操作', key: 'actions', width: 180,
       render: (_: unknown, r: ThreadSummary) => (
         <Space>
-          <Button type="link" size="small" icon={<MessageOutlined />} onClick={() => setActiveThreadId(r.id)}>对话</Button>
+          <Button type="link" size="small" icon={<MessageOutlined />} onClick={() => setActiveThreadId(r.id)}>定稿</Button>
           <Button type="link" size="small" icon={<EditOutlined />}
             onClick={() => { setEditingTitle(r.id); setEditValue(r.title); }}>编辑</Button>
-          <Button type="link" size="small" danger aria-label="删除对话" icon={<DeleteOutlined />} onClick={() => handleDelete(r.id)} />
+          <Button type="link" size="small" danger aria-label="删除定稿" icon={<DeleteOutlined />} onClick={() => handleDelete(r.id)} />
         </Space>
       ),
     },
@@ -228,10 +314,10 @@ export default function ConversationManager({ activeTab, initialThreadId, scenar
   return (
     <div>
       <div className="flex items-center justify-between mb-4">
-        <h3 className="text-base font-semibold text-text-primary">对话管理</h3>
-        <Button type="primary" icon={<PlusOutlined />} onClick={handleNew}>新建对话</Button>
+        <h3 className="text-base font-semibold text-text-primary">定稿管理</h3>
+        <Button type="primary" icon={<PlusOutlined />} onClick={handleNew}>新建定稿</Button>
       </div>
-      <p className="text-text-muted text-xs mb-3">管理和查看所有需求探索对话。点击「对话」或「会话标题」进入聊天，点击「新建对话」开始新的探索。通过对话探索，你可以对需求进行智能评估验证，并生成需求文档</p>
+      <p className="text-text-muted text-xs mb-3">管理和查看所有人机定稿会话。点击「定稿」或「定稿标题」进入定稿，点击「新建定稿」开始新一轮人机协同定稿。通过逐阶段确认与定稿，你可以对需求进行智能评估验证，并生成需求文档</p>
       <Table
         dataSource={threads}
         columns={columns}
@@ -241,9 +327,9 @@ export default function ConversationManager({ activeTab, initialThreadId, scenar
         className="bg-transparent"
       />
 
-      {/* Version + 引用存量本体 modal for new conversation */}
+      {/* Version + 引用存量本体 modal for new finalization */}
       <Modal
-        title="新建对话"
+        title="新建定稿"
         open={showVersionModal}
         onOk={handleConfirmNew}
         onCancel={() => { if (!prechecking) setShowVersionModal(false); }}
@@ -307,6 +393,60 @@ export default function ConversationManager({ activeTab, initialThreadId, scenar
             <p className="text-text-muted text-xs mt-1">{REF_EMPTY_TEXT}</p>
           )}
         </div>
+
+        {ontologyId && (
+          <div className="pb-1 mt-4">
+            <label htmlFor={formId + "-draft"} className="text-text-secondary text-sm block mb-2">引用 AI 初稿草稿（可选）</label>
+            <Select
+              id={formId + "-draft"}
+              allowClear
+              style={{ width: '100%' }}
+              aria-label="引用 AI 初稿草稿"
+              placeholder={draftLoading ? '正在加载…' : '不选则不引用草稿'}
+              loading={draftLoading}
+              disabled={draftLoading}
+              value={selectedDraft}
+              onChange={(value?: string) => setSelectedDraft(value)}
+              options={draftOptions}
+              optionRender={(option) => {
+                const data = option.data as DraftSelectOption;
+                const secondary = data.disabled
+                  ? data.reason
+                  : [
+                    data.delivery_label ? `交付状态：${data.delivery_label}` : '',
+                    data.created_at ? `创建于 ${formatDraftSnapshotTime(data.created_at)}` : '',
+                    `问答 ${data.question_count} 条`,
+                  ].filter(Boolean).join(' · ');
+                return (
+                  <div className="py-0.5">
+                    <div className="text-text-primary text-sm">{data.label}</div>
+                    <div className="text-text-muted text-xs">{secondary}</div>
+                  </div>
+                );
+              }}
+            />
+            <p className="text-text-muted text-xs mt-2">{DRAFT_REF_HINT_TEXT}</p>
+            {draftLoaded && !draftLoading && !draftLoadFailed && draftOptions.length === 0 && (
+              <p className="text-text-muted text-xs mt-1">{DRAFT_REF_EMPTY_TEXT}</p>
+            )}
+            {draftLoadFailed && !draftLoading && (
+              <p className="text-text-muted text-xs mt-1">{DRAFT_REF_LOAD_FAILED_TEXT}</p>
+            )}
+            {selectedDraft && draftPrechecking && (
+              <p role="status" className="text-text-muted text-xs mt-1">正在预检草稿参考内容…</p>
+            )}
+            {selectedDraft && !draftPrechecking && draftPrecheck && (
+              <p className={draftPrecheck.allowed ? 'text-text-muted text-xs mt-1' : 'text-red-400 text-xs mt-1'}>
+                {draftPrecheck.allowed
+                  ? `草稿参考内容约 ${draftPrecheck.token_estimate} / ${draftPrecheck.max_tokens} tokens（概念 ${draftPrecheck.counts.concepts} / 属性 ${draftPrecheck.counts.attributes} / 关系 ${draftPrecheck.counts.relations} / 约束 ${draftPrecheck.counts.constraints} / 原始 CQ ${draftPrecheck.counts.cqs}）`
+                  : (draftPrecheck.reason || `草稿参考内容约 ${draftPrecheck.token_estimate} tokens，超过上限 ${draftPrecheck.max_tokens}`)}
+              </p>
+            )}
+            {selectedDraft && !draftPrechecking && draftPrecheckError && (
+              <p role="alert" className="text-red-400 text-xs mt-1">草稿预检失败：{draftPrecheckError}</p>
+            )}
+          </div>
+        )}
       </Modal>
 
       {/* 冲突确认：第二层 Modal，取消后不关闭新建弹窗、不丢已选状态 */}
@@ -353,7 +493,7 @@ export default function ConversationManager({ activeTab, initialThreadId, scenar
 
       {/* Creating modal */}
       <Modal
-        title="创建对话"
+        title="创建定稿"
         open={creating}
         footer={null}
         closable={false}
@@ -362,7 +502,7 @@ export default function ConversationManager({ activeTab, initialThreadId, scenar
       >
         <div className="flex flex-col items-center py-6 gap-3">
           <Spin size="large" />
-          <p className="text-text-secondary text-sm">正在创建对话...</p>
+          <p className="text-text-secondary text-sm">正在创建定稿...</p>
         </div>
       </Modal>
     </div>

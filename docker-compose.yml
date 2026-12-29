@@ -76,6 +76,53 @@ services:
       - DATA_ENGINE_EXECUTOR_URL=http://optonto-data-engine-executor:8005
       - ONTOLOGY_FUNCTION_EXECUTOR_URL=http://optonto-ontology-function-executor:8006
       - COMMON_FUNCTION_MCP_URL=http://optonto-common-function-mcp:8007
+      # AI 初稿引擎（仅内网访问，不发布端口；ollama 地址与模型写在 config/.env：
+      # AI_DRAFT_OLLAMA_URL / AI_DRAFT_OLLAMA_MODEL，两者齐全才显示，不在此处留空覆盖）
+      - AI_DRAFT_URL=http://optonto-ai-draft:8010
+    networks:
+      - optonto-net
+
+  # ─── AI 初稿引擎（八阶段工作流，仅 core 经内网 HTTP 访问，不发布宿主端口）──
+  # 工作区（status.json/events.jsonl/产物）独立卷持久化，供引擎重启后恢复；
+  # core 归档至本体 ai_drafts/，引擎不接触 .data 与部署文件。
+  # 本地断网检查：OOPS! 走 optonto-oops 执行单元，HermiT/Themis 用本地离线镜像
+  # （先由 scripts/ai_draft_validation/local/build.py 构建 optonto-themis:offline /
+  # optonto-oops:offline），引擎经挂载的 docker.sock 启动一次性断网容器。
+  optonto-ai-draft:
+    build:
+      context: .
+      dockerfile: ai-draft/Dockerfile
+    image: optonto-ai-draft
+    container_name: optonto-ai-draft
+    volumes:
+      - ai_draft_workspace:/workspace
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      - PYTHONUNBUFFERED=1
+      - TZ=Asia/Shanghai
+      - AI_DRAFT_WORKSPACE=/workspace
+      - AI_DRAFT_OOPS_URL=http://optonto-oops:8011
+      - AI_DRAFT_OOPS_IMAGE=${AI_DRAFT_OOPS_IMAGE:-optonto-oops:offline}
+      - AI_DRAFT_THEMIS_IMAGE=${AI_DRAFT_THEMIS_IMAGE:-optonto-themis:offline}
+    depends_on:
+      - optonto-oops
+    networks:
+      - optonto-net
+
+  # ─── AI 初稿隔离 OOPS! 执行单元（仅 ai-draft 引擎内网访问；无公网接口、无宿主端口）──
+  # 只接受规则白名单内的扫描请求，在断网一次性容器中运行 optonto-oops:offline。
+  optonto-oops:
+    build:
+      context: .
+      dockerfile: ai-draft/oops/Dockerfile
+    image: optonto-oops
+    container_name: optonto-oops
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      - PYTHONUNBUFFERED=1
+      - TZ=Asia/Shanghai
+      - AI_DRAFT_OOPS_IMAGE=${AI_DRAFT_OOPS_IMAGE:-optonto-oops:offline}
     networks:
       - optonto-net
 
@@ -189,3 +236,4 @@ services:
 
 volumes:
   mysql_data:
+  ai_draft_workspace:

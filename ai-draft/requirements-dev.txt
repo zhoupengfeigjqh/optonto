@@ -1,0 +1,9 @@
+# 开发期依赖（不参与镜像构建；ai-draft/Dockerfile 只装 requirements.txt）
+#
+# pytest：引擎测试套件（app/test_*.py、oops/test_server.py）的既有运行器；
+# coverage：章程 III「核心模块覆盖率 ≥80% 且门禁有配置文件与阈值」。
+# 用法（在 ai-draft 目录）：
+#   python -m coverage run -m pytest app oops
+#   python -m coverage report --fail-under=80
+pytest==8.3.4
+coverage==7.6.9

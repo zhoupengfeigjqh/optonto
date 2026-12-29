@@ -1,5 +1,6 @@
 FROM python:3.12-slim
 
+COPY --from=docker:29-cli /usr/local/bin/docker /usr/local/bin/docker
 WORKDIR /app
 
 # Install system deps
@@ -16,6 +17,9 @@ COPY core-backend/ ./backend/
 
 # mcp-shared：动态发布面复用其 tool_contract（约束编译的唯一权威实现，见 services/mcp_contract_bridge.py）
 COPY mcp-shared /app/mcp-shared
+
+# AI 初稿跨服务共享契约（唯一权威定义 ai-draft/contract.py；core 的 services/draft_contract.py 从 /app/ai-draft/contract.py 加载）
+COPY ai-draft/contract.py /app/ai-draft/contract.py
 
 # Create data directories
 RUN mkdir -p onto_market config

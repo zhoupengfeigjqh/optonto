@@ -32,6 +32,14 @@ def publication_lock(directory: Path) -> FileLock:
     return FileLock(directory / ".publication.lock", timeout=10, is_singleton=True)
 
 
+def file_size(path: Path) -> Optional[int]:
+    """读取文件字节数，不加载文件正文。"""
+    try:
+        return path.stat().st_size
+    except FileNotFoundError:
+        return None
+
+
 def exists(path: Path) -> bool:
     return path.exists()
 
@@ -75,6 +83,13 @@ def read_text_if_exists(path: Path) -> Optional[str]:
 def write_text(path: Path, content: str) -> None:
     """原子写入文本（自动创建父目录）。"""
     _atomic_write(path, content)
+
+
+def append_text(path: Path, content: str) -> None:
+    """追加写入文本（用于单调递增的事件日志；自动创建父目录）。"""
+    ensure_dir(path.parent)
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(content)
 
 
 # ─── JSON ─────────────────────────────────────────────────────────────────────

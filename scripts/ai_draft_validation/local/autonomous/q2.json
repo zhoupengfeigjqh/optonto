@@ -1,0 +1,12 @@
+{
+  "model": "deepseek-flash",
+  "question": "每张订单必须至少产生一个排产任务。订单产生哪些排产任务？",
+  "rows": [
+    {
+      "source": "订单",
+      "relation": "产生",
+      "target": "排产任务",
+      "required": true
+    }
+  ]
+}

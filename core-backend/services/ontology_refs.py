@@ -161,7 +161,7 @@ def render_prompt_text(entries: list[dict], snapshot_at: str) -> str:
         return ""
     lines = [
         f"\n\n{SECTION_HEAD}",
-        f"本次对话引用了 {len(entries)} 个存量本体，其概念、属性、函数、行为的命名是**既有约定**，"
+        f"本次人机定稿引用了 {len(entries)} 个存量本体，其概念、属性、函数、行为的命名是**既有约定**，"
         "优先级高于本次新建内容：",
         _RULES,
         "",

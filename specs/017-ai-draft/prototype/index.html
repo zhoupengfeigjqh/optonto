@@ -1,0 +1,126 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OptOnto · AI 初稿本地原型</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b1017;color:#e2e8f0;font:14px/1.6 "Microsoft YaHei",sans-serif;--accent:#60a5fa;--line:#1e1e2a}button,textarea{font:inherit;color:inherit}button{cursor:pointer;border:0;background:none;border-radius:7px;padding:7px 12px;white-space:nowrap}button:hover{background:#1a1a2a}button:focus-visible,textarea:focus{outline:2px solid #60a5fa}button:disabled{opacity:.55;cursor:default}header,.row,footer,nav{display:flex;align-items:center;gap:12px}header{height:60px;background:#111118;border-bottom:1px solid var(--line);padding:0 4%;color:#94a3b8}header strong{font:bold 21px Arial;color:#e2e8f0;letter-spacing:-.7px}header svg{width:31px}i{color:#475569;font-style:normal}.push{margin-left:auto}main{width:92%;max-width:1460px;margin:auto;padding:22px 0 82px}h1,h2,p{margin:0}h1{font-size:24px}h2{font-size:16px}small,.muted,footer{font-size:13px;color:#94a3b8}.tag{background:#102923;color:var(--accent);padding:3px 10px;border-radius:6px;font-size:12px}.outline,section,dialog{border:1px solid var(--line);background:#111118}.primary{background:#3b82f6;color:#04101f;font-weight:bold;padding:10px 20px}.primary:hover{background:#60a5fa}.link{color:var(--accent);padding:5px}.grid{display:grid;grid-template-columns:minmax(325px,31%) 1fr;gap:18px;margin:18px 0}section{border-radius:14px;overflow:hidden;box-shadow:0 2px 5px #26385804}.input,.result{height:clamp(454px,55vh,650px);display:flex;flex-direction:column}.input{padding:22px;gap:12px}.input h2{font-size:18px}.input textarea{resize:none;flex:1;min-height:85px;width:100%;border:1px solid #334155;border-radius:9px;padding:14px;line-height:2.1;background:#0e1520}.input .primary{width:100%}.head{height:60px;padding:0 20px;border-bottom:1px solid var(--line)}nav{background:#0a0a0f;padding:3px;border-radius:8px;gap:0}nav button{font-size:13px;padding:4px 13px;color:#94a3b8}nav .on{background:#111118;box-shadow:0 1px 4px #15233617;color:#e2e8f0}.canvas{flex:1;min-height:0;position:relative;overflow:auto;background:radial-gradient(#1c2c40 .9px,transparent 1px) 0 0/17px 17px,#0b1017}.canvas>svg{width:100%;height:100%;display:block;min-width:530px}.node{cursor:pointer}.node:hover rect:first-child,.node.active rect:first-child{stroke:#93c5fd;stroke-width:2}.node.active rect:first-child{fill:#1d4ed8}footer{height:60px;padding:0 20px;border-top:1px solid var(--line)}#info{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}b{font-weight:600}.checks{padding:16px 22px}.items{display:grid;grid-template-columns:repeat(6,1fr);margin-top:12px;gap:10px}.items button{background:#0e1520;text-align:left;padding:10px 14px}.items button:hover{box-shadow:inset 0 0 0 1px #456a95}.items span{display:block;color:var(--accent);font-size:13px}.warn,.items .warn{color:#fbbf24}.items button:has(.warn){background:#2b2113}.switch{position:fixed;bottom:13px;left:50%;transform:translateX(-50%);background:#19283c;color:white;border-radius:24px;padding:4px 7px;box-shadow:0 5px 18px #13233025;font-size:13px}.switch button:hover{background:#ffffff22}dialog{border-radius:16px;padding:24px;width:min(450px,94%);color:inherit}dialog::backdrop{background:#020617ba}:is(#detail,.inside){white-space:pre-line;line-height:2;margin-top:16px}.list{background:#111118;padding:10px 24px;min-height:100%}.list button{display:block;width:100%;border-bottom:1px solid var(--line);padding:15px;text-align:left}
+@media(min-width:1000px){body.B .grid{grid-template-columns:1fr 340px}body.B .input{order:2}body.B .canvas{background:#172a40}body.B .canvas svg>g:first-of-type text{fill:#d2e5eb}body.C main{display:grid;grid-template-columns:1fr 230px;gap:16px}body.C main>.row{grid-column:1/-1}body.C .grid{margin:0;grid-template-columns:1fr;grid-template-rows:180px 460px}body.C .input{height:180px;display:grid;grid-template-columns:200px 1fr 180px;grid-template-rows:repeat(3,1fr);padding:14px;gap:6px}body.C textarea{grid-area:1/2/4/3}body.C .input>div:nth-of-type(2){grid-area:3/1}body.C .result{height:460px}body.C .checks>.row{display:block}body.C .items{grid-template-columns:1fr}body.C .items button{padding:14px}}
+@media(max-width:999px){.grid{grid-template-columns:1fr}.input{height:390px}.items{grid-template-columns:repeat(2,1fr)}header .crumb,.head small{display:none}.head,footer{padding:0 10px}.checks>.row{display:block}header{gap:6px}.canvas>svg{min-width:500px}h1{font-size:20px}}
+
+section,.grid,main{min-width:0}
+@media(max-width:999px){.grid{grid-template-columns:minmax(0,1fr)}.canvas>svg{min-width:0}.result{height:clamp(320px,70vw,470px)}.input{padding:15px;gap:9px}.input h2{font-size:16px}footer{gap:4px}footer button{padding:6px}.checks{padding:14px}.items button{padding:9px}.switch{white-space:nowrap}.checks .muted{display:block;min-height:44px}}
+@media(min-width:1000px){body.C #summary{display:block;height:64px}body.C .input{grid-template-columns:220px 1fr 180px}body.C .input h2{font-size:16px}body.C .input>div:nth-of-type(2){gap:2px}body.C .input small{font-size:12px}.input textarea{line-height:1.8}.switch{bottom:6px}}
+dialog{width:min(640px,94vw);max-height:85dvh;overflow:auto;padding:0}
+dialog>.row{position:sticky;top:0;padding:15px 22px;background:#111118;border-bottom:1px solid var(--line);z-index:2}
+:is(#detail,.inside){margin:0;padding:20px 22px;white-space:pre-line;overflow-wrap:anywhere}
+:is(#detail,.inside) .row,.checks>.row{flex-wrap:wrap;gap:8px}
+:is(#detail,.inside) .box{background:#0e1520;border-radius:10px;padding:13px 16px;margin:0 0 12px;white-space:normal}
+:is(#detail,.inside) label{display:block;margin:6px 0}
+:is(#detail,.inside) select,:is(#detail,.inside) input:not([type=checkbox]){max-width:100%;padding:7px;border:1px solid #334155;border-radius:6px;background:#111118;font:inherit}
+:is(#detail,.inside) input[type=text]{width:100%}
+:is(#detail,.inside) pre{font-size:13px;white-space:pre-wrap;line-height:1.7;background:#0e1520;padding:14px;border-radius:8px}
+:is(#detail,.inside) button.active{background:#172c46;color:#93c5fd}
+:is(#detail,.inside) .box .row+div{margin-top:6px}
+:is(#detail,.inside) .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+#hint{min-height:42px}#info{flex:1}footer{gap:5px}#count{font-size:13px}
+main>.row{gap:8px}.input>small:first-of-type{white-space:nowrap}
+@media(min-width:1000px){body.C #hint{min-height:0}body.C .grid{grid-template-rows:205px 460px}body.C .input{height:205px}body.C .checks>.row{display:flex}body.C #summary{height:55px}body.C #review{margin:0}.input{gap:9px}}
+@media(max-width:600px){main>.row{display:grid;grid-template-columns:1fr auto auto}#status{grid-row:2;grid-column:1/-1;text-align:center}main>.row button{padding:5px}.input{height:425px}.head h2{font-size:14px}.checks .muted{width:100%;order:3}.items{grid-template-columns:repeat(2,minmax(0,1fr))}footer{font-size:12px}.input>small{font-size:12px}}
+#modal:has(#logRows),#modal:has(#reportBody){width:min(790px,94vw)}
+#logRows,#reportBody{height:min(48vh,440px);overflow:auto;scrollbar-gutter:stable;margin:12px 0}
+#logRows details{border-bottom:1px solid var(--line);padding:9px 4px}
+#logRows summary{display:grid;grid-template-columns:76px 95px 1fr 20px;cursor:pointer;align-items:center}
+#logRows summary:after{content:"＋";color:var(--accent)}
+#logRows details[open] summary:after{content:"−"}
+#logRows details p{padding:8px 10px;background:#0e1520}
+#reportBody h3{font-size:15px;color:var(--accent);margin:10px 0 3px}
+#reportBody p{font-size:14px;margin:0 0 8px;white-space:pre-line}
+#process.live{color:#60a5fa;background:#102923}
+@media(max-width:720px){main>.row{display:grid;grid-template-columns:repeat(4,1fr)}main>.row h1{grid-column:1/3}#status{grid-column:3/5;grid-row:1}main>.row button{margin:0;padding:6px 2px;font-size:13px}#logRows summary{grid-template-columns:65px 1fr 20px}#logRows summary span{grid-column:1/3}#logRows summary:after{grid-column:3;grid-row:1}}
+main{padding:16px 0 28px;max-width:1480px}.grid{margin:14px 0;gap:14px}.input,.result{height:clamp(437px,51vh,620px)}.input{padding:17px}.conclusion{display:flex;align-items:center;gap:16px;margin-top:14px;background:#101e34;border-radius:10px;padding:10px 16px;color:#bfdbfe}.conclusion.bad{background:#302313;color:#fcd34d}#status{font-weight:700}#scene{margin-left:auto;background:transparent;border:0;color:inherit;font:inherit;cursor:pointer}.checks{padding:0 20px 16px}#tabs{display:flex;gap:18px;border-bottom:1px solid var(--line);overflow:auto}#tabs button{padding:13px 4px;border-radius:0;color:#94a3b8;border-bottom:3px solid transparent}#tabs .active{border-color:var(--accent);color:var(--accent);font-weight:bold}#dock{height:300px;overflow:auto;scrollbar-gutter:stable}#dock :is(#detail,.inside){padding:12px 0}#dock #logRows,#dock #reportBody{height:170px}#dock table{width:100%;border-collapse:collapse;text-align:left}#dock td,#dock th{padding:7px;border-bottom:1px solid var(--line);white-space:nowrap}#dock th{color:#94a3b8;font-weight:500}#items[hidden]{display:none}#items button{padding:8px 12px}#hint{min-height:36px}
+@media(max-width:720px){main>.row{display:flex;gap:4px;flex-wrap:wrap}main>.row h1{font-size:17px}main>.row button{font-size:12px;padding:5px}.conclusion{display:grid;grid-template-columns:1fr auto;gap:4px}#scene{grid-area:1/2}#summary{grid-column:1/-1;font-size:12px}.result{height:340px}.checks{padding:0 10px 12px}}
+
+:root{color-scheme:dark;scrollbar-color:#334155 #0a0a0f}
+body{font-family:Inter,"Microsoft YaHei",sans-serif}
+header{background:#0a0a0f}
+section{border-radius:12px;box-shadow:none}
+.outline{background:#16202e;border-color:#29384d}
+.outline:hover{background:#1b2738;border-color:#64748b}
+nav .on{background:#172c46;color:#bfdbfe}
+.conclusion{border:1px solid #254571}
+.conclusion.bad{border-color:#78521d}
+#scene option{background:#111118;color:#e2e8f0}
+.items span,.tag{color:#34d399}
+.items span.muted{color:#94a3b8}
+.items span.warn{color:#fbbf24}
+.items button{border:1px solid #202d3e}
+.items button:has(.warn){border-color:#63431c}
+.node.active text{fill:white}.node.active path{stroke:white}
+footer{background:#0e1928}
+dialog{color:#e2e8f0;border-color:#334155;box-shadow:0 24px 72px #0008}
+:is(#detail,.inside) :is(select,input:not([type=checkbox])){background:#0b1017;color:#e2e8f0}
+input{accent-color:#3b82f6}
+#process.live{color:#34d399}
+#dock:has(.runGrid){height:auto;overflow:visible}
+.runGrid{display:grid;grid-template-columns:200px minmax(0,1fr);gap:20px;padding-top:12px}
+#steps{display:grid;gap:2px;border-right:1px solid var(--line);padding-right:16px}
+#steps button{display:flex;align-items:center;gap:10px;text-align:left;padding:5px 10px;color:#b2bfd2;font-size:13px}
+#steps button[aria-pressed=true]{background:#172c46;color:#93c5fd}
+#steps b{font:12px monospace;color:#8294ae}#steps span{margin-left:auto;color:#34d399}
+#steps .wait{color:#94a3b8}#steps .now{color:#60a5fa}#steps .error,#logRows .error{color:#f87171}
+#dock .runGrid #logRows{height:234px;margin:6px 0;background:#0b1017;border:1px solid #1e293b;border-radius:8px;padding:0 10px;font-size:13px}
+#logRows details{padding:7px 2px}#logRows summary b{font-weight:500;color:#94a3b8}
+#severity{background:#16202e;color:#e2e8f0;border:1px solid #334155;padding:5px;border-radius:6px}
+#runMeta{font-size:13px;color:#b6cff1}#logSave{padding:4px 9px;font-size:13px}
+@media(max-width:850px){.runGrid{grid-template-columns:100%;gap:8px}#steps{display:flex;overflow:auto;border:0;padding:0}#steps button{flex:none}#runMeta{width:100%}.runGrid .row{flex-wrap:wrap;gap:6px}#logRows summary{grid-template-columns:66px 1fr 20px}#logRows summary span{grid-column:1/3}#logRows summary:after{grid-column:3;grid-row:1}}
+#dock:has(.overview){height:auto;overflow:visible}
+.overview{padding:18px 0 0;line-height:1.65}
+.overview .row{flex-wrap:wrap;gap:8px}
+.overview h2{font-size:17px}
+.overview small{display:block}
+.overview .numbers{display:grid;grid-template-columns:repeat(5,1fr);margin:18px 0;padding:14px 0;background:#0e1520;border-radius:10px}
+.numbers div{text-align:center;border-right:1px solid #243044}
+.numbers div:last-child{border:0}
+.numbers b{display:block;font:600 23px/1.4 Arial;color:#e2e8f0}
+.overview .pair{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+.overview article{min-width:0;padding-bottom:14px}
+.overview .meter{height:8px;background:#fbbf24;border-radius:5px;margin:12px 0;overflow:hidden}
+.meter div{background:#34d399;height:100%}
+.overview .pass{color:#34d399}
+.overview .todo,.overview details{border-top:1px solid #263144;padding:12px 0 0;margin-top:8px}
+.overview .todo .row{padding:5px 0}
+.overview .todo .row>div{flex:1;min-width:155px}
+.overview summary{cursor:pointer;color:#94a3b8}
+.overview details p{margin-top:8px;color:#b6cff1}
+@media(max-width:760px){.overview .pair{grid-template-columns:1fr;gap:0}.overview .numbers{grid-template-columns:repeat(3,1fr);row-gap:10px}.numbers div:nth-child(3){border:0}.overview h2{font-size:15px}.overview .numbers small{font-size:12px}}
+</style>
+<header><svg viewBox="0 0 32 32"><path d="M16 4 5 24H27Z" fill="none" stroke="#3b82f6" stroke-width="3"/><g fill="#3b82f6"><circle cx="16" cy="6" r="5"/><circle cx="5" cy="24" r="5"/><circle cx="27" cy="24" r="5"/></g></svg><strong>OptOnto</strong><i>│</i>设备维护<span class="crumb"> /　 本体设计　 /　 AI 初稿</span><small class="push">本地原型</small></header>
+<main><div class="row"><h1>AI 本体初稿</h1><button class="push" onclick="showHealth()">服务状态</button><button class="outline" id="historyBtn">历史记录</button><button id="newRun" class="primary">＋ 新建</button></div><div class="conclusion"><span id="status"></span><span id="summary"></span><select title="独立演示状态，不改变历史记录" id="scene" aria-label="切换演示场景"><option>模拟 · 待复核</option><option>模拟 · 自动通过</option><option>模拟 · 部分未检查</option><option>模拟 · 需要澄清</option><option>模拟 · 不合规</option><option>模拟 · 生成失败</option><option>模拟 · 排队中</option></select></div>
+<div class="grid"><section class="input"><h2>希望本体回答哪些问题？</h2><small><button id="importQ" class="link">导入问题</button> · <button class="link" id="template">下载模板</button> · 每行一题</small>
+<textarea id="questions" aria-label="业务问题">每台设备安装在哪个车间？
+设备包含哪些零部件？
+设备发生过哪些故障？
+故障对应哪些维修工单？
+每张工单由谁负责，维修费用是多少？</textarea>
+<div class="row"><button class="link" id="count"></button><button class="link push" id="reset">恢复示例</button></div>
+<div class="row"><button class="outline" id="upload">＋ 辅助资料</button><button class="link push" id="settings">生成设置</button></div>
+<small id="hint">仅演示交互，资料不会上传，结果为固定示例。</small><button class="primary" id="run">✧　生成初稿</button></section>
+<section class="result"><div class="row head"><h2>本体预览</h2><small>6 个概念 · 5 条关系</small><nav class="push"><button class="on" id="graph">结构图</button><button id="table">关系列表</button></nav></div>
+<div class="canvas" id="view"></div><footer><span id="info"></span><button class="outline push" id="download">产物与下载 ↓</button></footer></section></div>
+<section class="checks"><div id="tabs"><button id="process">生成过程</button><button id="quality" class="active">质量检查</button><button id="matrix">逐题审阅</button><button id="review">业务复核</button><button id="reportBtn">生成报告</button></div><div id="items" class="items"></div><div id="dock" hidden></div></section>
+</main>
+<dialog id="modal"><div class="row"><h2 id="title"></h2><button class="push" onclick="modal.close()">关闭 ×</button></div><div id="detail"></div></dialog><input hidden type="file" id="file">
+<script>
+const $=id=>document.getElementById(id), show=(t,d)=>{$('title').textContent=t;$('detail').textContent=d;$('modal').showModal()}
+const nodes=['车间','设备','零部件','维修工单','故障','维修人员'],pos=[[110,85],[400,85],[690,85],[400,280],[110,280],[690,280]],edges=[[1,'安装于',0],[1,'包含',2],[1,'发生',4],[4,'关联',3],[3,'负责人',5]]
+const icons=['M3 21V5h5v8l6-4v4l7-4v12H3M7 17h1m4 0h1m4 0h1','M3 4h18v13H3zM8 21h8m-4 0v-4M6 8h4','M12 2 2 7v10l10 5 10-5V7zM2 7l10 5 10-5M12 12v10','M5 5h14v17H5zM9 3h6v4H9zM9 12h6m-6 5h5','M12 2 1 21h22zM12 9v5m0 3v.5','M17 7a5 5 0 1 1-10 0 5 5 0 1 1 10 0M3 22v-2a9 6 0 0 1 18 0v2']
+let selected=1,list=false,busy=false,v=Math.max(0,'ABC'.indexOf(new URLSearchParams(location.search).get('variant')||'A')),records=['设备维护 · 示例初稿']
+
+
+function select(i){selected=i;document.querySelectorAll('.node').forEach((el,j)=>el.classList.toggle('active',j===i));$('info').textContent=nodes[i]+'　'+['设备所在的生产区域','安装于车间，包含零部件，可发生故障','组成设备的可更换部件','记录故障与负责人，缺少维修费用','设备出现的异常情况','负责处理维修工单的人员'][i]}
+function draw(l){list=l;$('graph').className=l?'':'on';$('table').className=l?'on':''
+$('view').innerHTML=l?'<div class="list">'+edges.map(([a,r,b])=>`<button onclick="select(${a})">${nodes[a]}　　 <span class="muted">${r}　→</span>　　 ${nodes[b]}</button>`).join('')+'</div>':`<svg viewBox="0 0 800 360"><defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 8 4 0 8Z" fill="#6198da"/></marker></defs><g fill="#b6cff1" text-anchor="middle" font-size="15">${['M322 85H190','M478 85H610','M400 117V182H110V246','M188 280H320','M478 280H610'].map((d,i)=>`<path d="${d}" stroke="#6198da" fill="none" stroke-width="1.6" marker-end="url(#arrow)"/><text x="${[255,545,255,255,545][i]}" y="${[72,72,169,267,267][i]}">${edges[i][1]}</text>`).join('')}</g>${nodes.map((name,i)=>{let c=['#93c5fd','#5eead4','#93c5fd','#c4b5fd','#fbbf24','#c4b5fd'][i];return `<g class="node" role="button" tabindex="0" onclick="select(${i})" onkeydown="if(event.key==='Enter')select(${i})" transform="translate(${pos[i][0]-78} ${pos[i][1]-32})"><rect width="156" height="64" rx="12" fill="#172c46" stroke="#456a95"/><rect x="13" y="13" width="38" height="38" rx="9" fill="${c}" opacity=".1"/><path transform="translate(20 20)" d="${icons[i]}" fill="none" stroke="${c}" stroke-width="1.8" stroke-linejoin="round"/><text x="62" y="39" fill="#e2e8f0" font-size="18" font-weight="600">${name}</text></g>`}).join('')}</svg>`;select(selected)}
+draw(false);$('graph').onclick=()=>draw(false);$('table').onclick=()=>draw(true)
+const names=['语法','TBox 结构','逻辑一致性','问题覆盖 (CQ)','OOPS! 扫描','Themis 测试'],desc=['RDF/XML 可正常解析。','仅包含允许的本体公理，无个体数据。','HermiT 未发现逻辑矛盾。','第 5 个示例问题：每张工单由谁负责，维修费用是多少？\n\n已覆盖：工单负责人。\n未覆盖：维修费用。\n\n建议为维修工单补充「维修费用」属性并明确单位。此项不阻止生成 TBox。','未发现常见建模问题。','示例测试均通过。']
+</script><script src="./workspace.js?v=4"></script></html>
+
+
+
+

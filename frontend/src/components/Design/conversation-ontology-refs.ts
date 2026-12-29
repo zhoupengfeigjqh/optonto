@@ -1,5 +1,5 @@
 /**
- * 需求对话「引用存量本体」的纯逻辑（spec 010）—— 无 React 依赖，可穷举单测。
+ * 人机定稿「引用存量本体」的纯逻辑（spec 010）—— 无 React 依赖，可穷举单测。
  *
  * 职责边界：
  * - 选项拼装（label / 置灰 / 置灰原因 / 供 `optionRender` 的第二行数据）；
@@ -22,7 +22,7 @@ const SEP = '\u0000';
 
 export const REF_EMPTY_TEXT = '当前没有可引用的存量本体';
 export const REF_LOAD_FAILED_TEXT = '加载可引用本体失败';
-export const REF_HINT_TEXT = '引用后本次对话的概念 / 函数 / 行为不会与这些本体重名，同名概念属性保持一致';
+export const REF_HINT_TEXT = '引用后本次定稿的概念 / 函数 / 行为不会与这些本体重名，同名概念属性保持一致';
 
 export interface RefSelectOption {
   value: string;

@@ -1,0 +1,21 @@
+# AI 初稿引擎覆盖率门禁（章程 III：核心逻辑覆盖率 ≥80%，有配置文件与阈值）。
+# 用法（在 ai-draft 目录）：
+#   python -m coverage run -m pytest app oops
+#   python -m coverage report --fail-under=80
+# 统计范围：引擎 app/ 全部业务模块 + oops 隔离执行单元；排除测试文件自身。
+[run]
+include =
+    */ai-draft/app/*.py
+    */ai-draft/oops/*.py
+omit =
+    */app/test_*.py
+    */oops/test_*.py
+branch = True
+
+[report]
+fail_under = 80
+skip_empty = True
+exclude_lines =
+    pragma: no cover
+    if TYPE_CHECKING:
+    raise NotImplementedError

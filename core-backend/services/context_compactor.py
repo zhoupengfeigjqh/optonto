@@ -1,4 +1,4 @@
-"""需求对话上下文压缩（滚动摘要）—— 纯函数 + 压缩执行。
+"""人机定稿上下文压缩（滚动摘要）—— 纯函数 + 压缩执行。
 
 分层（章程 II）：本模块为业务层，线程读写一律经 ``services.thread_store``（该领域唯一
 存储出口），不 import routers，也不直接读写文件。
@@ -177,7 +177,8 @@ def plan_compaction(thread: dict) -> dict | None:
 
     pending = messages[covered:]
     refs = (thread.get("ontology_refs") or {}).get("prompt_text") or ""
-    system_tok = _system_prompt_tokens() + estimate_tokens(str(refs))
+    draft_refs = (thread.get("draft_refs") or {}).get("prompt_text") or ""
+    system_tok = _system_prompt_tokens() + estimate_tokens(str(refs)) + estimate_tokens(str(draft_refs))
     summary_tok = estimate_tokens(summary)
     total = system_tok + summary_tok + estimate_messages_tokens(pending)
 
@@ -394,7 +395,7 @@ async def compress_thread(thread_id: str, thread: dict, plan: dict) -> dict:
             break
 
         if payload is None:
-            logger.warning("需求对话归档失败：摘要生成或保真校验未通过 thread=%s", thread_id)
+            logger.warning("人机定稿归档失败：摘要生成或保真校验未通过 thread=%s", thread_id)
             return {"ok": False, "reason": "摘要生成失败或保真校验未通过"}
 
         summary, digest_diff = payload
@@ -421,7 +422,7 @@ async def compress_thread(thread_id: str, thread: dict, plan: dict) -> dict:
         thread["updated_at"] = now
 
         logger.info(
-            "需求对话归档完成 thread=%s 归档轮数=%s 摘要tokens=%s",
+            "人机定稿归档完成 thread=%s 归档轮数=%s 摘要tokens=%s",
             thread_id, len(parts), estimate_tokens(summary),
         )
         return {
@@ -431,5 +432,5 @@ async def compress_thread(thread_id: str, thread: dict, plan: dict) -> dict:
             "summary_tokens": estimate_tokens(summary),
         }
     except Exception as exc:  # 降级优先：压缩失败不得阻断对话（章程 ⑨）
-        logger.warning("需求对话归档异常 thread=%s: %s: %s", thread_id, type(exc).__name__, exc)
+        logger.warning("人机定稿归档异常 thread=%s: %s: %s", thread_id, type(exc).__name__, exc)
         return {"ok": False, "reason": f"{type(exc).__name__}: {exc}"}

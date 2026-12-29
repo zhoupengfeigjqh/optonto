@@ -7,7 +7,7 @@ import org.semanticweb.HermiT.Reasoner;
 
 public class CheckOntology {
     // 已知业务约束的独立蕴含检查。仅覆盖 CQ7，不能替代通用自然语言问题验证。
-    private static boolean requiresTask(OWLOntology ontology, Reasoner reasoner) {
+    static boolean requiresTask(OWLOntology ontology, Reasoner reasoner) {
         OWLDataFactory factory = ontology.getOWLOntologyManager().getOWLDataFactory();
         String ns = "http://www.semanticweb.org/order-scheduling#";
         OWLClass order = factory.getOWLClass(IRI.create(ns + "Order"));

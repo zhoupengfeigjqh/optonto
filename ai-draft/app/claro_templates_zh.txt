@@ -1,0 +1,96 @@
+# CLaRO core templates — 中文等义译制版（默认语言）。
+# 与 claro_templates_en.txt 同编号、同占位符（[EC1]/[PC1] 等）、同 atomic/compound 分类；
+# 编号与分类以英文原文（MASEO）为准，模板仅作句式参考，不改变模型输出语言。
+1. 是否存在用于 [EC2] 的 [EC1]？ | atomic
+2. 是否存在 [EC1] [PC1] [EC2] [PC1]？ | atomic
+3. 是否存在从 [EC2] [PC1] 到 [EC3] 的 [EC1]？ | atomic
+4. [EC2] 中是否存在 [EC1]？ | atomic
+5. 在什么 [EC1] 上 [PC1]，[EC3] 的 [EC2] [PC1]？ | compound
+6. [EC2] 的 [PC1] [EC1] | atomic
+7. 谁 [PC1] [EC1] 或 [PC2] [EC2]？ | compound
+8. [EC1] 是否具有 [EC2]？ | atomic
+9. [EC2] 的 [EC1] 是否 [PC1] [EC3]？ | compound
+10. 给定 [EC1]，[EC4] 的 [EC3] 对应哪些 [EC2]？ | compound
+11. 哪里 [PC1] [EC1] [PC1]？ | atomic
+12. [EC1] 如何 [EC2]？ | atomic
+13. 对于 [EC3]，[EC1] [PC1] 如何成为 [EC2]？ | atomic
+14. [PC1] [EC1] 多久 [PC1]？ | atomic
+15. 多少个 [EC1] [PC1] [EC2]？ | atomic
+16. 如何 [PC1] [EC1]？ | atomic
+17. 如何 [PC1] [EC1] [PC1] [EC2]？ | atomic
+18. 如何 [PC1] 带有 [EC2] 的 [EC1] [PC1]？ | atomic
+19. 在什么 [EC1] 中，[EC2] [PC1] [PC2]？ | atomic
+20. 哪种 [EC1] 中 [PC1]，[EC2] [PC1]？ | atomic
+21. 在哪些 [EC1] 中，[EC2] 属于 [EC3]？ | atomic
+22. [EC1] 是 [EC2] 吗？ | atomic
+23. 用于 [EC3] 的 [EC1] 是 [EC2] 吗？ | atomic
+24. [EC1] 是 [EC2] 还是 [EC3]？ | compound
+25. [EC1] 是 [EC2] 的 [EC3] 吗？ | atomic
+26. 是否存在用于 [EC2] 的 [EC1]，以及在哪里 [PC1] [EC3]？ | compound
+27. 是否存在带有 [EC2] 的 [EC1]？ | atomic
+28. [PC1] [EC1] 以及 [EC2] [PC1] [EC3] | compound
+29. [PC1] [EC1] [PC1] [EC2] | atomic
+30. [PC1] [EC1] [PC1] 来自 [EC4] 且为 [EC3] 的 [EC2] | compound
+31. [PC1] [EC1] [PC1] [EC2] 至 [EC3] | atomic
+32. [PC1] [EC1] [PC2] [EC2] | atomic
+33. 如果 [EC2] [PC2] [EC3]，则 [PC1] [EC1] | compound
+34. [EC1] 在 [EC2] 上 [PC1] | atomic
+35. [PC1] [EC2] 的某些用于 [EC3] 的 [EC1] | atomic
+36. [EC3] 的 [EC1] 和 [EC2] 分别是什么？ | compound
+37. [EC3] 的 [EC1] 和 [EC2] 是什么？ | compound
+38. 用于 [EC2] 的 [EC1] 是什么？ | atomic
+39. 具有 [EC2] 的 [EC1] 有哪些？ | atomic
+40. 指向 [EC2] 的 [EC1] 有哪些？ | atomic
+41. [EC2] 的 [EC1] 之间有哪些区别？ | atomic
+42. [EC1] 有哪些主要类型？ | atomic
+43. [EC1] [EC2] [PC1] 有哪些主要类型？ | compound
+44. [EC1] 有哪些类型？ | atomic
+45. [EC1] [PC1] [EC2] [EC3] 做什么？ | atomic
+46. [EC3] 的 [EC2] 中有哪些 [EC1]？ | compound
+47. 就 [EC3] 而言，[EC2] 的 [EC1] 有哪些？ | atomic
+48. [EC2] 具有哪些 [EC1]，其 [EC3] 是什么？ | compound
+49. [EC2] 的哪些 [EC1] [PC1] [EC3]、[EC4]？ | compound
+50. 关于 [EC3]，[EC2] 的 [EC1] 是什么？ | atomic
+51. 关于 [EC3] 和 [EC4]，[EC2] 的 [EC1] 是什么？ | compound
+52. 哪些 [EC1] [PC1] [EC1] 或 [EC2] 且 [PC2] [EC3]？ | compound
+53. [EC1] [PC1] 哪些 [EC2]？ | atomic
+54. 给定 [EC3]，[EC1] [PC1] 哪些 [EC2]？ | compound
+55. [EC1] [PC1] [EC2] [PC1] 是什么？ | atomic
+56. [EC1] 在 [EC3] 中 [PC1] 哪些 [EC2]？ | atomic
+57. [EC1] 在 [EC3] 上 [PC1] 哪些 [EC2]？ | atomic
+58. [EC1] [PC1] [EC2] [PC1] [EC3] 是什么？ | compound
+59. 是否存在指向 [EC2] 的 [EC1]？ | atomic
+60. [EC2] 的 [EC1] 是什么？ | atomic
+61. 对于 [EC3]，[EC2] 的 [EC1] 是什么？ | compound
+62. 具有 [EC3] 的 [EC2] 的 [EC1] 是什么？ | compound
+63. 具有 [EC3] 和 [EC4] 的 [EC2] 的 [EC1] 是什么？ | compound
+64. 以 [EC4] 作为 [EC3] 的 [EC2] 的 [EC1] 是什么？ | compound
+65. [PC1] [EC3] 的 [EC2] 的 [EC1] 是什么？ | compound
+66. [EC1] [PC1] [EC2] 是什么？ | atomic
+67. [EC1] 与 [EC2] 之间有什么区别？ | atomic
+68. 什么 [PC1] [EC1]？ | atomic
+69. [EC2] 的什么 [PC1] [EC1]？ | atomic
+70. [EC2] 是哪种 [EC1]？ | atomic
+71. 哪些类型的 [EC1] [PC1] [EC1]？ | atomic
+72. 何时 [PC1] [EC2] 的 [EC1] [PC1]？ | atomic
+73. 我把像 [EC2] 这样的 [EC1] 归类到哪里？ | atomic
+74. [EC2] 的 [EC1] 在哪里？ | atomic
+75. 哪里 [PC1] [EC1]？ | atomic
+76. 对于 [EC2]，哪里 [PC1] [EC1]？ | atomic
+77. 哪些是 [EC1]？ | atomic
+78. 哪个 [EC1] 是 [EC2]？ | atomic
+79. 哪个 [EC1] 是 [EC3] 的 [EC2]？ | atomic
+80. 对于 [EC2] 存在哪些 [EC1]，以及什么 [PC1] [EC3] [PC1]？ | compound
+81. 哪些 [EC1] [PC1] [EC2]？ | atomic
+82. 哪些 [EC1] [PC1] [EC2] [PC1]？ | atomic
+83. 哪些 [EC1] [PC1] 到 [PC2] [EC2]？ | atomic
+84. 哪个是 [EC1] [PC1] [EC2]？ | atomic
+85. [EC1] 和 [EC2] 中哪个 [PC1] [EC3] [PC1]？ | compound
+86. 谁是 [EC2] 的 [EC1]？ | atomic
+87. 谁 [PC1] [EC1] [EC2]？ | atomic
+88. 谁 [PC1] [EC1]？ | atomic
+89. 对于 [EC2]，谁 [PC1] [EC1]？ | atomic
+90. 哪些 [EC1] 不 [PC1] [EC2]？ | atomic
+91. 什么 [EC1] 不 [PC1] [EC2]？ | atomic
+92. 哪些类型与 [EC1] 互不相交？ | atomic
+93. [EC1] 是什么？ | atomic

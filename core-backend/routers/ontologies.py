@@ -12,6 +12,7 @@ from errors import ConflictError, InvalidInputError, NotFoundError
 from dependencies import get_ontology_names
 from schemas import OntologyData
 from services import (
+    ai_draft as ai_draft_service,
     deployed_version_of,
     load_ontology_data,
     ontology_registry,
@@ -81,6 +82,8 @@ async def update_ontology_api(ontology_id: str, data: dict):
         for o in ontology_registry.list_ontologies_by_scenario(scenario_name):
             if o["name"] == name and o["id"] != ontology_id:
                 raise ConflictError("该场景下本体名称已存在")
+    if name and name != ontology_name:
+        ai_draft_service.guard_ontology_active(ontology_id)
 
     updated = ontology_registry.update_ontology(
         ontology_id,
@@ -99,6 +102,7 @@ async def update_ontology_api(ontology_id: str, data: dict):
 @router.delete("/{ontology_id}")
 async def delete_ontology_api(ontology_id: str):
     ontology_registry.require_ontology(ontology_id)
+    ai_draft_service.guard_ontology_active(ontology_id)
     ontology_registry.delete_ontology(ontology_id)
     return {"message": "本体已删除"}
 

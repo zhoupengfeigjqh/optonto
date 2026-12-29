@@ -1,4 +1,4 @@
-"""需求对话 API —— SSE 流式问答、需求导出、本体分片生成、结构校验。
+"""人机定稿 API —— SSE 流式定稿问答、需求导出、本体分片生成、结构校验。
 
 分层（章程 II）：本模块为接口层，只做参数接收、编排与响应组装；
 线程与需求文件的读写一律经业务层 ``services.thread_store``（该领域唯一存储出口），
@@ -42,7 +42,7 @@ _SUMMARY_SECTION = (
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/threads", tags=["对话"])
+router = APIRouter(prefix="/api/threads", tags=["人机定稿"])
 
 # 北京时间（固定 +08:00 偏移；不依赖 tzdata，容器内同样可用）
 # 仅用于对外展示型时间（如 ontology.yaml 的 metadata.created_at）；
@@ -73,13 +73,14 @@ def _sse(payload: dict) -> str:
 
 
 def _build_system_message(*, grilling: bool = False, summary_text: str = "",
-                          ontology_refs_text: str = "") -> str:
-    """本体主体 + grilling + 存量本体参考 + 历史摘要。用户原文只走消息视图。
+                          ontology_refs_text: str = "", draft_refs_text: str = "") -> str:
+    """本体主体 + grilling + 存量本体参考 + 草稿参考 + 历史摘要。用户原文只走消息视图。
 
-    ``ontology_refs_text``（spec 010）为线程顶层 ``ontology_refs.prompt_text`` 的原文：
-    它是每轮完全相同的**稳定前缀**，必须放在历史摘要之前，才能既保证约束优先于可变摘要，
-    又不破坏「稳定前缀 + 可变尾部」的前缀缓存结构。为空时**整段不追加**——未引用本体的
-    对话与改动前的系统提示词逐字节一致（SC-005）。
+    ``ontology_refs_text``（spec 010）为线程顶层 ``ontology_refs.prompt_text`` 的原文，
+    ``draft_refs_text``（方案 B）为 ``draft_refs.prompt_text`` 的原文：
+    二者都是每轮完全相同的**稳定前缀**，必须放在历史摘要之前，才能既保证约束优先于可变摘要，
+    又不破坏「稳定前缀 + 可变尾部」的前缀缓存结构。草稿参考仅作建议，排在存量本体硬约束之后。
+    为空时**整段不追加**——未引用本体/草稿的人机定稿与改动前的系统提示词逐字节一致（SC-005）。
     """
     prompt = ANALYSIS_SYSTEM_PROMPT
     if grilling:
@@ -89,6 +90,8 @@ def _build_system_message(*, grilling: bool = False, summary_text: str = "",
         prompt = prompt.replace("{common_functions_catalog}", common_functions_catalog_text())
     if ontology_refs_text:
         prompt += ontology_refs_text
+    if draft_refs_text:
+        prompt += draft_refs_text
     if summary_text.strip():
         prompt += _SUMMARY_SECTION.replace("{summary}", summary_text.strip())
     return prompt
@@ -100,6 +103,7 @@ async def _langchain_stream(
     grilling: bool = False,
     summary_text: str = "",
     ontology_refs_text: str = "",
+    draft_refs_text: str = "",
 ) -> AsyncGenerator[str, None]:
     """Stream response from LangChain.
 
@@ -109,7 +113,8 @@ async def _langchain_stream(
     from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
 
     system_content = _build_system_message(
-        grilling=grilling, summary_text=summary_text, ontology_refs_text=ontology_refs_text,
+        grilling=grilling, summary_text=summary_text,
+        ontology_refs_text=ontology_refs_text, draft_refs_text=draft_refs_text,
     )
     lc_messages = [SystemMessage(content=system_content)]
     for msg in messages:
@@ -180,8 +185,11 @@ async def chat(thread_id: str, body: dict):
                 # 存量本体引用（spec 010）：从**线程顶层**取快照原文，不重新读源本体（FR-016）。
                 refs = thread.get("ontology_refs") or {}
                 ontology_refs_text = str(refs.get("prompt_text") or "")
+                draft_refs = thread.get("draft_refs") or {}
+                draft_refs_text = str(draft_refs.get("prompt_text") or "")
                 stream = _langchain_stream(
-                    llm, view, grilling=grilling, summary_text=summary_text, ontology_refs_text=ontology_refs_text,
+                    llm, view, grilling=grilling, summary_text=summary_text,
+                    ontology_refs_text=ontology_refs_text, draft_refs_text=draft_refs_text,
                 )
 
             async for chunk in stream:
@@ -204,7 +212,8 @@ async def chat(thread_id: str, body: dict):
                 })
 
             # Auto-set title: summarize first user question via LLM
-            if thread.get("title") in ("新对话", "") and llm is not None and user_msg:
+            # 兼容存量线程标题「新对话」，新建定稿默认「新定稿」
+            if thread.get("title") in ("新定稿", "新对话", "") and llm is not None and user_msg:
                 try:
                     from langchain_core.messages import HumanMessage, SystemMessage
                     summary = await llm.ainvoke([
@@ -252,7 +261,7 @@ async def export_thread(thread_id: str, body: dict):
     if not ontology_name or not content:
         raise InvalidInputError("本体名与内容均不能为空")
     if not version:
-        raise InvalidInputError("版本不能为空（请在创建对话时填写版本号）")
+        raise InvalidInputError("版本不能为空（请在创建定稿时填写版本号）")
 
     # 文件名合法性校验（禁路径分隔符 / 保留名 / 超长）统一在 thread_store 收口
     doc_name = thread_store.build_export_doc_name(ontology_name, content)
@@ -299,7 +308,7 @@ async def generate_ontology(thread_id: str, body: dict):
 
     thread, sc, onto = thread_store.load_thread(thread_id)
     if not sc or not onto:
-        raise InvalidInputError("对话未关联到本体，无法生成本体文件")
+        raise InvalidInputError("定稿未关联到本体，无法生成本体文件")
 
     # 用户勾选的一级目录（顶层节名）；空 = 不限（加载完整模板）
     selected = [s for s in (body.get("sections") or []) if isinstance(s, str) and s.strip()]
@@ -429,7 +438,7 @@ async def generate_ontology(thread_id: str, body: dict):
 async def clear_chat(thread_id: str):
     """Clear all messages in a thread but keep the thread."""
     thread_store.clear_messages(thread_id)
-    return {"message": "对话已清空"}
+    return {"message": "定稿已清空"}
 
 
 @router.post("/{thread_id}/validate")

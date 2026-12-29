@@ -1,0 +1,12 @@
+{
+  "model": "deepseek-flash",
+  "question": "订单可以产生哪些排产任务？",
+  "rows": [
+    {
+      "source": "订单",
+      "relation": "产生",
+      "target": "排产任务",
+      "required": false
+    }
+  ]
+}
