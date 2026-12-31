@@ -16,9 +16,11 @@ import ConceptMap from './ConceptMap';
 import RunHeader from './RunHeader';
 import RunProgress, { type SseState } from './RunProgress';
 import ArtifactsPanel, { documents } from './ArtifactsPanel';
+import ConflictSummary from './ConflictSummary';
 import ReviewPanel from './ReviewPanel';
 import { AlertBox, Btn, PanelCard } from './ui';
 import { flagLabel, runBanner } from './format';
+import type { ExclusionInput } from './api';
 import type { Decision, EditableInput, RunEvent, Snapshot } from './types';
 
 export interface RunViewProps {
@@ -37,7 +39,7 @@ export interface RunViewProps {
   onCancel: () => void;
   onDelete: () => void;
   onSelectStage: (key: string | null) => void;
-  onRevise: (decisions: Decision[]) => Promise<boolean>;
+  onRevise: (decisions: Decision[], exclusions: ExclusionInput[]) => Promise<boolean>;
   onEditInput: () => void;
   onCopySummary: (text: string) => void;
   onDirtyChange: (dirty: boolean) => void;
@@ -347,18 +349,26 @@ export default function RunView({
               />
             )}
             {(page === 'process' || page === 'quality') && (
-              <RunProgress
-                page={page}
-                stages={snapshot.stages}
-                termCalls={snapshot.term_calls}
-                checks={snapshot.checks || []}
-                events={displayed}
-                mode={snapshot.mode}
-                active={activeRun}
-                selectedStage={selectedStage}
-                onSelectStage={onSelectStage}
-                sseState={sseState}
-              />
+              <>
+                {page === 'quality' && (
+                  <ConflictSummary
+                    conflict={snapshot.conflict}
+                    onGoReview={() => go('review', 'conflict')}
+                  />
+                )}
+                <RunProgress
+                  page={page}
+                  stages={snapshot.stages}
+                  termCalls={snapshot.term_calls}
+                  checks={snapshot.checks || []}
+                  events={displayed}
+                  mode={snapshot.mode}
+                  active={activeRun}
+                  selectedStage={selectedStage}
+                  onSelectStage={onSelectStage}
+                  sseState={sseState}
+                />
+              </>
             )}
             {page === 'report' && <ReportOverview snapshot={snapshot} go={go} />}
           </section>

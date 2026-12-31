@@ -239,7 +239,7 @@ def adjust_tests_for_decisions(existing: dict, derived: dict) -> dict:
 
 
 def normalize_correction(raw, terms: dict, current: dict,
-                         questions: list[dict]) -> dict:
+                         questions: list[dict], exclusions=None) -> dict:
     """修正输出规范化：只能修复结构/覆盖缺陷，不得删除或新增未确认的强制约束。"""
     raw = raw if isinstance(raw, dict) else {}
     valid_q = {q["id"] for q in questions or []}
@@ -454,7 +454,7 @@ def normalize_correction(raw, terms: dict, current: dict,
             "origin": "ai_corrected",
         })
 
-    return {
+    result = {
         "classes": list(classes.values()),
         "object_properties": list(object_properties.values()),
         "data_properties": list(data_properties.values()),
@@ -464,3 +464,8 @@ def normalize_correction(raw, terms: dict, current: dict,
         "subproperties": subproperties, "inverses": inverses,
         "characteristics": characteristics, "restrictions": restrictions,
     }
+    from . import exclusions as exclusion_lib
+    signatures = exclusion_lib.signature_set(exclusions)
+    if signatures:
+        result, _matched = exclusion_lib.remove_by_signatures(result, signatures)
+    return result

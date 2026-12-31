@@ -9,6 +9,7 @@ import re
 from collections import defaultdict
 
 import contract
+from . import exclusions as exclusion_lib
 from .reviews import apply_reviews
 from .rules import (
     DATA_CHARACTERISTICS, FORBIDDEN_RE, MANDATORY_RE,
@@ -298,11 +299,13 @@ def _infer_provenance(terms_list, atoms, questions):
 
 
 def derive_axioms(raw: dict, terms: dict, atoms: list[dict], questions: list[dict],
-                  decisions: list[dict] | None = None, review_context: dict | None = None) -> dict:
+                  decisions: list[dict] | None = None, review_context: dict | None = None,
+                  exclusions=None) -> dict:
     """把模型抽取的公理与澄清规范化为可写入公理、规则与变更说明。"""
     raw = raw if isinstance(raw, dict) else {}
     terms = _clean_terms(terms)
     decisions = decisions if isinstance(decisions, list) else []
+    excluded_sigs = exclusion_lib.signature_set(exclusions)
     question_by_id = {q["id"]: q for q in questions}
 
     axioms, rules, changes = [], [], []
@@ -874,9 +877,39 @@ def derive_axioms(raw: dict, terms: dict, atoms: list[dict], questions: list[dic
             add_rule(fallback)
 
     rules = apply_reviews(questions, terms, rules, axioms, decisions, changes)
+    exclusion_notes = {"requested": sorted(excluded_sigs), "matched": [], "unmatched": []}
+    if excluded_sigs:
+        matched = set()
+        removed_ids = set()
+        removed_relation_keys = set()
+        kept_axioms = []
+        for axiom in axioms:
+            sig = exclusion_lib.signature_of_axiom(axiom)
+            if sig and sig in excluded_sigs:
+                matched.add(sig)
+                if axiom.get("axiom_id"):
+                    removed_ids.add(axiom["axiom_id"])
+                if axiom.get("kind") == "object_property":
+                    removed_relation_keys.add((axiom.get("subject"), axiom.get("predicate"), axiom.get("object")))
+                continue
+            kept_axioms.append(axiom)
+        axioms = kept_axioms
+        for rule in rules:
+            target = rule.get("target") if isinstance(rule.get("target"), dict) else rule
+            key = (target.get("subject"), target.get("predicate"), target.get("object"))
+            uses_removed = (rule.get("axiom_id") in removed_ids) or (
+                rule.get("kind") == "cardinality" and all(key) and key in removed_relation_keys)
+            if uses_removed:
+                rule["status"] = "excluded"
+                rule["decision"] = None
+        exclusion_notes = {
+            "requested": sorted(excluded_sigs), "matched": sorted(matched),
+            "unmatched": sorted(excluded_sigs - matched),
+        }
     return {
         "axioms": axioms, "rules": rules,
         "changes": changes, "discarded": discarded,
+        "exclusion_notes": exclusion_notes,
     }
 
 

@@ -22,9 +22,13 @@ SUB_CLASS_TITLE = "是一种"
 USER_ADDABLE_TYPES = (EQUIVALENT_CLASS, DISJOINT_WITH)
 
 
-def sub_class_name(child: str, parent: str) -> str:
-    """SubClassOf 行的确定性英文名（只读，用户不可改）。"""
-    return f"{child}{SUB_CLASS_OF}{parent}"
+#: SubClassOf 行英文名的关系词前缀（小驼峰；与对象关系「关系词+目标概念」同口径，不含源概念）
+SUB_CLASS_PREFIX = "subClassOf"
+
+
+def sub_class_name(target: str) -> str:
+    """SubClassOf 行的确定性英文名（只读，用户不可改；`subClassOf{父概念}`）。"""
+    return f"{SUB_CLASS_PREFIX}{target}"
 
 
 def sub_class_display() -> str:
@@ -71,7 +75,7 @@ def derived_sub_class_rows(data: OntologyData) -> list[ConceptRelationItem]:
         parent_display = (parent.title if parent else "") or parent_name
         rows.append(
             ConceptRelationItem(
-                name=sub_class_name(c.name, parent_name),
+                name=sub_class_name(parent_name),
                 title=sub_class_display(),
                 relation_type=SUB_CLASS_OF,
                 source=c.name,
@@ -133,14 +137,14 @@ def upsert_sub_class_link(
     item = find_sub_class_link(data, source, target)
     if item is None:
         item = ConceptRelationItem(
-            name=sub_class_name(source, target),
+            name=sub_class_name(target),
             relation_type=SUB_CLASS_OF,
             source=source,
             target=target,
         )
         data.concept_relations.append(item)
     else:
-        item.name = sub_class_name(source, target)
+        item.name = sub_class_name(target)
     item.source_attr = source_attr
     item.target_attr = target_attr
     return item
@@ -174,4 +178,4 @@ def rename_concept_references(data: OntologyData, old_name: str, new_name: str) 
         if r.target == old_name:
             r.target = new_name
         if r.relation_type == SUB_CLASS_OF:
-            r.name = sub_class_name(r.source, r.target)
+            r.name = sub_class_name(r.target)

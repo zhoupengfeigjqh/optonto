@@ -7,7 +7,9 @@ import time
 import contract
 
 from . import tools
+from .actions import build_actions
 from .compiler import answer_stats, has_effective_content
+from .conflicts import locate_conflicts
 from .context import RunContext
 from .coverage import evaluate_coverage
 from .engine_checks import _event_status, _latest_checks, _run_tool_sync, coverage_fingerprint
@@ -43,6 +45,48 @@ def _artifacts_list(ctx: RunContext, delivery: dict | None, status: str) -> list
     return items
 
 
+def _exclusion_records(ctx: RunContext, applied_signatures: set[str]) -> list[dict]:
+    rows = []
+    for item in ctx.exclusions or []:
+        rows.append({
+            "signature": item.get("signature"),
+            "axiom_id": item.get("axiom_id"),
+            "kind": item.get("kind"),
+            "text": item.get("text", ""),
+            "sources": list(item.get("sources") or []),
+            "locked": bool(item.get("locked")),
+            "origin": item.get("origin") or "ai_inferred",
+            "reason": item.get("reason", ""),
+            "note": item.get("note", ""),
+            "applied": bool(item.get("signature") in applied_signatures),
+            "source_run_id": item.get("source_run_id") or ctx.parent_run_id or "",
+        })
+    return rows
+
+
+async def _locate_conflict(ctx: RunContext, answer: dict, hermit_check: dict) -> dict:
+    """发布前复检出现 HermiT 逻辑冲突时触发有界定位；任何异常降级为未定位结果。"""
+    code = str(hermit_check.get("code") or "inconsistent")
+    ctx.ws.emit("package", "conflict.started", "package", "running",
+                "检测到 HermiT 逻辑冲突，开始定位冲突公理", data={"code": code})
+    try:
+        conflict = await asyncio.to_thread(
+            locate_conflicts, answer, ctx.base_uri,
+            lambda xml, timeout: tools.hermit_consistency(xml, timeout=timeout),
+            code=code)
+    except Exception as error:  # 定位失败不得影响运行终态与交付判定
+        conflict = {"code": code, "complete": False,
+                    "detail": f"冲突定位执行异常（{type(error).__name__}），未定位到候选公理", "candidates": [], "groups": []}
+    ctx.ws.write_json("conflict.json", conflict)
+    ctx.ws.emit("package", "conflict.located", "package", "ok" if conflict.get("complete") else "warn",
+                "冲突定位完成" if conflict.get("complete") else "冲突定位未完成（已降级）",
+                conflict.get("detail", ""),
+                data={"complete": bool(conflict.get("complete")),
+                      "candidates": len(conflict.get("candidates") or []),
+                      "groups": len(conflict.get("groups") or [])})
+    return conflict
+
+
 async def stage_package(ctx: RunContext) -> None:
     ws = ctx.ws
     current_status = ws.read_status().get("status")
@@ -71,6 +115,8 @@ async def stage_package(ctx: RunContext) -> None:
             "outputs": ["report.md", "provenance.json"],
         }
         error = ctx.failure or (ws.read_status().get("error") if failed else None)
+        failure_actions = build_actions(error=error if failed else None)
+        failure_exclusions = _exclusion_records(ctx, set())
         report_md = build_report_markdown(
             run_id=ctx.run_id, status="cancelled" if cancelled else "failed",
             delivery=None, error=error if failed else None,
@@ -79,6 +125,8 @@ async def stage_package(ctx: RunContext) -> None:
             provider=ctx.provider, model=ctx.model, mode=ctx.mode, base_uri=ctx.base_uri,
             aux=ctx.aux, started_at=started_at, finished_at=finished_at,
             scope_note="任务未完成全部校验，不构成通过。",
+            conflict=None, exclusions=failure_exclusions, actions=failure_actions,
+            revision=ctx.revision,
         )
         ws.write_text("report.md", report_md)
         provenance = build_provenance(
@@ -86,6 +134,7 @@ async def stage_package(ctx: RunContext) -> None:
             checks=final_checks, corrections=getattr(ctx, "corrections", []),
             final_files={}, delivery={'delivery_status': None, 'flags': []},
             status="cancelled" if cancelled else "failed",
+            conflict=None, exclusions=failure_exclusions, actions=failure_actions,
         )
         ws.write_json("provenance.json", provenance)
         artifacts = _artifacts_list(ctx, None, "cancelled" if cancelled else "failed")
@@ -99,7 +148,8 @@ async def stage_package(ctx: RunContext) -> None:
         snapshot = _final_snapshot(ctx, status="cancelled" if cancelled else "failed",
                                    delivery=None, question_items=[], artifacts=artifacts,
                                    stats=stats, error=error if failed else None,
-                                   finished_at=finished_at)
+                                   finished_at=finished_at, conflict=None,
+                                   exclusions=failure_exclusions, actions=failure_actions)
         ws.write_json("status.json", snapshot)
         return
 
@@ -125,6 +175,10 @@ async def stage_package(ctx: RunContext) -> None:
                 f"发布前复检 · {contract.TOOL_LABELS[tool]} · {check['summary']}",
                 check.get("detail", ""), data={"phase": "final", "kind": check["kind"], "code": check["code"]})
     ctx.checks = final_checks
+    conflict = None
+    final_hermit = _latest_checks(final_checks).get("hermit_consistency") or {}
+    if final_hermit.get("kind") == "fail" and final_hermit.get("code") in ("inconsistent", "unsatisfiable"):
+        conflict = await _locate_conflict(ctx, working["answer"], final_hermit)
     # 只有最终图和覆盖判定的所有上游数据均未变化时才复用。
     last_coverage = _latest_checks(final_checks).get("cq_coverage") or {}
     coverage_result = (last_coverage.get("data") or {}).get("coverage")
@@ -138,10 +192,13 @@ async def stage_package(ctx: RunContext) -> None:
     finished_at = now_iso()
     themis_check = next((c for c in reversed(final_checks) if c.get("tool") == "themis_test"), None)
     derived = {**derived, "axioms": final_axioms(derived, answer)}
+    applied_signatures = set((derived.get("exclusion_notes") or {}).get("matched") or [])
+    exclusions = _exclusion_records(ctx, applied_signatures)
     question_items = build_questions(
         questions=ctx.questions, atoms=atoms, terms=terms, derived=derived,
         tests_data=tests_data, themis_check=themis_check,
         coverage_result=coverage_result, answer=answer, claro_lang=ctx.claro_lang,
+        exclusions=exclusions,
     )
     has_effective = has_effective_content(answer)
     clarification_required = not has_effective or not (answer.get("classes") or [])
@@ -149,6 +206,7 @@ async def stage_package(ctx: RunContext) -> None:
         checks=final_checks, questions=question_items,
         clarification_required=clarification_required, has_effective_ontology=has_effective)
     downloadable = bool(delivery["downloadable"])
+    action_items = build_actions(conflict=conflict, question_items=question_items, error=None)
     report_md = build_report_markdown(
         run_id=ctx.run_id, status="succeeded", delivery=delivery, error=None,
         stages=ctx._stages_snapshot(), question_items=question_items, checks=final_checks,
@@ -157,6 +215,7 @@ async def stage_package(ctx: RunContext) -> None:
         aux=ctx.aux, started_at=started_at, finished_at=finished_at,
         scope_note=contract.scope_text({"checks": final_checks}),
         coverage_diagnostics=coverage_result.get("diagnostics"),
+        conflict=conflict, exclusions=exclusions, actions=action_items, revision=ctx.revision,
     )
     ws.write_text("report.md", report_md)
     provenance = build_provenance(
@@ -165,6 +224,7 @@ async def stage_package(ctx: RunContext) -> None:
         corrections=getattr(ctx, "corrections", []),
         final_files={"draft.owl": working["xml"], "draft.ttl": working["ttl"]},
         delivery=delivery, status="succeeded",
+        conflict=conflict, exclusions=exclusions, actions=action_items,
     )
     ws.write_json("provenance.json", provenance)
     artifacts = _artifacts_list(ctx, delivery, "succeeded")
@@ -175,7 +235,8 @@ async def stage_package(ctx: RunContext) -> None:
     stats = _compute_stats(ctx, answer, final_checks)
     snapshot = _final_snapshot(ctx, status="succeeded", delivery=delivery,
                                question_items=question_items, artifacts=artifacts,
-                               stats=stats, error=None, finished_at=finished_at)
+                               stats=stats, error=None, finished_at=finished_at,
+                               conflict=conflict, exclusions=exclusions, actions=action_items)
     snapshot["summary"] = contract.summary_text(snapshot)
     ws.emit("package", "stage.finished", "package", "ok", "产出打包", detail)
     record = ctx.stage_records["package"]
@@ -217,13 +278,17 @@ def _compute_stats(ctx: RunContext, answer: dict, checks: list[dict]) -> dict:
 
 def _final_snapshot(ctx: RunContext, *, status: str, delivery: dict | None,
                     question_items: list[dict], artifacts: list[dict], stats: dict,
-                    error: dict | None, finished_at: str) -> dict:
+                    error: dict | None, finished_at: str, conflict: dict | None = None,
+                    exclusions: list[dict] | None = None,
+                    actions: list[dict] | None = None) -> dict:
     derived = ctx.ws.read_json("axiom.json") or {}
     return {
         "run_id": ctx.run_id, "status": status, "started_at": ctx.started_at,
         "finished_at": finished_at,
         "stage": None, "stages": ctx._stages_snapshot(), "term_calls": ctx._term_snapshot(),
         "stats": stats, "checks": ctx.checks or [], "questions": question_items,
+        "conflict": conflict, "exclusions": list(exclusions or []),
+        "actions": list(actions or []), "revision": ctx.revision,
         "delivery_status": delivery["delivery_status"] if delivery else None,
         "flags": delivery["flags"] if delivery else ([status] if status != "succeeded" else []),
         "conclusion": delivery["conclusion"] if delivery else ("任务已取消" if status == "cancelled" else "运行失败"),

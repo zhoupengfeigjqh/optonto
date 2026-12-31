@@ -134,7 +134,7 @@ export default function ObjectRelationTable({ ontologyId, activeTab }: Props) {
       const sameName = objectRelations.find(r => r.name === nameTrimmed && relationKey(r) !== editingKey);
       return (
         <div>
-          <Input size="small" placeholder="如 HasDetail" value={editData.name || ''}
+          <Input size="small" placeholder="如 hasDetail" value={editData.name || ''}
             onChange={e => {
               const name = e.target.value;
               const existed = objectRelations.find(r => r.name === name.trim() && relationKey(r) !== editingKey);

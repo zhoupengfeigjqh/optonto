@@ -16,7 +16,12 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from prompts.analysis import ANALYSIS_SYSTEM_PROMPT, VALIDATION_PROMPT_TEMPLATE  # noqa: E402
+from prompts.analysis import (  # noqa: E402
+    ANALYSIS_SYSTEM_PROMPT,
+    RULE_BEHAVIOR_PARAMS,
+    RULE_OBJECT_DIRECTION,
+    VALIDATION_PROMPT_TEMPLATE,
+)
 from prompts.context_summary import CONTEXT_SUMMARY_SYSTEM_PROMPT  # noqa: E402
 from prompts.rule_design_generate import RULE_DESIGN_GENERATE_PROMPT  # noqa: E402
 from prompts.ontology_generate import (  # noqa: E402
@@ -123,29 +128,51 @@ class TestOntologyPrompt(unittest.TestCase):
         self.assertIn("阶段4［4A+4B］", ANALYSIS_SYSTEM_PROMPT)
 
     def test_概念关系名称固定格式已写入(self) -> None:
-        """概念关系 name 含两端概念名（否则合并按 name 去重会静默丢行）；title 只给关系词。"""
-        self.assertIn("EquivalentClass{目标概念英文名}", self.prompt)
+        """概念关系 name = 关系类型小驼峰 + 目标概念（不含源概念，与 2B 对齐）；title 只给关系词。"""
+        self.assertIn("equivalentClass{目标概念英文名}", self.prompt)
+        self.assertIn("disjointWith{目标概念英文名}", self.prompt)
         self.assertIn("title = `等价` / `互斥`", self.prompt)
         self.assertIn("title 固定 `是一种`", self.prompt)
+        self.assertIn("subClassOfBusinessDocument", self.prompt)
+        self.assertIn("disjointWithPurchaseOrder", self.prompt)
+        self.assertIn("不含源概念", ANALYSIS_SYSTEM_PROMPT)
 
     def test_对象关系动词命名与单方向约束已写入(self) -> None:
-        """对象关系 name = 源+动词英文+目标；title 只填动词；禁止正反各一条（代码不拦）。"""
+        """对象关系 name = 动词英文+目标概念（整体小驼峰）；title 只填动词；禁止正反各一条（代码不拦）。"""
         self.assertIn("{动词英文}{目标概念英文名}", self.prompt)
+        self.assertIn("containsOrderDetail", self.prompt)
         self.assertIn("关系名允许重复", self.prompt)
         self.assertIn("同一对概念只登记一个方向", self.prompt)
         self.assertIn("禁止 有/关联/涉及/使用", self.prompt)
         self.assertIn("同一对概念只登记一个方向", ANALYSIS_SYSTEM_PROMPT)
+        self.assertIn("containsPurchaseOrderDetail", ANALYSIS_SYSTEM_PROMPT)
+        self.assertIn("小驼峰（camelCase）", ANALYSIS_SYSTEM_PROMPT)
+        self.assertIn("| 属性名 / 参数名 | 小驼峰 |", ANALYSIS_SYSTEM_PROMPT)
+
+    def test_共用约束单点组合无残留占位符(self) -> None:
+        """方向约定与行为参数口径由 SHARED_RULES 单点定义、组合进阶段与验证提示词。"""
+        for prompt in (ANALYSIS_SYSTEM_PROMPT, VALIDATION_PROMPT_TEMPLATE):
+            self.assertNotIn("{RULE_", prompt)
+            self.assertIn(RULE_OBJECT_DIRECTION, prompt)
+            self.assertIn(RULE_BEHAVIOR_PARAMS, prompt)
+        self.assertIn("单值端指向多值端", RULE_OBJECT_DIRECTION)
+        self.assertIn("主体/整体/拥有者/父级/上游", RULE_OBJECT_DIRECTION)
+        self.assertIn("禁止同一事实正反重复登记", RULE_OBJECT_DIRECTION)
+        self.assertIn("禁止编造概念中不存在的参数名", RULE_BEHAVIOR_PARAMS)
+        self.assertIn("query 不强制必填参数", RULE_BEHAVIOR_PARAMS)
 
     def test_对象关系方向约定已写入(self) -> None:
-        """对象关系方向：单值端→多值端；其余按主体拥有者→客体从属者；校验/验证同步。"""
+        """对象关系方向：阶段2B 主讲、阶段6 检查与验证模板共用同一片段。"""
         self.assertIn("**方向约定（强制）**", ANALYSIS_SYSTEM_PROMPT)
         self.assertIn("统一从单值端指向多值端", ANALYSIS_SYSTEM_PROMPT)
-        self.assertIn("从主体/整体/拥有者/父级/上游指向客体/部分/从属者/子级/下游", ANALYSIS_SYSTEM_PROMPT)
         self.assertIn("方向是否符合方向约定", ANALYSIS_SYSTEM_PROMPT)
         self.assertIn("对象关系方向检查", ANALYSIS_SYSTEM_PROMPT)
         self.assertIn("对象关系方向须符合约定", VALIDATION_PROMPT_TEMPLATE)
-        self.assertIn("从单值端指向多值端", VALIDATION_PROMPT_TEMPLATE)
-        self.assertIn("从主体拥有者指向客体从属者", VALIDATION_PROMPT_TEMPLATE)
+
+    def test_候选连接键在阶段1B前置确认(self) -> None:
+        """阶段1B 确认候选连接键，阶段2B 直接选用，避免回退返工。"""
+        self.assertIn("同时确认「候选连接键」", ANALYSIS_SYSTEM_PROMPT)
+        self.assertIn("优先从阶段1B已确认的「候选连接键」中选用", ANALYSIS_SYSTEM_PROMPT)
 
     def test_基数格式与函数性推导已写入(self) -> None:
         """基数采用 min..max : min..max，函数性按上界（max=1）推导。"""
@@ -168,11 +195,11 @@ class TestOntologyPrompt(unittest.TestCase):
     def test_行为参数必须取自概念属性且query不强制必填(self) -> None:
         """query 与 command 同一口径：行为 params 必须取自概念有效属性；query 允许全选填。"""
         self.assertNotIn("至少有一个必填参数", ANALYSIS_SYSTEM_PROMPT)
-        self.assertNotIn("至少一个必填参数", VALIDATION_PROMPT_TEMPLATE)
-        self.assertIn("无论 query 还是 command", ANALYSIS_SYSTEM_PROMPT)
-        self.assertIn("禁止编造概念中不存在的参数名", ANALYSIS_SYSTEM_PROMPT)
+        self.assertNotIn("至少有一个必填参数", VALIDATION_PROMPT_TEMPLATE)
+        self.assertIn("无论 query 还是 command", RULE_BEHAVIOR_PARAMS)
+        self.assertIn("禁止编造概念中不存在的参数名", RULE_BEHAVIOR_PARAMS)
+        self.assertIn("query 不强制必填参数", RULE_BEHAVIOR_PARAMS)
         self.assertIn("优先使用关联概念的有效属性英文名", ANALYSIS_SYSTEM_PROMPT)
-        self.assertIn("query 不强制必填参数", VALIDATION_PROMPT_TEMPLATE)
         self.assertIn("rawMaterialSet", ANALYSIS_SYSTEM_PROMPT)
 
 

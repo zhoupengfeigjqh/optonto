@@ -934,3 +934,10 @@ def test_non_relation_axioms_infer_or_reject_missing_sources():
     assert not missing["axioms"]
     assert missing["discarded"][0]["reason"] == "missing_source"
     assert [row["reason"] for row in axioms.repair_issues(missing)] == ["missing_source"]
+
+
+def test_review_pending_excludes_excluded_rule_status():
+    rule = {"status": "excluded", "priority": "required", "decision": None}
+    assert contract.review_pending(rule) is False
+    assert contract.review_pending({"status": "pending", "priority": "required", "decision": None}) is True
+

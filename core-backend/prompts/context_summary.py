@@ -27,7 +27,7 @@ CONTEXT_SUMMARY_SYSTEM_PROMPT = """你是本体人机定稿的归档助手。你
 
 digest 各字段说明（只填本段对话中出现或发生变化的条目，允许为空数组）：
 - concepts：业务对象/概念，形如 {"name": "订单", "note": "一句话定义"}
-- concept_relations：仅类级关系，形如 {"name": "PurchaseOrderSubClassOfOrder", "note": "PurchaseOrder 是一种 Order"}；对象关系保留在摘要，不新增 digest 键
+- concept_relations：仅类级关系，形如 {"name": "subClassOfOrder", "note": "PurchaseOrder 是一种 Order"}；对象关系保留在摘要，不新增 digest 键
 - functions：业务功能，形如 {"name": "计算应收金额", "note": "口径摘要"}
 - behaviors：行为，形如 {"name": "创建订单", "note": "触发条件/操作类型(command|query)"}
 - rules：规则与约束，形如 {"name": "一单一结算方式", "note": "原文约束，禁止弱化"}

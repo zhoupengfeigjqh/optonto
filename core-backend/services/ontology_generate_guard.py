@@ -18,6 +18,7 @@
 from errors import InvalidInputError
 from schemas import OntologyData, parse_cardinality
 from services.behavior_response import validate_behavior_response
+from services.concept_relations import sub_class_name
 from services.function_catalog import read_common_functions
 from services.inheritance import effective_map
 from services.validators import (
@@ -155,7 +156,7 @@ def _check_concept_relations(data: OntologyData, lookup: OntologyData, errors: l
                 f"概念关系 {relation.name}：SubClassOf 条目只在需要登记关联概念属性时才输出，"
                 "此处两端属性未填——纯继承请只写 concepts[].sub_class_of"
             )
-        expected = f"{relation.source}SubClassOf{relation.target}"
+        expected = sub_class_name(relation.target)
         if relation.name != expected:
             errors.append(f"概念关系 {relation.name}：SubClassOf 的 name 必须固定为 {expected}")
 

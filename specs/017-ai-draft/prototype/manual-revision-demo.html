@@ -1,0 +1,1462 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>AI 初稿 · 统一「事后修改」Demo（五页签对齐版）</title>
+<style>
+  :root {
+    --bg: #0b1017;
+    --panel: #0f1620;
+    --panel-2: #0e1520;
+    --card: #101722;
+    --border: #1f2a37;
+    --border-hover: #2b3a4d;
+    --text: #e5edf7;
+    --secondary: #b6c2d2;
+    --muted: #8091a8;
+    --blue: #3b82f6;
+    --blue-soft: rgba(59, 130, 246, .12);
+    --amber: #f59e0b;
+    --amber-soft: rgba(245, 158, 11, .10);
+    --green: #22c55e;
+    --green-soft: rgba(34, 197, 94, .10);
+    --red: #ef4444;
+    --red-soft: rgba(239, 68, 68, .10);
+    --radius: 10px;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; font-size: 13px; line-height: 1.55; }
+  button, select, textarea, input { font-family: inherit; }
+  button { cursor: pointer; }
+  .app { min-height: 100vh; display: flex; flex-direction: column; }
+  .topbar { height: 48px; display: flex; align-items: center; gap: 12px; padding: 0 20px; background: #0d141d; border-bottom: 1px solid var(--border); }
+  .brand { font-weight: 600; font-size: 14px; letter-spacing: .2px; }
+  .crumb { color: var(--muted); font-size: 12px; }
+  .crumb b { color: var(--secondary); font-weight: 500; }
+  .demo-tag { margin-left: auto; font-size: 11px; color: #93c5fd; background: var(--blue-soft); border: 1px solid rgba(59,130,246,.35); padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+  .layout { flex: 1; display: flex; min-height: 0; }
+  .sidebar { width: 252px; flex-shrink: 0; border-right: 1px solid var(--border); background: #0c121a; padding: 14px 10px; overflow-y: auto; }
+  .side-title { font-size: 11px; color: var(--muted); padding: 0 8px 8px; letter-spacing: .4px; }
+  .run-item { border: 1px solid transparent; border-radius: 8px; padding: 9px 10px; margin-bottom: 6px; cursor: pointer; }
+  .run-item:hover { background: #101924; }
+  .run-item.active { background: #111d2d; border-color: rgba(59,130,246,.45); }
+  .run-item .rname { font-size: 12px; color: var(--text); display: flex; align-items: center; gap: 6px; justify-content: space-between; }
+  .run-item .rmeta { font-size: 11px; color: var(--muted); margin-top: 3px; font-family: var(--mono); }
+  .run-item .rbadge { font-size: 10px; padding: 1px 6px; border-radius: 999px; white-space: nowrap; }
+  .badge-red { color: #fca5a5; background: var(--red-soft); border: 1px solid rgba(239,68,68,.35); }
+  .badge-amber { color: #fcd34d; background: var(--amber-soft); border: 1px solid rgba(245,158,11,.35); }
+  .badge-green { color: #86efac; background: var(--green-soft); border: 1px solid rgba(34,197,94,.35); }
+  .badge-blue { color: #93c5fd; background: var(--blue-soft); border: 1px solid rgba(59,130,246,.35); }
+  .main { flex: 1; min-width: 0; overflow-y: auto; padding: 18px 22px 120px; }
+  .main-inner { max-width: 1020px; margin: 0 auto; }
+  .run-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; margin-bottom: 10px; }
+  .run-head h1 { margin: 0; font-size: 16px; font-weight: 600; display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+  .run-sub { color: var(--muted); font-size: 12px; margin-top: 3px; }
+  .run-sub code { font-family: var(--mono); color: var(--secondary); }
+  .head-right { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 14px; flex-wrap: wrap; }
+  .tab { border: none; background: transparent; color: var(--muted); padding: 8px 12px; font-size: 12.5px; border-bottom: 2px solid transparent; margin-bottom: -1px; display: inline-flex; align-items: center; gap: 6px; }
+  .tab.active { color: var(--text); border-bottom-color: var(--blue); font-weight: 500; }
+  .tab:hover { color: var(--secondary); }
+  .tab-count { font-size: 10px; padding: 1px 6px; border-radius: 999px; border: 1px solid transparent; line-height: 1.5; }
+  .tab-count.amber { color: #fcd34d; background: var(--amber-soft); border-color: rgba(245,158,11,.3); }
+  .tab-count.red { color: #fca5a5; background: var(--red-soft); border-color: rgba(239,68,68,.3); }
+  .tab-count.blue { color: #93c5fd; background: var(--blue-soft); border-color: rgba(59,130,246,.3); }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; margin-bottom: 12px; }
+  .panel-title { font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
+  .panel-sub { color: var(--muted); font-size: 12px; margin: 0 0 10px; }
+  .banner { border-radius: 8px; padding: 10px 12px; display: flex; gap: 10px; align-items: flex-start; margin-bottom: 12px; font-size: 12.5px; }
+  .banner-red { background: var(--red-soft); border: 1px solid rgba(239,68,68,.3); color: #fecaca; }
+  .banner-amber { background: var(--amber-soft); border: 1px solid rgba(245,158,11,.3); color: #fde68a; }
+  .banner-blue { background: var(--blue-soft); border: 1px solid rgba(59,130,246,.3); color: #bfdbfe; }
+  .banner-green { background: var(--green-soft); border: 1px solid rgba(34,197,94,.3); color: #bbf7d0; }
+  .banner strong { font-weight: 600; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-top: 5px; flex-shrink: 0; }
+  .dot-red { background: var(--red); } .dot-amber { background: var(--amber); } .dot-green { background: var(--green); } .dot-blue { background: var(--blue); }
+  .check-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .check { border: 1px solid var(--border); background: var(--panel-2); border-radius: 8px; padding: 8px 10px; }
+  .check .c-name { font-size: 11.5px; color: var(--secondary); display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .check .c-detail { font-size: 11px; color: var(--muted); margin-top: 3px; }
+  .pass { color: #86efac; } .fail { color: #fca5a5; } .warn { color: #fcd34d; }
+  .conflict-box { border: 1px solid rgba(239,68,68,.3); background: rgba(239,68,68,.05); border-radius: 8px; padding: 10px 12px; }
+  .conflict-box.ok { border-color: rgba(34,197,94,.3); background: rgba(34,197,94,.05); }
+  .conflict-box .crow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px dashed rgba(239,68,68,.2); }
+  .conflict-box .crow:first-of-type { border-top: none; }
+  .owl { font-family: var(--mono); font-size: 11.5px; color: #cbd5e1; background: #0a0f16; border: 1px solid var(--border); border-radius: 5px; padding: 2px 6px; }
+  .tag { display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; padding: 1px 7px; border-radius: 999px; white-space: nowrap; border: 1px solid transparent; }
+  .tag-grey { color: var(--muted); border-color: var(--border); background: rgba(148,163,184,.06); }
+  .tag-blue { color: #93c5fd; background: var(--blue-soft); border-color: rgba(59,130,246,.3); }
+  .tag-amber { color: #fcd34d; background: var(--amber-soft); border-color: rgba(245,158,11,.3); }
+  .tag-red { color: #fca5a5; background: var(--red-soft); border-color: rgba(239,68,68,.3); }
+  .tag-green { color: #86efac; background: var(--green-soft); border-color: rgba(34,197,94,.3); }
+  .tag-purple { color: #c4b5fd; background: rgba(139,92,246,.12); border-color: rgba(139,92,246,.35); }
+  .action-card { border: 1px solid var(--border); border-radius: 9px; padding: 12px 14px; margin-top: 10px; background: var(--panel-2); }
+  .action-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
+  .action-num { width: 20px; height: 20px; border-radius: 50%; background: var(--blue-soft); color: #93c5fd; border: 1px solid rgba(59,130,246,.35); font-size: 11px; display: inline-flex; align-items: center; justify-content: center; font-family: var(--mono); flex-shrink: 0; }
+  .action-title { font-weight: 600; font-size: 12.5px; }
+  .action-desc { color: var(--muted); font-size: 11.5px; margin: 2px 0 8px; }
+  .ax-card { border: 1px solid var(--border); border-radius: 8px; padding: 10px 11px; background: #0c121a; margin-bottom: 8px; transition: border-color .15s ease; }
+  .ax-card.selected { border-color: rgba(239,68,68,.55); background: rgba(239,68,68,.045); }
+  .ax-top { display: flex; align-items: flex-start; gap: 9px; }
+  .ax-top input[type="checkbox"] { margin-top: 3px; accent-color: #ef4444; width: 14px; height: 14px; flex-shrink: 0; }
+  .ax-body { flex: 1; min-width: 0; }
+  .ax-title { font-size: 12.5px; font-weight: 500; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .ax-meta { color: var(--muted); font-size: 11px; margin-top: 3px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .ax-extra { margin-top: 8px; padding-left: 23px; }
+  .field-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 6px; }
+  label.lbl { font-size: 11px; color: var(--muted); display: block; margin-bottom: 3px; }
+  select, textarea, input[type="text"] { background: #0a1017; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; font-size: 12px; outline: none; }
+  select:focus, textarea:focus, input:focus { border-color: var(--blue); }
+  textarea { width: 100%; resize: vertical; min-height: 54px; }
+  .rule-options { display: flex; flex-wrap: wrap; gap: 6px; }
+  .choice { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--border); background: #0b1118; border-radius: 999px; padding: 4px 10px; font-size: 12px; cursor: pointer; color: var(--secondary); }
+  .choice input { accent-color: var(--blue); margin: 0; }
+  .choice:has(input:checked) { border-color: rgba(59,130,246,.65); background: var(--blue-soft); color: #dbeafe; }
+  .hint { font-size: 11px; color: var(--muted); margin-top: 6px; }
+  .hint-amber { color: #fcd34d; }
+  .hint-green { color: #86efac; }
+  .impact-list { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 5px; }
+  .impact-list li { display: flex; gap: 8px; align-items: flex-start; font-size: 11.5px; color: var(--secondary); }
+  .impact-list .ik { width: 82px; flex-shrink: 0; color: var(--muted); }
+  .btn { border: 1px solid var(--border); background: #111a25; color: var(--text); border-radius: 7px; padding: 7px 12px; font-size: 12.5px; display: inline-flex; align-items: center; gap: 6px; }
+  .btn:hover:not(:disabled) { border-color: var(--border-hover); background: #14202e; }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .btn-primary { background: var(--blue); border-color: var(--blue); color: #fff; font-weight: 500; }
+  .btn-primary:hover:not(:disabled) { background: #2f74e6; border-color: #2f74e6; }
+  .btn-ghost { background: transparent; }
+  .btn-link { border: none; background: transparent; color: #93c5fd; padding: 0; font-size: 12px; text-decoration: underline; text-underline-offset: 2px; }
+  .btn-sm { padding: 4px 9px; font-size: 11.5px; border-radius: 6px; }
+  .sticky-bar { position: fixed; left: 252px; right: 0; bottom: 0; background: rgba(13,20,29,.96); border-top: 1px solid var(--border); padding: 11px 22px; z-index: 20; backdrop-filter: blur(6px); display: none; }
+  .sticky-inner { max-width: 1020px; margin: 0 auto; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .summary { font-size: 12px; color: var(--secondary); flex: 1; min-width: 200px; }
+  .summary b { color: var(--text); font-weight: 600; }
+  .summary .s-warn { color: #fcd34d; }
+  .modal-mask { position: fixed; inset: 0; background: rgba(2,6,12,.72); display: none; align-items: center; justify-content: center; z-index: 50; padding: 18px; }
+  .modal-mask.open { display: flex; }
+  .modal { width: 100%; max-width: 560px; background: #101823; border: 1px solid #243244; border-radius: 12px; padding: 16px 18px; box-shadow: 0 20px 60px rgba(0,0,0,.55); max-height: 86vh; overflow-y: auto; }
+  .modal h3 { margin: 0 0 4px; font-size: 14px; }
+  .modal .msub { color: var(--muted); font-size: 12px; margin: 0 0 12px; }
+  .modal-list { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; margin-bottom: 10px; }
+  .modal-list .mrow { padding: 8px 10px; border-top: 1px solid var(--border); font-size: 12px; }
+  .modal-list .mrow:first-child { border-top: none; }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+  .spinner { width: 14px; height: 14px; border: 2px solid rgba(255,255,255,.35); border-top-color: #fff; border-radius: 50%; display: inline-block; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .prov-table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+  .prov-table th, .prov-table td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  .prov-table th { color: var(--muted); font-weight: 500; }
+  .prov-table tr:last-child td { border-bottom: none; }
+  .mono { font-family: var(--mono); }
+  .empty { color: var(--muted); font-size: 12px; text-align: center; padding: 16px 0; }
+  .toast { position: fixed; top: 60px; right: 20px; background: #132033; border: 1px solid rgba(59,130,246,.45); color: #dbeafe; border-radius: 8px; padding: 9px 13px; font-size: 12px; z-index: 60; opacity: 0; transform: translateY(-6px); transition: all .18s ease; pointer-events: none; max-width: 380px; }
+  .toast.show { opacity: 1; transform: translateY(0); }
+  .stage-list { list-style: none; padding: 0; margin: 4px 0 0; }
+  .stage-item { display: flex; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border); align-items: flex-start; }
+  .stage-item:first-child { border-top: none; }
+  .stage-idx { width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--border); color: var(--muted); font-family: var(--mono); font-size: 11px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; margin-top: 1px; }
+  .stage-item.fail .stage-idx { border-color: rgba(239,68,68,.55); color: #fca5a5; background: var(--red-soft); }
+  .stage-item.ok .stage-idx { border-color: rgba(34,197,94,.45); color: #86efac; background: var(--green-soft); }
+  .stage-main { flex: 1; min-width: 0; }
+  .stage-name { font-size: 12.5px; font-weight: 500; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .stage-detail { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+  .q-card { border: 1px solid var(--border); border-radius: 9px; background: var(--panel-2); padding: 11px 13px; margin-top: 10px; }
+  .q-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .q-id { font-family: var(--mono); font-size: 11px; color: #93c5fd; background: var(--blue-soft); border: 1px solid rgba(59,130,246,.3); border-radius: 5px; padding: 1px 6px; }
+  .q-text { font-size: 12.5px; font-weight: 500; }
+  .q-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+  .q-cell { border: 1px solid var(--border); border-radius: 7px; padding: 7px 9px; background: #0b1118; }
+  .q-cell .qk { font-size: 10.5px; color: var(--muted); margin-bottom: 2px; }
+  .q-cell .qv { font-size: 11.5px; color: var(--secondary); }
+  .q-cell .qv.fail { color: #fca5a5; }
+  .q-cell .qv.warn { color: #fcd34d; }
+  .q-actions { margin-top: 8px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .report-doc { border: 1px solid var(--border); border-radius: 9px; background: var(--panel-2); padding: 14px 16px; }
+  .report-doc h3 { margin: 14px 0 6px; font-size: 13px; }
+  .report-doc h3:first-child { margin-top: 0; }
+  .report-doc p { margin: 0 0 8px; font-size: 12.5px; color: var(--secondary); }
+  .report-meta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 18px; font-size: 12px; color: var(--muted); margin-bottom: 10px; }
+  .report-meta b { color: var(--secondary); font-weight: 500; }
+  .unresolved-list { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 8px; }
+  .unresolved-list li { border: 1px solid var(--border); border-radius: 8px; background: #0b1118; padding: 8px 10px; }
+  .unres-title { font-size: 12px; color: var(--text); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .unres-detail { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
+  .unres-next { font-size: 11.5px; color: var(--secondary); margin-top: 4px; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .demo-note { border: 1px dashed var(--border); border-radius: 8px; padding: 9px 11px; font-size: 11.5px; color: var(--muted); margin-top: 14px; }
+  .demo-note b { color: var(--secondary); font-weight: 500; }
+  .demo-note ul { margin: 4px 0 0; padding-left: 16px; }
+  .demo-note li { margin-top: 2px; }
+  .hide { display: none !important; }
+  @media (max-width: 900px) {
+    .sidebar { display: none; }
+    .sticky-bar { left: 0; }
+    .check-grid, .q-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 560px) {
+    .check-grid, .q-grid, .report-meta { grid-template-columns: 1fr; }
+    .main { padding: 14px 12px 130px; }
+    .sticky-bar { padding: 10px 12px; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <span class="brand">本体构建</span>
+    <span class="crumb">/ 订单排产 / <b>AI 初稿</b></span>
+    <span class="demo-tag">Demo · 五页签对齐 · 统一事后修改</span>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="side-title">历史任务（旧稿只读保留）</div>
+      <div id="historyList"></div>
+    </aside>
+
+    <main class="main">
+      <div class="main-inner" id="mainArea"></div>
+    </main>
+  </div>
+</div>
+
+<div class="sticky-bar" id="stickyBar"></div>
+
+<div class="modal-mask" id="modalMask">
+  <div class="modal" id="modalBox" role="dialog" aria-modal="true" aria-labelledby="modalTitle"></div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  // ── 演示数据 ────────────────────────────────────────────────────────────────
+  const OLD_RUN_ID = 'run-3b7a';
+  const NEW_RUN_ID = 'run-4e1d';
+
+  const PAGES = [
+    { key: 'process', label: '生成过程' },
+    { key: 'quality', label: '质量检查' },
+    { key: 'matrix', label: '逐题审阅' },
+    { key: 'review', label: '业务复核' },
+    { key: 'report', label: '生成报告' }
+  ];
+
+  const AXIOMS = [
+    {
+      id: 'ax-1',
+      title: '每个「订单」必须至少产生一个「排产任务」',
+      owl: 'Order ⊑ ∃produces.SchedTask',
+      source: 'CQ1',
+      sourceText: '每张订单必须至少产生一个排产任务',
+      origin: '原题明确表述',
+      locked: true,
+      conflict: true
+    },
+    {
+      id: 'ax-2',
+      title: '「订单」禁止产生「排产任务」（最多 0 条）',
+      owl: 'Order ⊑ ∀produces.⊥（max 0）',
+      source: 'CQ2',
+      sourceText: '订单禁止产生排产任务',
+      origin: '原题明确表述',
+      locked: true,
+      conflict: true
+    },
+    {
+      id: 'ax-3',
+      title: '「排产任务」⊑「任务」',
+      owl: 'SchedTask ⊑ Task',
+      source: 'CQ1',
+      sourceText: '每张订单必须至少产生一个排产任务',
+      origin: 'AI 推断',
+      locked: false,
+      conflict: false
+    },
+    {
+      id: 'ax-4',
+      title: '「排产任务」关联「设备」',
+      owl: 'SchedTask ⊑ ∃assignedTo.Device',
+      source: 'CQ3',
+      sourceText: '排产任务要分配给设备',
+      origin: '原题明确表述',
+      locked: true,
+      conflict: false
+    }
+  ];
+
+  const EXCLUDABLE = ['ax-1', 'ax-2'];
+
+  const TESTS = [
+    { id: 't-1', source: 'CQ1', expr: 'Order subclassof produces some SchedTask', depends: 'ax-1' },
+    { id: 't-2', source: 'CQ3', expr: 'SchedTask subclassof assignedTo some Device', depends: 'ax-4' },
+    { id: 't-3', source: 'CQ2', expr: 'Order subclassof produces max 0 SchedTask', depends: 'ax-2' }
+  ];
+
+  const OLD_CHECKS = [
+    { key: 'syntax_check', label: '语法检查', kind: 'pass', detail: 'RDF/XML 与 TTL 均可解析' },
+    { key: 'tbox_guard', label: 'TBox 闸门', kind: 'pass', detail: '零个体 / 允许公理 / 图等价' },
+    { key: 'cq_coverage', label: 'CQ 覆盖', kind: 'pass', detail: '4/4 题覆盖' },
+    { key: 'oops_scan', label: 'OOPS! 陷阱', kind: 'pass', detail: '29 条白名单，无阻断项' },
+    { key: 'hermit_consistency', label: 'HermiT 一致性', kind: 'fail', detail: '本体逻辑不一致：Order 不可满足' },
+    { key: 'themis_test', label: 'Themis 测试', kind: 'pass', detail: '3/3 条测试通过' }
+  ];
+
+  const OLD_STAGES = [
+    { label: '输入解析', status: 'ok', detail: '4 条原题，输入指纹已记录' },
+    { label: 'CQ 原子化', status: 'ok', detail: '4 题 → 6 个原子 CQ · CLaRO 中文' },
+    { label: '术语抽取与精炼', status: 'ok', detail: '三次调用完成，绑定 4 类 / 2 对象属性' },
+    { label: '公理生成', status: 'ok', detail: '4 条公理 + 1 条待确认限制（CQ4）' },
+    { label: '测试生成', status: 'ok', detail: '生成 3 条测试表达式' },
+    { label: 'TBox 生成', status: 'ok', detail: 'draft.owl / draft.ttl 往返图等价' },
+    { label: '本地校验', status: 'fail', detail: '1 轮 · 修正 1 次 · 仍有未通过：HermiT 一致性（Order 不可满足）' },
+    { label: '产出打包', status: 'ok', detail: '仅生成诊断信息（未生成合规文件）' }
+  ];
+
+  const RULE = {
+    rule_id: 'rule-restrict-cq4',
+    question_id: 'CQ4',
+    question_text: '订单最多只能关联一个客户吗？',
+    question: '每个「订单」最多只能关联一个「客户」吗？',
+    answer_type: 'restriction',
+    priority: 'required',
+    kind: 'clarification',
+    targetLabel: '订单 → 关联 → 客户 · max 1',
+    choices: [
+      { value: 'confirm', label: '采纳该限制' },
+      { value: 'deny', label: '不采纳该限制' },
+      { value: 'uncertain', label: '暂不确定' }
+    ],
+    status: 'pending',
+    decision: null
+  };
+
+  const QUESTIONS = [
+    {
+      id: 'CQ1',
+      original_id: 'CQ1',
+      text: '每张订单必须至少产生一个排产任务',
+      axiomIds: ['ax-1', 'ax-3'],
+      testIds: ['t-1'],
+      rule: null
+    },
+    {
+      id: 'CQ2',
+      original_id: 'CQ2',
+      text: '订单禁止产生排产任务',
+      axiomIds: ['ax-2'],
+      testIds: ['t-3'],
+      rule: null
+    },
+    {
+      id: 'CQ3',
+      original_id: 'CQ3',
+      text: '排产任务要分配给设备',
+      axiomIds: ['ax-4'],
+      testIds: ['t-2'],
+      rule: null
+    },
+    {
+      id: 'CQ4',
+      original_id: 'CQ4',
+      text: '订单最多只能关联一个客户吗？',
+      axiomIds: [],
+      testIds: [],
+      rule: RULE
+    }
+  ];
+
+  const REASON_OPTIONS = [
+    { value: '', label: '请选择排除原因（必填）' },
+    { value: 'business_changed', label: '业务规则已变更，原约束不再适用' },
+    { value: 'wrong_source', label: '原题或来源理解有误' },
+    { value: 'modeling_error', label: '建模写法错误，应由人工改写' },
+    { value: 'other', label: '其他（请填写说明）' }
+  ];
+
+  // ── 状态 ────────────────────────────────────────────────────────────────────
+  const state = {
+    view: 'old',           // old | new
+    tab: 'review',         // 五页签：process | quality | matrix | review | report
+    excluded: new Set(),   // 仅 ax-1 / ax-2 可排除
+    reasons: {},           // id -> { code, note }
+    ruleChoice: 'pending', // pending | confirm | deny | uncertain
+    generated: false,
+    generating: false,
+    generatedRecords: [],
+    newSnap: null,
+    modal: null            // confirm | editQuestion | null
+  };
+
+  const $ = (sel) => document.querySelector(sel);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  function toast(msg) {
+    const el = $('#toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => el.classList.remove('show'), 2400);
+  }
+
+  function axiomById(id) {
+    return AXIOMS.find((a) => a.id === id);
+  }
+  function axiomSourceText(a) {
+    return a.source + ' · ' + a.origin;
+  }
+  function ruleChoiceLabel(value) {
+    if (value === 'pending') return '待确认';
+    const hit = RULE.choices.find((c) => c.value === value);
+    return hit ? hit.label : value;
+  }
+
+  // ── 规则 / 统一未决项 / 影响计算 ────────────────────────────────────────────
+  function buildOldActions() {
+    return [
+      {
+        type: 'exclude_axiom',
+        id: 'old-conflict',
+        title: 'HermiT 一致性未通过：本体逻辑不一致（Order 不可满足）',
+        detail: '冲突公理：ax-1（CQ1，每个订单至少产生一个排产任务）与 ax-2（CQ2，订单禁止产生排产任务），均为已确认锁定约束',
+        next: 'AI 修正已用完且无权删除/削弱已确认约束；需在「业务复核」人工排除冲突公理，或编辑原问题修改矛盾表述',
+        jumpTab: 'review',
+        jumpAnchor: 'action-exclude',
+        jumpLabel: '去业务复核'
+      },
+      {
+        type: 'decide_rule',
+        id: 'old-rule-cq4',
+        title: 'CQ4 待确认限制：每个「订单」最多只能关联一个「客户」吗？',
+        detail: '来源：CQ4 原题 · 提议限制 订单 → 关联 → 客户 · max 1 · 当前：待确认',
+        next: '在「业务复核」选择 采纳该限制 / 不采纳该限制 / 暂不确定',
+        jumpTab: 'review',
+        jumpAnchor: 'action-rule',
+        jumpLabel: '去确认'
+      }
+    ];
+  }
+
+  function computeImpact() {
+    const excluded = state.excluded;
+    const remaining = AXIOMS.filter((a) => !excluded.has(a.id));
+    const keptAx1 = remaining.some((a) => a.id === 'ax-1');
+    const keptAx2 = remaining.some((a) => a.id === 'ax-2');
+    const conflictResolved = !(keptAx1 && keptAx2);
+
+    const missingCQ = [];
+    if (!keptAx1) missingCQ.push({ cq: 'CQ1', axiom: 'ax-1' });
+    if (!keptAx2) missingCQ.push({ cq: 'CQ2', axiom: 'ax-2' });
+
+    const failedTests = TESTS.filter((t) => excluded.has(t.depends));
+    const themisFailed = failedTests.length > 0;
+    const rulePending = !['confirm', 'deny'].includes(state.ruleChoice);
+    const ruleSubmitted = state.ruleChoice !== 'pending';
+
+    const checks = [
+      { key: 'syntax_check', label: '语法检查', kind: 'pass', detail: 'RDF/XML 与 TTL 均可解析' },
+      { key: 'tbox_guard', label: 'TBox 闸门', kind: 'pass', detail: '零个体 / 允许公理 / 图等价' },
+      {
+        key: 'cq_coverage',
+        label: 'CQ 覆盖',
+        kind: missingCQ.length ? 'fail' : 'pass',
+        detail: missingCQ.length
+          ? missingCQ.map((m) => m.cq + ' 缺少已写入公理（人工排除 ' + m.axiom + '）').join('；')
+          : '4/4 题覆盖'
+      },
+      { key: 'oops_scan', label: 'OOPS! 陷阱', kind: 'pass', detail: '29 条白名单，无阻断项' },
+      {
+        key: 'hermit_consistency',
+        label: 'HermiT 一致性',
+        kind: conflictResolved ? 'pass' : 'fail',
+        detail: conflictResolved ? '一致，无不可满足类' : '本体逻辑不一致：Order 不可满足'
+      },
+      {
+        key: 'themis_test',
+        label: 'Themis 测试',
+        kind: themisFailed ? 'fail' : 'pass',
+        detail: themisFailed
+          ? failedTests.map((t) => t.source + ' ' + t.expr + '：Absent（依赖公理被排除）').join('；')
+          : '3/3 条测试通过'
+      }
+    ];
+
+    let delivery = 'passed_auto';
+    if (!conflictResolved) delivery = 'not_compliant';
+    else if (missingCQ.length || themisFailed || rulePending) delivery = 'pending_review';
+
+    const deliveryLabels = {
+      not_compliant: '未生成合规文件',
+      pending_review: '已生成，有待确认项',
+      partial_checks: '已生成，部分检查未执行',
+      passed_auto: '已通过自动检查，建议业务复核'
+    };
+
+    const downloadable = delivery !== 'not_compliant';
+
+    const flags = [];
+    if (!conflictResolved) {
+      flags.push('failed:hermit_consistency', 'not_compliant');
+    } else {
+      if (rulePending) flags.push('pending_confirmation');
+      if (missingCQ.length) flags.push('missing_coverage', 'failed:cq_coverage');
+      if (themisFailed) flags.push('test_failed', 'failed:themis_test');
+    }
+
+    return {
+      excluded: [...excluded],
+      remaining,
+      conflictResolved,
+      missingCQ,
+      failedTests,
+      themisFailed,
+      rulePending,
+      ruleSubmitted,
+      ruleChoice: state.ruleChoice,
+      ruleChoiceLabel: ruleChoiceLabel(state.ruleChoice),
+      checks,
+      flags,
+      delivery,
+      deliveryLabel: deliveryLabels[delivery],
+      downloadable
+    };
+  }
+
+  function buildNewUnresolved(snap) {
+    const items = [];
+    if (!snap.conflictResolved) {
+      items.push({
+        title: 'HermiT 一致性仍未通过：本体逻辑不一致（Order 不可满足）',
+        detail: '冲突公理 ax-1 与 ax-2 仍同时存在',
+        next: '返回父稿，在「业务复核」人工排除其中一条冲突公理，或编辑原问题',
+        backOld: true,
+        jumpLabel: '查看父稿'
+      });
+    }
+    if (snap.conflictResolved) {
+      (snap.missingCQ || []).forEach((m) => {
+        items.push({
+          title: m.cq + '：缺少已写入公理（人工排除 ' + m.axiom + '）',
+          detail: '覆盖不再完整；原公理：' + (axiomById(m.axiom) || {}).title,
+          next: '可在「逐题审阅」查看；继续修改时以本稿为父稿再生成，或返回父稿改为编辑原问题',
+          jumpTab: 'matrix',
+          jumpLabel: '查看逐题审阅'
+        });
+      });
+    }
+    if (snap.themisFailed) {
+      items.push({
+        title: 'Themis 测试：' + snap.failedTests.length + ' 条失败',
+        detail: snap.failedTests.map((t) => t.expr).join('；'),
+        next: '需返回父稿调整排除项或选择编辑原问题；不能把删除公理后的失败隐藏为通过',
+        jumpTab: 'quality',
+        jumpLabel: '查看质量检查'
+      });
+    }
+    if (snap.rulePending) {
+      items.push({
+        title: 'CQ4 待确认限制：每个「订单」最多只能关联一个「客户」吗？',
+        detail: '来源：CQ4 原题 · 提议限制 订单 → 关联 → 客户 · max 1 · 当前：' + (snap.ruleChoice && snap.ruleChoice !== 'pending' ? '已提交“' + snap.ruleChoiceLabel + '”，规则仍待确认' : '待确认'),
+        next: '规则未确认前不会写入新稿；后续可基于本稿作为父稿继续修改并确认',
+        jumpTab: 'matrix',
+        jumpLabel: '查看逐题审阅'
+      });
+    }
+    return items;
+  }
+
+  // ── 表单校验 ────────────────────────────────────────────────────────────────
+  function hasActionableChange() {
+    if (state.excluded.size === 0 && state.ruleChoice === 'pending') return false;
+    for (const id of state.excluded) {
+      const r = state.reasons[id];
+      if (!r || !r.code) return false;
+      if (r.code === 'other' && !String(r.note || '').trim()) return false;
+    }
+    return true;
+  }
+
+  function validationMessage() {
+    for (const id of state.excluded) {
+      const r = state.reasons[id];
+      if (!r || !r.code) return '已勾选排除公理，请先选择排除原因（已确认约束覆写需留痕）';
+      if (r.code === 'other' && !String(r.note || '').trim()) return '排除原因选择“其他”时请填写具体说明';
+    }
+    if (state.excluded.size === 0 && state.ruleChoice === 'pending') {
+      return '尚未修改：可勾选排除冲突公理，或修改 CQ4 待确认限制；也可点击“编辑原问题”走独立分支';
+    }
+    return '';
+  }
+
+  function buildCurrentActions() {
+    const rows = [];
+    for (const id of state.excluded) {
+      const a = axiomById(id);
+      const r = state.reasons[id] || {};
+      const reasonLabel = (REASON_OPTIONS.find((o) => o.value === r.code) || {}).label || '—';
+      rows.push({
+        action: '人工排除公理',
+        target: id + ' ' + (a ? a.title : ''),
+        reason: reasonLabel + (r.note ? '（' + r.note + '）' : '') + (a && a.locked ? ' · 覆写已确认约束' : ''),
+        source: a ? axiomSourceText(a) : '—',
+        tagClass: 'tag-red',
+        plain: a ? a.source + ' · ' + a.origin : ''
+      });
+    }
+    if (state.ruleChoice !== 'pending') {
+      rows.push({
+        action: '规则决定',
+        target: 'CQ4 「' + RULE.question + '」',
+        reason: ruleChoiceLabel(state.ruleChoice) + (state.ruleChoice === 'uncertain' ? '（规则保持待确认，不写入公理）' : ''),
+        source: 'CQ4 · 待确认限制',
+        tagClass: 'tag-blue',
+        plain: 'CQ4 · 待确认限制'
+      });
+    }
+    return rows;
+  }
+
+  // ── 视图辅助 ────────────────────────────────────────────────────────────────
+  function checkClass(kind) {
+    return kind === 'pass' ? 'pass' : kind === 'fail' ? 'fail' : 'warn';
+  }
+  function checkLabel(kind) {
+    return kind === 'pass' ? '通过' : kind === 'fail' ? '未通过' : '未执行';
+  }
+  function deliveryBadgeClass(delivery) {
+    return delivery === 'passed_auto' ? 'badge-green' : delivery === 'pending_review' || delivery === 'partial_checks' ? 'badge-amber' : 'badge-red';
+  }
+  function tagClassForDelivery(delivery) {
+    return delivery === 'passed_auto' ? 'tag-green' : delivery === 'pending_review' || delivery === 'partial_checks' ? 'tag-amber' : 'tag-red';
+  }
+  function oldSnapshot() {
+    return {
+      conflictResolved: false,
+      missingCQ: [],
+      failedTests: [],
+      themisFailed: false,
+      rulePending: true,
+      checks: OLD_CHECKS,
+      delivery: 'not_compliant',
+      deliveryLabel: '未生成合规文件',
+      downloadable: false,
+      excluded: [],
+      remaining: AXIOMS.slice()
+    };
+  }
+
+  // ── 渲染：历史侧栏 ──────────────────────────────────────────────────────────
+  function renderHistory() {
+    const items = [];
+    items.push(
+      '<div class="run-item ' + (state.view === 'old' ? 'active' : '') + '" data-run="old" tabindex="0" role="button" aria-label="打开初稿 ' + OLD_RUN_ID + '">' +
+        '<div class="rname"><span>订单排产 · 初稿</span><span class="rbadge badge-red">' + esc('未生成合规文件') + '</span></div>' +
+        '<div class="rmeta">' + OLD_RUN_ID + ' · 父稿 run-91c2</div>' +
+      '</div>'
+    );
+    if (state.generated) {
+      const badge = state.newSnap.delivery === 'passed_auto'
+        ? '<span class="rbadge badge-green">已通过自动检查</span>'
+        : state.newSnap.delivery === 'not_compliant'
+          ? '<span class="rbadge badge-red">未生成合规文件</span>'
+          : '<span class="rbadge badge-amber">已生成，有待确认项</span>';
+      items.push(
+        '<div class="run-item ' + (state.view === 'new' ? 'active' : '') + '" data-run="new" tabindex="0" role="button" aria-label="打开修改稿 ' + NEW_RUN_ID + '">' +
+          '<div class="rname"><span>订单排产 · 修改稿</span>' + badge + '</div>' +
+          '<div class="rmeta">' + NEW_RUN_ID + ' · 父稿 ' + OLD_RUN_ID + '</div>' +
+        '</div>'
+      );
+    }
+    $('#historyList').innerHTML = items.join('');
+    $('#historyList').querySelectorAll('.run-item').forEach((el) => {
+      const go = () => {
+        const target = el.getAttribute('data-run');
+        if (target === 'new' && !state.generated) return;
+        state.view = target;
+        state.tab = target === 'old' ? 'review' : 'report';
+        renderAll();
+      };
+      el.addEventListener('click', go);
+      el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
+    });
+  }
+
+  // ── 渲染：头部 + 五页签 ─────────────────────────────────────────────────────
+  function renderHeader() {
+    if (state.view === 'old') {
+      return '<div class="run-head">' +
+        '<div>' +
+          '<h1>订单排产 · 初稿 <span class="tag tag-red">未生成合规文件</span></h1>' +
+          '<div class="run-sub">任务 <code>' + OLD_RUN_ID + '</code> · 父稿 <code>run-91c2</code> · 2026-12-30 10:42 · 标准模式 · deepseek-flash · 旧稿只读保留</div>' +
+        '</div>' +
+        '<div class="head-right">' +
+          '<button class="btn btn-sm" id="btnRerunOld" type="button" title="同输入创建新任务，不消解已确认约束冲突">重新生成</button>' +
+        '</div>' +
+      '</div>';
+    }
+    const snap = state.newSnap;
+    const dl = snap.downloadable
+      ? '<button class="btn btn-sm" id="btnDownloadNew" type="button">下载主文件（draft.owl / draft.ttl）</button>'
+      : '<button class="btn btn-sm" type="button" disabled title="未生成合规文件，仅展示诊断">不可下载主文件</button>';
+    return '<div class="run-head">' +
+      '<div>' +
+        '<h1>订单排产 · 修改稿 <span class="tag ' + tagClassForDelivery(snap.delivery) + '">' + esc(snap.deliveryLabel) + '</span></h1>' +
+        '<div class="run-sub">任务 <code>' + NEW_RUN_ID + '</code> · 父稿 <code>' + OLD_RUN_ID + '</code> · 由「业务复核」修改生成 · 父稿原样保留只读</div>' +
+      '</div>' +
+      '<div class="head-right">' + dl + '<button class="btn btn-sm" id="btnBackOld" type="button">查看父稿</button></div>' +
+    '</div>';
+  }
+
+  function renderTabs() {
+    const parts = PAGES.map((p) => {
+      let extra = '';
+      if (state.view === 'old') {
+        if (p.key === 'quality') extra = '<span class="tab-count red">HermiT 未通过</span>';
+        if (p.key === 'review') extra = '<span class="tab-count amber">' + buildOldActions().length + ' 项待处理</span>';
+      } else if (p.key === 'review' && state.generatedRecords.length) {
+        extra = '<span class="tab-count blue">已修改 ' + state.generatedRecords.length + ' 项</span>';
+      }
+      return '<button class="tab ' + (state.tab === p.key ? 'active' : '') + '" role="tab" aria-selected="' + (state.tab === p.key ? 'true' : 'false') + '" data-tab="' + p.key + '" type="button">' + p.label + extra + '</button>';
+    }).join('');
+    return '<div class="tabs" role="tablist">' + parts + '</div>';
+  }
+
+  // ── 渲染：各页签内容 ────────────────────────────────────────────────────────
+  function renderChecksGrid(checks) {
+    return '<div class="check-grid">' + checks.map((c) => {
+      const cls = checkClass(c.kind);
+      return '<div class="check">' +
+        '<div class="c-name"><span>' + esc(c.label) + '</span><span class="' + cls + '">' + checkLabel(c.kind) + '</span></div>' +
+        '<div class="c-detail">' + esc(c.detail) + '</div>' +
+      '</div>';
+    }).join('') + '</div>';
+  }
+
+  function renderConflictCandidates(isNew) {
+    const resolved = isNew && state.newSnap && state.newSnap.conflictResolved;
+    const candidates = AXIOMS.filter((a) => a.conflict);
+    const excludedSet = new Set(resolved ? state.newSnap.excluded : []);
+    const rows = candidates.map((a) =>
+      '<div class="crow">' +
+        '<span class="mono" style="font-size:11.5px">' + a.id + '</span>' +
+        '<span style="font-size:12px;flex:1;min-width:180px">' + esc(a.title) + '</span>' +
+        '<span class="owl">' + esc(a.owl) + '</span>' +
+        '<span class="tag tag-blue">' + esc(a.source) + '</span>' +
+        '<span class="tag ' + (excludedSet.has(a.id) ? 'tag-red' : 'tag-amber') + '">' + esc(axiomSourceText(a)) + ' · ' + (excludedSet.has(a.id) ? '已人工排除' : '锁定') + '</span>' +
+      '</div>'
+    ).join('');
+    const resolvedNote = resolved
+      ? '<p class="hint hint-green" style="margin-top:6px">新稿已排除 ' + esc((state.newSnap.excluded || []).join('、')) + '，剩余公理不再同时触发矛盾；以下为原冲突候选对照。</p>'
+      : '';
+    return '<div class="conflict-box ' + (resolved ? 'ok' : '') + '">' +
+      '<div style="font-size:12px;font-weight:600;color:' + (resolved ? '#86efac' : '#fecaca') + ';margin-bottom:4px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">' +
+        (resolved ? '原冲突定位（已通过人工排除消解）' : '具体冲突：<span class="mono">Order</span> 类不可满足（unsatisfiable）') +
+        '<span class="tag tag-purple">候选明细 · 待扩展快照字段</span>' +
+      '</div>' + rows +
+      (resolved ? '' : '<p class="hint" style="margin-top:6px">约束同时成立时，Order 既必须存在 produces 值又禁止存在 produces 值。当前引擎只能返回不一致状态，具体候选公理需由快照扩展字段提供。</p>') +
+      resolvedNote +
+    '</div>';
+  }
+
+  function renderProcess(isNew) {
+    const snap = isNew ? state.newSnap : oldSnapshot();
+    const stages = isNew
+      ? [
+          { label: '输入解析', status: 'ok', detail: '复用父稿原题输入指纹，不重写原题' },
+          { label: 'CQ 原子化', status: 'ok', detail: '复用父稿 atoms.json' },
+          { label: '术语抽取与精炼', status: 'ok', detail: '复用父稿绑定术语表' },
+          { label: '公理生成', status: 'ok', detail: '复用父稿公理，应用人工排除：' + (snap.excluded.length ? snap.excluded.join('、') : '无') },
+          { label: '测试生成', status: 'ok', detail: '复用父稿测试表达式' },
+          { label: 'TBox 生成', status: 'ok', detail: '重新编译 draft.owl / draft.ttl（排除公理不写入）' },
+          { label: '本地校验', status: snap.delivery === 'not_compliant' ? 'fail' : 'ok', detail: '重新执行六项检查；交付：' + snap.deliveryLabel },
+          { label: '产出打包', status: 'ok', detail: snap.downloadable ? '生成报告与可下载主文件' : '仅生成诊断信息' }
+        ]
+      : OLD_STAGES;
+
+    const list = stages.map((s, i) =>
+      '<li class="stage-item ' + (s.status === 'fail' ? 'fail' : 'ok') + '">' +
+        '<span class="stage-idx">' + (i + 1) + '</span>' +
+        '<div class="stage-main">' +
+          '<div class="stage-name">' + esc(s.label) +
+            (s.status === 'fail' ? ' <span class="tag tag-red">未通过/仍有问题</span>' : ' <span class="tag tag-green">完成</span>') +
+          '</div>' +
+          '<div class="stage-detail">' + esc(s.detail) + '</div>' +
+        '</div>' +
+      '</li>'
+    ).join('');
+
+    return '<div class="panel">' +
+      '<div class="panel-title">生成过程' +
+        (isNew ? '<span class="tag tag-purple">确定性重编译 / 复检 · 待新增接口</span>' : '') +
+      '</div>' +
+      '<p class="panel-sub">' +
+        (isNew
+          ? '人工修改后的新稿目标路径：复用父稿上游产物，只应用排除项并重新编译、复检，不重新调用模型；该能力尚不在现有接口中。'
+          : '自动校验闭环：每项工具最多修正 1 次（TOOL_RETRIES=1）、1 轮（LOOP_ROUNDS=1）；verify 复检不再修正。修正用完仍失败时保留诊断并进入人工处理。') +
+      '</p>' +
+      '<ul class="stage-list">' + list + '</ul>' +
+      '<div style="margin-top:10px">' +
+        (isNew
+          ? '<button class="btn btn-sm" type="button" data-back-old>查看父稿（只读）</button>'
+          : '<button class="btn btn-sm" type="button" data-jump="quality">查看质量检查</button> <button class="btn btn-sm" type="button" data-jump="review" data-anchor="action-exclude">去业务复核处理</button>') +
+      '</div>' +
+    '</div>';
+  }
+
+  function renderQuality(isNew) {
+    if (!isNew) {
+      const actions = buildOldActions();
+      return '<div class="panel">' +
+        '<div class="panel-title">质量检查 · 冲突定位</div>' +
+        '<p class="panel-sub">六项本地检查的最终结果；红色为未通过项。HermiT 未通过导致必需检查失败，交付结论为“未生成合规文件”。</p>' +
+        renderChecksGrid(OLD_CHECKS) +
+        '<div style="margin-top:12px">' + renderConflictCandidates(false) + '</div>' +
+        '<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
+          '<button class="btn btn-primary btn-sm" type="button" data-jump="review" data-anchor="action-exclude">去业务复核处理</button>' +
+          '<span class="hint" style="margin-top:0">关闭弹窗直接定位到「' + esc(actions[0].jumpLabel) + '」</span>' +
+        '</div>' +
+      '</div>';
+    }
+
+    const snap = state.newSnap;
+    const okBanner = snap.conflictResolved
+      ? '<div class="banner banner-green"><span class="dot dot-green"></span><div><strong>HermiT 一致性已通过。</strong><br />冲突公理已人工排除：' + (snap.excluded.join('、') || '无') + '；排除影响已如实反映在覆盖/测试检查中。</div></div>'
+      : '<div class="banner banner-red"><span class="dot dot-red"></span><div><strong>HermiT 一致性仍未通过。</strong><br />当前排除项未能消解 Order 不可满足，可查看父稿重新修改。</div></div>';
+    const excludedHtml = snap.excluded.length
+      ? '<p class="hint">本次人工排除：' + snap.excluded.map((id) => '<span class="mono">' + id + '</span> ' + esc((axiomById(id) || {}).title || '')).join('；') + '</p>'
+      : '';
+
+    return '<div class="panel">' +
+      '<div class="panel-title">质量检查 · 修改后复检</div>' +
+      '<p class="panel-sub">编译最终图后重新执行六项检查；人工排除的公理不再写入新稿。</p>' +
+      okBanner +
+      renderChecksGrid(snap.checks) +
+      '<div style="margin-top:12px">' + renderConflictCandidates(true) + '</div>' + excludedHtml +
+      '<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">' +
+        '<button class="btn btn-sm" type="button" data-tab="report">查看生成报告</button>' +
+        '<button class="btn btn-sm" type="button" data-back-old>查看父稿</button>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function renderMatrix(isNew) {
+    const snap = isNew ? state.newSnap : oldSnapshot();
+    const excludedSet = new Set(isNew ? snap.excluded : []);
+    const ruleResolved = isNew ? !snap.rulePending : false;
+    const rows = QUESTIONS.map((q) => {
+      const excludedHere = (q.axiomIds || []).filter((id) => excludedSet.has(id));
+      const keptAxioms = (q.axiomIds || []).filter((id) => !excludedSet.has(id));
+      let coverageText = '已覆盖';
+      let coverageCls = '';
+      if (excludedHere.length) {
+        coverageText = (keptAxioms.length ? '部分覆盖' : '未覆盖') + '：已排除 ' + excludedHere.join('、');
+        coverageCls = keptAxioms.length ? 'warn' : 'fail';
+      }
+      const failedTestsHere = isNew ? snap.failedTests.filter((t) => (q.testIds || []).includes(t.id)) : [];
+      let testText = '通过（' + ((q.testIds || []).length || 0) + ' 条）';
+      let testCls = '';
+      if (!q.testIds.length) {
+        testText = q.rule ? '待规则确认后生成' : '无适用测试';
+        testCls = 'warn';
+      } else if (failedTestsHere.length) {
+        testText = failedTestsHere.length + ' 条失败：' + failedTestsHere.map((t) => t.verdict || 'Absent').join(' / ');
+        testCls = 'fail';
+      }
+      const rule = q.rule;
+      const ruleHtml = rule
+        ? '<div class="q-actions">' +
+            '<span class="tag ' + ((isNew ? ruleResolved : false) ? 'tag-green' : 'tag-amber') + '">' +
+              ((isNew ? ruleResolved : false) ? '已确认：' + esc(snap.ruleChoiceLabel || ruleChoiceLabel(state.ruleChoice)) : '待确认限制') +
+            '</span>' +
+            (isNew
+              ? '<span class="hint" style="margin-top:0">' + (ruleResolved ? '已在修改稿中应用' : '未确认前不写入公理') + '</span>'
+              : '<button class="btn btn-sm" type="button" data-jump="review" data-anchor="action-rule">去业务复核确认</button>') +
+          '</div>'
+        : '';
+      const axiomLine = keptAxioms.length
+        ? keptAxioms.map((id) => {
+            const a = axiomById(id);
+            return '<span class="owl" title="' + esc(a ? a.owl : '') + '">' + id + '</span> ' + esc(a ? a.title : '');
+          }).join('<br />')
+        : (excludedHere.length
+            ? '<span class="fail">已排除：' + excludedHere.join('、') + '</span>'
+            : '<span style="color:var(--muted)">' + (rule ? '规则未确认，暂无写入公理' : '无') + '</span>');
+
+      const conflictTags = keptAxioms.map((id) => {
+        const a = axiomById(id);
+        return a && a.conflict && !isNew ? ' <span class="tag tag-red">参与冲突</span>' : '';
+      }).join('');
+      const excludedTags = excludedHere.map((id) => ' <span class="tag tag-red">人工排除</span>').join('');
+
+      return '<div class="q-card">' +
+        '<div class="q-head">' +
+          '<span class="q-id">' + esc(q.id) + '</span>' +
+          '<span class="q-text">' + esc(q.text) + '</span>' +
+          conflictTags + excludedTags +
+        '</div>' +
+        '<div class="q-grid">' +
+          '<div class="q-cell"><div class="qk">覆盖</div><div class="qv ' + coverageCls + '">' + esc(coverageText) + '</div></div>' +
+          '<div class="q-cell"><div class="qk">测试</div><div class="qv ' + testCls + '">' + esc(testText) + '</div></div>' +
+          '<div class="q-cell"><div class="qk">写入公理</div><div class="qv">' + axiomLine + '</div></div>' +
+        '</div>' +
+        ruleHtml +
+      '</div>';
+    }).join('');
+
+    return '<div class="panel">' +
+      '<div class="panel-title">逐题审阅' + (isNew ? ' <span class="tag tag-blue">修改稿</span>' : '') + '</div>' +
+      '<p class="panel-sub">逐题查看原题、覆盖、测试、已写入公理与待确认规则；本页只读，修改统一在「业务复核」提交。</p>' +
+      rows +
+    '</div>';
+  }
+
+  function renderRuleCard() {
+    const currentSubmitted = state.ruleChoice !== 'pending';
+    return '<div class="action-card" id="action-rule">' +
+      '<div class="action-head">' +
+        '<span class="action-num">2</span>' +
+        '<span class="action-title">待确认限制 · CQ4</span>' +
+        '<span class="tag tag-amber">AI 提议限制 · 未写入</span>' +
+        '<span class="tag tag-grey">现有 decide 接口</span>' +
+      '</div>' +
+      '<p class="action-desc">原题：<span style="color:var(--secondary)">' + esc(RULE.question_text) + '</span> · 来源 CQ4</p>' +
+      '<div style="font-size:12.5px;margin-bottom:6px">' + esc(RULE.question) + '</div>' +
+      '<div class="ax-meta" style="margin:0 0 8px"><span class="tag tag-blue">提议限制</span> ' + esc(RULE.targetLabel) + '</div>' +
+      '<div class="rule-options">' +
+        RULE.choices.map((c) =>
+          '<label class="choice"><input type="radio" name="ruleChoice" value="' + c.value + '" ' + (state.ruleChoice === c.value ? 'checked' : '') + ' /><span>' + esc(c.label) + '</span></label>'
+        ).join('') +
+      '</div>' +
+      '<p class="hint">当前提交状态：<span style="color:var(--secondary)">' + (currentSubmitted ? esc(ruleChoiceLabel(state.ruleChoice)) : '待确认（未选择）') + '</span>。' +
+        '选择“暂不确定”会提交该决定但规则仍保持待确认，不写入公理。</p>' +
+    '</div>';
+  }
+
+  function renderReviewOld() {
+    const impact = computeImpact();
+    const valMsg = validationMessage();
+    const anyChange = state.excluded.size > 0 || state.ruleChoice !== 'pending';
+
+    const cards = AXIOMS.filter((a) => a.conflict).map((a) => {
+      const selected = state.excluded.has(a.id);
+      const reason = state.reasons[a.id] || { code: '', note: '' };
+      return '<div class="ax-card ' + (selected ? 'selected' : '') + '" data-ax="' + a.id + '">' +
+        '<div class="ax-top">' +
+          '<input type="checkbox" id="ex-' + a.id + '" ' + (selected ? 'checked' : '') + ' aria-label="排除公理 ' + a.id + '：' + esc(a.title) + '" />' +
+          '<div class="ax-body">' +
+            '<label for="ex-' + a.id + '" class="ax-title" style="cursor:pointer">' +
+              '<span class="mono" style="color:var(--muted);font-size:11px">' + a.id + '</span>' +
+              '<span>' + esc(a.title) + '</span>' +
+            '</label>' +
+            '<div class="ax-meta">' +
+              '<span class="owl">' + esc(a.owl) + '</span>' +
+              '<span class="tag tag-blue">' + esc(a.source) + '</span>' +
+              '<span class="tag tag-grey">来源：' + esc(a.origin) + '</span>' +
+              '<span class="tag tag-amber">已确认 · 锁定</span>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+        (selected
+          ? '<div class="ax-extra">' +
+              '<div class="field-row" style="margin-top:6px">' +
+                '<div style="flex:1;min-width:200px">' +
+                  '<label class="lbl" for="reason-' + a.id + '">排除原因（写入修改记录与溯源）</label>' +
+                  '<select id="reason-' + a.id + '" data-reason="' + a.id + '" style="width:100%">' +
+                    REASON_OPTIONS.map((o) => '<option value="' + o.value + '" ' + (reason.code === o.value ? 'selected' : '') + '>' + esc(o.label) + '</option>').join('') +
+                  '</select>' +
+                '</div>' +
+              '</div>' +
+              (reason.code
+                ? '<div class="field-row">' +
+                    '<div style="flex:1">' +
+                      '<label class="lbl" for="note-' + a.id + '">补充说明' + (reason.code === 'other' ? '（必填）' : '（可选）') + '</label>' +
+                      '<input type="text" id="note-' + a.id + '" data-note="' + a.id + '" value="' + esc(reason.note || '') + '" placeholder="例如：订单允许暂不排产，业务口径以新版规范为准" style="width:100%" maxlength="200" />' +
+                    '</div>' +
+                  '</div>'
+                : '') +
+              '<p class="hint hint-amber" style="margin-top:7px">这是用户已确认的强制约束。人工排除属于覆写确认结论，会记录为「人工排除」并在新稿报告中列明，旧稿保持不变。</p>' +
+            '</div>'
+          : '') +
+      '</div>';
+    }).join('');
+
+    const impactList = [
+      '<li><span class="ik">HermiT</span><span class="' + (impact.conflictResolved ? 'pass' : 'fail') + '">' + (impact.conflictResolved ? '预计通过（冲突公理已被排除）' : '仍不可满足：Order ⊑ ∃produces.SchedTask 与 max 0 同时存在') + '</span></li>',
+      '<li><span class="ik">Themis 测试</span><span class="' + (impact.themisFailed ? 'fail' : 'pass') + '">' + (impact.themisFailed ? '预计 ' + impact.failedTests.length + ' 条失败：' + esc(impact.failedTests.map((t) => t.expr).join('；')) : '预计 3/3 通过') + '</span></li>',
+      '<li><span class="ik">CQ 覆盖</span><span class="' + (impact.missingCQ.length ? 'warn' : 'pass') + '">' + (impact.missingCQ.length ? '预计不完整：' + impact.missingCQ.map((m) => m.cq + ' 缺少已写入公理').join('；') : '预计保持 4/4 覆盖') + '</span></li>',
+      '<li><span class="ik">未决规则</span><span class="' + (impact.rulePending ? 'warn' : 'pass') + '">' + (impact.rulePending ? 'CQ4 限制仍未确认，不会写入新稿' : 'CQ4 已选择：' + esc(ruleChoiceLabel(state.ruleChoice))) + '</span></li>',
+      '<li><span class="ik">交付状态</span><span class="' + (impact.delivery === 'not_compliant' ? 'fail' : 'warn') + '">预计「' + esc(impact.deliveryLabel) + '」' + (impact.downloadable ? ' · 可下载审阅' : ' · 不可下载主文件，仅展示诊断') + '</span></li>'
+    ].join('');
+
+    return '<div class="banner banner-red">' +
+        '<span class="dot dot-red"></span>' +
+        '<div><strong>自动修正已用完（每工具 1 次、1 轮），仍有 AI 无法消解的公理冲突。</strong><br />' +
+        'HermiT 判定 <span class="mono">Order</span> 不可满足，冲突来自已确认的强制约束；系统不会自动删除或改弱约束，已在此页展开统一「处理与修改」。</div>' +
+      '</div>' +
+      '<div class="panel">' +
+        '<div class="panel-title">业务复核 · 处理与修改' +
+          '<span class="tag tag-blue">统一事后修改</span>' +
+        '</div>' +
+        '<p class="panel-sub">把冲突公理人工排除、待确认规则改选、编辑原问题入口和影响预览收口在一处；提交后以当前稿为父稿生成独立新稿，旧稿不可变。</p>' +
+
+        '<div class="action-card" id="action-exclude">' +
+          '<div class="action-head">' +
+            '<span class="action-num">1</span>' +
+            '<span class="action-title">冲突公理 · 人工排除</span>' +
+            '<span class="tag tag-red">AI 无法自动修改</span>' +
+            '<span class="tag tag-purple">exclude_axiom · 待新增接口</span>' +
+          '</div>' +
+          '<p class="action-desc">AI 受控修正只能追加可选公理，不能删除或削弱已确认的强制约束。这里仅列出与失败检查直接相关的两条候选冲突公理；勾选后在原因中说明并随本次修改持久化，后续父子稿继承排除。</p>' +
+          cards +
+        '</div>' +
+
+        renderRuleCard() +
+
+        '<div class="action-card">' +
+          '<div class="action-head">' +
+            '<span class="action-num">3</span>' +
+            '<span class="action-title">原题表述有误？· 编辑原问题</span>' +
+            '<span class="tag tag-grey">独立分支 · 现有接口</span>' +
+          '</div>' +
+          '<p class="action-desc">若冲突根源是原题表述（如 CQ2「订单禁止产生排产任务」写错），建议改题重新生成，而不是排除公理。按现行规则，改题会按新输入重新预检、创建新任务，不继承旧决定，不能与本次“排除公理 / 规则决定”同时提交。</p>' +
+          '<button class="btn btn-sm" id="btnEditQuestion" type="button">打开原问题编辑</button>' +
+        '</div>' +
+
+        '<div class="action-card">' +
+          '<div class="action-head">' +
+            '<span class="action-num">i</span>' +
+            '<span class="action-title">本次修改的预估影响</span>' +
+            '<span class="tag tag-purple">前端示意 · 无预览接口</span>' +
+          '</div>' +
+          '<ul class="impact-list">' + impactList + '</ul>' +
+          '<p class="hint">正式实现需要后端提供真实预检/复检结果；此处仅作交互示意，不代表已提交结果。</p>' +
+        '</div>' +
+
+        '<p class="hint ' + (anyChange && valMsg ? 'hint-amber' : '') + '" id="submitFeedback" style="margin-top:8px">' + esc(valMsg) + '</p>' +
+      '</div>' +
+      renderDemoNote();
+  }
+
+  function renderReviewNew() {
+    const snap = state.newSnap;
+    const provRows = state.generatedRecords.map((r) =>
+      '<tr>' +
+        '<td><span class="tag ' + r.tagClass + '">' + esc(r.action) + '</span></td>' +
+        '<td>' + esc(r.target) + '</td>' +
+        '<td>' + esc(r.reason) + '</td>' +
+        '<td>' + esc(r.source) + '</td>' +
+      '</tr>'
+    ).join('');
+    const excludedHtml = snap.excluded.length
+      ? snap.excluded.map((id) => {
+          const a = axiomById(id);
+          return '<li style="font-size:11.5px;color:#fecaca">已排除：<span class="mono">' + id + '</span> ' + esc(a ? a.title : '') + '</li>';
+        }).join('')
+      : '<li style="font-size:11.5px;color:var(--muted)">本次未排除任何公理</li>';
+
+    return '<div class="banner ' + (snap.delivery === 'not_compliant' ? 'banner-red' : 'banner-amber') + '">' +
+        '<span class="dot ' + (snap.delivery === 'not_compliant' ? 'dot-red' : 'dot-amber') + '"></span>' +
+        '<div><strong>本稿由「业务复核 · 处理与修改」生成，父稿原样保留只读。</strong><br />' +
+        (snap.delivery === 'not_compliant'
+          ? '必需检查仍未通过，未生成合规文件；可查看父稿重新修改或编辑原问题重新生成。'
+          : '已生成文件，但仍存在待确认项或人工修改引入的覆盖/测试问题，不能判为“已通过自动检查”。') +
+        '</div>' +
+      '</div>' +
+      '<div class="panel">' +
+        '<div class="panel-title">事后修改记录 <span class="tag tag-grey">待新增 provenance / report 字段</span></div>' +
+        '<p class="panel-sub">与父稿的差异、原因和原来源统一收口；界面摘要、复制摘要与报告使用同一份修改记录。</p>' +
+        '<table class="prov-table">' +
+          '<thead><tr><th>动作</th><th>对象</th><th>原因 / 选择</th><th>原来源</th></tr></thead>' +
+          '<tbody>' + (provRows || '<tr><td colspan="4" class="empty">无修改记录</td></tr>') + '</tbody>' +
+        '</table>' +
+      '</div>' +
+      '<div class="panel">' +
+        '<div class="panel-title">新稿公理清单</div>' +
+        '<p class="panel-sub">排除的公理不再写入；原始内容与排除原因保留在父稿与修改记录中。</p>' +
+        (snap.remaining.map((a) =>
+          '<div class="crow" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--border)">' +
+            '<span class="mono" style="font-size:11px;color:var(--muted)">' + a.id + '</span>' +
+            '<span style="font-size:12.5px;flex:1;min-width:180px">' + esc(a.title) + '</span>' +
+            '<span class="owl">' + esc(a.owl) + '</span>' +
+            '<span class="tag tag-blue">' + esc(a.source) + '</span>' +
+          '</div>'
+        ).join('') || '<div class="empty">新稿暂无显式公理</div>') +
+        '<div style="margin-top:10px;padding-top:8px;border-top:1px dashed var(--border)">' +
+          '<div style="font-size:11.5px;color:var(--muted);margin-bottom:4px">本次人工排除（保留留痕）</div>' +
+          '<ul style="margin:0;padding-left:18px">' + excludedHtml + '</ul>' +
+        '</div>' +
+        '<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">' +
+          '<button class="btn btn-sm" type="button" data-back-old>查看父稿（只读）</button>' +
+          '<span class="hint" style="margin-top:6px">继续修改时以本稿为父稿，再次进入统一处理（demo 未展开第二轮）</span>' +
+        '</div>' +
+      '</div>' +
+      renderDemoNote();
+  }
+
+  function renderUnresolvedList(items, isNew) {
+    if (!items.length) return '<p class="hint hint-green" style="margin-top:0">无未决项。</p>';
+    return '<ul class="unresolved-list">' + items.map((it) => {
+      const btn = it.backOld
+        ? '<button class="btn btn-sm" type="button" data-back-old>' + esc(it.jumpLabel || '查看父稿') + '</button>'
+        : (it.jumpTab
+            ? '<button class="btn btn-sm" type="button" data-jump="' + it.jumpTab + '"' + (it.jumpAnchor ? ' data-anchor="' + it.jumpAnchor + '"' : '') + '>' + esc(it.jumpLabel || '查看') + '</button>'
+            : '');
+      return '<li>' +
+        '<div class="unres-title">' + esc(it.title) + '</div>' +
+        (it.detail ? '<div class="unres-detail">' + esc(it.detail) + '</div>' : '') +
+        (it.next ? '<div class="unres-next"><span>' + esc(it.next) + '</span>' + btn + '</div>' : (btn ? '<div class="unres-next"><span></span>' + btn + '</div>' : '')) +
+      '</li>';
+    }).join('') + '</ul>';
+  }
+
+  function renderReport(isNew) {
+    const snap = isNew ? state.newSnap : oldSnapshot();
+    const meta = isNew
+      ? '<div class="report-meta">' +
+          '<span>任务：<b class="mono">' + NEW_RUN_ID + '</b></span>' +
+          '<span>状态：<b>succeeded（已完成）</b></span>' +
+          '<span>交付结论：<b>' + esc(snap.deliveryLabel) + '</b></span>' +
+          '<span>父稿：<b class="mono">' + OLD_RUN_ID + '</b></span>' +
+          '<span>模型 / 模式：<b>在线 API · deepseek-flash · 标准模式</b></span>' +
+          '<span>问题标记：<b>' + esc((snap.flags && snap.flags.length ? snap.flags.join(', ') : 'none')) + '</b></span>' +
+        '</div>'
+      : '<div class="report-meta">' +
+          '<span>任务：<b class="mono">' + OLD_RUN_ID + '</b></span>' +
+          '<span>状态：<b>succeeded（已完成）</b></span>' +
+          '<span>交付结论：<b>未生成合规文件</b></span>' +
+          '<span>问题标记：<b>failed:hermit_consistency, not_compliant</b></span>' +
+          '<span>模型 / 模式：<b>在线 API · deepseek-flash · 标准模式</b></span>' +
+          '<span>时间：<b>2026-12-30 10:42 → 10:45</b></span>' +
+        '</div>';
+
+    let conclusion = '';
+    if (!isNew || snap.delivery === 'not_compliant') {
+      conclusion = '最终文件未满足必须通过的格式、TBox/个体或逻辑一致性检查，未生成合规文件。仅提供诊断，不提供主文件下载。请根据下方未决问题与下一步在「业务复核」人工处理，或编辑原问题后重新生成；任何修改后都会重新检查。';
+    } else if (snap.delivery === 'pending_review') {
+      conclusion = '已生成合规 TBox 初稿，但仍存在待确认项或人工修改导致的问题。请先查看具体未决项；需修改时以本稿为父稿生成新稿，原稿与依据保留。';
+    } else if (snap.delivery === 'partial_checks') {
+      conclusion = '已生成 TBox 初稿，但部分检查未执行或缺少有效测试；可下载审阅，未验证内容不得视为通过。';
+    } else {
+      conclusion = '全部应执行检查通过，且无待确认项。已通过自动检查，建议业务复核；技术检查不能替代业务确认。';
+    }
+
+    const qualitySummary = snap.checks.map((c) =>
+      '<li>' + esc(c.label) + '：<span class="' + checkClass(c.kind) + '">' + checkLabel(c.kind) + '</span> — ' + esc(c.detail) + '</li>'
+    ).join('');
+
+    const unresolved = isNew ? buildNewUnresolved(snap) : buildOldActions();
+    let recordSection = '';
+    if (isNew) {
+      recordSection = '<h3>事后修改记录</h3>' +
+        '<table class="prov-table">' +
+          '<thead><tr><th>动作</th><th>对象</th><th>原因 / 选择</th><th>原来源</th></tr></thead>' +
+          '<tbody>' + state.generatedRecords.map((r) =>
+            '<tr><td>' + esc(r.action) + '</td><td>' + esc(r.target) + '</td><td>' + esc(r.reason) + '</td><td>' + esc(r.source) + '</td></tr>'
+          ).join('') + '</tbody>' +
+        '</table>';
+    }
+
+    const downloadHtml = snap.downloadable
+      ? '<div style="margin-top:12px"><button class="btn btn-primary btn-sm" type="button" id="btnDownloadReport" data-download>下载主文件（draft.owl / draft.ttl）</button> <span class="hint" style="margin-left:6px">默认包仅含合规 OWL/TTL，不含原件与内部日志</span></div>'
+      : '<div style="margin-top:12px"><button class="btn btn-sm" type="button" disabled>不可下载主文件</button> <span class="hint" style="margin-left:6px">未生成合规文件，仅展示诊断报告</span></div>';
+
+    return '<div class="panel">' +
+      '<div class="panel-title">生成报告' + (isNew ? ' <span class="tag tag-blue">修改稿</span>' : '') + '</div>' +
+      '<p class="panel-sub">报告内容与界面使用同一份结构化结果：未决问题与下一步直接由统一 actions 渲染，不再维护第二套建议文案。</p>' +
+      '<div class="report-doc">' +
+        meta +
+        '<h3>结论与边界</h3><p>' + esc(conclusion) + '</p>' +
+        '<h3>未决问题与下一步</h3>' + renderUnresolvedList(unresolved, isNew) +
+        recordSection +
+        '<h3>质量检查（最近一次）</h3><ul style="margin:4px 0 0;padding-left:18px;font-size:12px;color:var(--secondary)">' + qualitySummary + '</ul>' +
+        downloadHtml +
+      '</div>' +
+    '</div>' +
+    renderDemoNote();
+  }
+
+  function renderDemoNote() {
+    return '<div class="demo-note">' +
+      '<b>Demo 说明（接口对齐）：</b>五个页签结构与现有工作区一致（生成过程 / 质量检查 / 逐题审阅 / 业务复核 / 生成报告）；待确认限制改选（decisions）、编辑原问题（editable-input）、重新生成（rerun）、历史与报告均为现有能力。' +
+      '<ul>' +
+        '<li><span class="tag tag-purple">待扩展</span> 冲突候选公理明细（当前 HermiT 只返回 inconsistent / unsatisfiable，快照也缺 locked 与 OWL 表达式）。</li>' +
+        '<li><span class="tag tag-purple">待新增</span> 人工排除 actions（exclude_axiom）及其持久化、报告 / provenance 的修改记录字段。</li>' +
+        '<li><span class="tag tag-purple">待新增</span> 人工修改后的确定性重编译 + 复检路径（当前父稿复用受决定变化影响，可能重新调用模型）。</li>' +
+        '<li>影响预估为前端示意，无后端预览接口；实际结果以提交后复检为准。</li>' +
+      '</ul>' +
+    '</div>';
+  }
+
+  // ── 页面装配 ────────────────────────────────────────────────────────────────
+  function renderAll() {
+    renderHistory();
+    let content = '';
+    if (state.tab === 'process') content = renderProcess(state.view === 'new');
+    else if (state.tab === 'quality') content = renderQuality(state.view === 'new');
+    else if (state.tab === 'matrix') content = renderMatrix(state.view === 'new');
+    else if (state.tab === 'review') content = state.view === 'old' ? renderReviewOld() : renderReviewNew();
+    else content = renderReport(state.view === 'new');
+    $('#mainArea').innerHTML = renderHeader() + renderTabs() + content;
+    renderSticky();
+    bindEvents();
+  }
+
+  function renderSticky() {
+    const bar = $('#stickyBar');
+    const show = state.view === 'old' && state.tab === 'review';
+    if (!show) {
+      bar.style.display = 'none';
+      bar.innerHTML = '';
+      return;
+    }
+    bar.style.display = 'block';
+    const parts = [];
+    if (state.excluded.size) parts.push('排除 <b>' + state.excluded.size + '</b> 条公理');
+    if (state.ruleChoice !== 'pending') parts.push('修改 <b>1</b> 项规则决定');
+    const dirty = parts.length > 0;
+    const valMsg = validationMessage();
+    const summary = dirty
+      ? '本次修改：' + parts.join('；') + ' <span class="s-warn">· 提交后生成独立新稿，旧稿保留</span>'
+      : '尚未修改：勾选排除冲突公理、改选 CQ4 待确认限制，或编辑原问题走独立分支。';
+    const disabled = !hasActionableChange() || state.generating;
+    bar.innerHTML = '<div class="sticky-inner">' +
+      '<div class="summary">' + summary + (dirty && valMsg ? '<div style="color:#fcd34d;font-size:11px;margin-top:2px">' + esc(valMsg) + '</div>' : '') + '</div>' +
+      (dirty ? '<button class="btn btn-sm" type="button" id="btnUndo">撤销修改</button>' : '') +
+      '<button class="btn btn-sm" type="button" id="btnCopySummary" ' + (dirty ? 'disabled title="存在尚未生效的修改，先提交或撤销后再复制摘要"' : '') + '>复制摘要</button>' +
+      '<button class="btn btn-primary" type="button" id="btnGenerate" ' + (disabled ? 'disabled' : '') + '>' +
+        (state.generating ? '<span class="spinner"></span>生成新稿中…' : '生成新稿') +
+      '</button>' +
+    '</div>';
+  }
+
+  // ── 事件绑定 ────────────────────────────────────────────────────────────────
+  function bindEvents() {
+    document.querySelectorAll('#mainArea [data-tab]').forEach((el) => {
+      el.addEventListener('click', () => {
+        state.tab = el.getAttribute('data-tab');
+        renderAll();
+      });
+    });
+    document.querySelectorAll('#mainArea [data-jump]').forEach((el) => {
+      el.addEventListener('click', () => {
+        state.tab = el.getAttribute('data-jump');
+        const anchor = el.getAttribute('data-anchor');
+        renderAll();
+        if (anchor) {
+          requestAnimationFrame(() => {
+            const target = document.getElementById(anchor);
+            if (target && typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'start', behavior: 'smooth' });
+          });
+        }
+      });
+    });
+    document.querySelectorAll('#mainArea [data-back-old]').forEach((el) => {
+      el.addEventListener('click', () => {
+        state.view = 'old';
+        state.tab = 'review';
+        renderAll();
+      });
+    });
+    const rerun = document.getElementById('btnRerunOld');
+    if (rerun) rerun.addEventListener('click', () => toast('「重新生成」会按相同输入创建新任务，不消解已确认约束冲突；请优先使用业务复核中的统一修改。'));
+    const backOld = document.getElementById('btnBackOld');
+    if (backOld) backOld.addEventListener('click', () => { state.view = 'old'; state.tab = 'review'; renderAll(); });
+    document.querySelectorAll('[data-download]').forEach((el) => {
+      el.addEventListener('click', () => toast('demo 模拟：下载新稿合规 OWL / TTL，默认包不含原件与内部日志'));
+    });
+    const dlNew = document.getElementById('btnDownloadNew');
+    if (dlNew) dlNew.addEventListener('click', () => toast('demo 模拟：下载新稿合规 OWL / TTL，默认包不含原件与内部日志'));
+    const editBtn = document.getElementById('btnEditQuestion');
+    if (editBtn) editBtn.addEventListener('click', () => { state.modal = 'editQuestion'; renderModal(); });
+
+    if (state.view === 'old' && state.tab === 'review') {
+      document.querySelectorAll('.ax-top input[type="checkbox"]').forEach((cb) => {
+        cb.addEventListener('change', (e) => {
+          const id = e.target.id.replace('ex-', '');
+          if (e.target.checked && EXCLUDABLE.includes(id)) {
+            state.excluded.add(id);
+            if (!state.reasons[id]) state.reasons[id] = { code: '', note: '' };
+          } else {
+            state.excluded.delete(id);
+            delete state.reasons[id];
+          }
+          renderAll();
+        });
+      });
+      document.querySelectorAll('select[data-reason]').forEach((sel) => {
+        sel.addEventListener('change', (e) => {
+          const id = sel.getAttribute('data-reason');
+          state.reasons[id] = { code: e.target.value, note: (state.reasons[id] && state.reasons[id].note) || '' };
+          renderAll();
+        });
+      });
+      document.querySelectorAll('input[data-note]').forEach((inp) => {
+        inp.addEventListener('input', (e) => {
+          const id = inp.getAttribute('data-note');
+          state.reasons[id] = { code: (state.reasons[id] && state.reasons[id].code) || '', note: e.target.value };
+          updateFeedbackAndSticky();
+        });
+      });
+      document.querySelectorAll('input[name="ruleChoice"]').forEach((radio) => {
+        radio.addEventListener('change', (e) => {
+          if (e.target.checked) {
+            state.ruleChoice = e.target.value;
+            renderAll();
+          }
+        });
+      });
+    }
+
+    const gen = document.getElementById('btnGenerate');
+    if (gen) gen.addEventListener('click', () => {
+      if (!hasActionableChange() || state.generating) return;
+      state.modal = 'confirm';
+      renderModal();
+    });
+    const undo = document.getElementById('btnUndo');
+    if (undo) undo.addEventListener('click', () => {
+      state.excluded = new Set();
+      state.reasons = {};
+      state.ruleChoice = 'pending';
+      renderAll();
+    });
+    const copy = document.getElementById('btnCopySummary');
+    if (copy) copy.addEventListener('click', () => toast('摘要已从当前快照结论生成（demo 模拟）'));
+  }
+
+  function updateFeedbackAndSticky() {
+    const el = document.getElementById('submitFeedback');
+    const valMsg = validationMessage();
+    const anyChange = state.excluded.size > 0 || state.ruleChoice !== 'pending';
+    if (el) {
+      el.textContent = valMsg;
+      el.className = 'hint' + (anyChange && valMsg ? ' hint-amber' : '');
+    }
+    renderSticky();
+    const gen = document.getElementById('btnGenerate');
+    if (gen) gen.addEventListener('click', () => {
+      if (!hasActionableChange() || state.generating) return;
+      state.modal = 'confirm';
+      renderModal();
+    });
+    const undo = document.getElementById('btnUndo');
+    if (undo) undo.addEventListener('click', () => {
+      state.excluded = new Set();
+      state.reasons = {};
+      state.ruleChoice = 'pending';
+      renderAll();
+    });
+    const copy = document.getElementById('btnCopySummary');
+    if (copy) copy.addEventListener('click', () => toast('摘要已从当前快照结论生成（demo 模拟）'));
+  }
+
+  // ── 弹窗 ────────────────────────────────────────────────────────────────────
+  function renderModal() {
+    const mask = $('#modalMask');
+    const box = $('#modalBox');
+    if (!state.modal) { mask.classList.remove('open'); box.innerHTML = ''; mask.onclick = null; return; }
+    if (state.modal === 'editQuestion') {
+      box.innerHTML =
+        '<h3 id="modalTitle">编辑原问题（独立分支）</h3>' +
+        '<p class="msub">按现行规则：点击后会调用 editable-input 接口，把原题与已确认补充载入新建表单，重新预检并创建新任务；不能与本次“排除公理 / 规则决定”同时提交，原任务保持不变。</p>' +
+        '<div class="modal-list">' +
+          '<div class="mrow"><span class="tag tag-grey">[CQ:1]</span> 每张订单必须至少产生一个排产任务</div>' +
+          '<div class="mrow"><span class="tag tag-grey">[CQ:2]</span> 订单禁止产生排产任务 <span class="tag tag-amber" style="margin-left:4px">冲突来源</span></div>' +
+          '<div class="mrow"><span class="tag tag-grey">[CQ:3]</span> 排产任务要分配给设备</div>' +
+          '<div class="mrow"><span class="tag tag-grey">[CQ:4]</span> 订单最多只能关联一个客户吗？</div>' +
+        '</div>' +
+        '<p class="hint">已确认补充：无（CQ4 仍为待确认限制）。参考资料需重新上传；原任务与历史保持只读。</p>' +
+        '<div class="modal-actions"><button class="btn" type="button" id="btnModalClose">知道了</button></div>';
+      mask.classList.add('open');
+      const close = document.getElementById('btnModalClose');
+      if (close) close.addEventListener('click', closeModal);
+      mask.onclick = (e) => { if (e.target === mask && !state.generating) closeModal(); };
+      return;
+    }
+    if (state.modal === 'confirm') {
+      const actions = buildCurrentActions();
+      const impact = computeImpact();
+      const rows = actions.map((r) =>
+        '<div class="mrow">' +
+          '<span class="tag ' + r.tagClass + '">' + esc(r.action) + '</span> ' + esc(r.target) +
+          '<div class="hint" style="margin-top:3px">来源：' + esc(r.source) + ' · ' + esc(r.reason) + '</div>' +
+        '</div>'
+      ).join('');
+      box.innerHTML =
+        '<h3 id="modalTitle">确认应用本次修改并生成新稿？</h3>' +
+        '<p class="msub">修改将写入新任务 ' + NEW_RUN_ID + '（父稿 ' + OLD_RUN_ID + '）；原稿与历史不会被修改。</p>' +
+        '<div class="modal-list">' + rows + '</div>' +
+        '<div class="banner ' + (impact.delivery === 'not_compliant' ? 'banner-red' : impact.delivery === 'pending_review' ? 'banner-amber' : 'banner-green') + '" style="margin-bottom:0">' +
+          '<span class="dot ' + (impact.delivery === 'not_compliant' ? 'dot-red' : impact.delivery === 'pending_review' ? 'dot-amber' : 'dot-green') + '"></span>' +
+          '<div>修改后预估交付：<strong>' + esc(impact.deliveryLabel) + '</strong>' + (impact.downloadable ? '（可下载审阅）' : '（不可下载主文件，仅展示诊断）') + '</div>' +
+        '</div>' +
+        '<div class="modal-actions">' +
+          '<button class="btn" type="button" id="btnModalCancel">' + (state.generating ? '生成中…' : '取消') + '</button>' +
+          '<button class="btn btn-primary" type="button" id="btnConfirmGenerate" ' + (state.generating ? 'disabled' : '') + '>' +
+            (state.generating ? '<span class="spinner"></span>生成新稿中…' : '确认并生成新稿') +
+          '</button>' +
+        '</div>';
+      mask.classList.add('open');
+      const cancel = document.getElementById('btnModalCancel');
+      if (cancel) cancel.addEventListener('click', closeModal);
+      const confirm = document.getElementById('btnConfirmGenerate');
+      if (confirm) confirm.addEventListener('click', runGenerate);
+      mask.onclick = (e) => { if (e.target === mask && !state.generating) closeModal(); };
+    }
+  }
+
+  function closeModal() {
+    if (state.generating) return;
+    state.modal = null;
+    renderModal();
+  }
+
+  function runGenerate() {
+    if (state.generating) return;
+    state.generating = true;
+    renderModal();
+    renderSticky();
+    setTimeout(() => {
+      // 固化本次修改记录与结果快照，父稿状态永不回写
+      state.generatedRecords = buildCurrentActions().map((r) => ({
+        action: r.action,
+        target: r.target,
+        reason: r.reason,
+        source: r.source,
+        tagClass: r.tagClass
+      }));
+      const snap = computeImpact();
+      state.newSnap = {
+        excluded: snap.excluded.slice(),
+        remaining: snap.remaining.map((a) => ({ ...a })),
+        conflictResolved: snap.conflictResolved,
+        missingCQ: snap.missingCQ.map((m) => ({ ...m })),
+        failedTests: snap.failedTests.map((t) => ({ ...t })),
+        themisFailed: snap.themisFailed,
+        rulePending: snap.rulePending,
+        ruleChoice: snap.ruleChoice,
+        ruleChoiceLabel: snap.ruleChoiceLabel,
+        flags: snap.flags.slice(),
+        checks: snap.checks.map((c) => ({ ...c })),
+        delivery: snap.delivery,
+        deliveryLabel: snap.deliveryLabel,
+        downloadable: snap.downloadable
+      };
+      state.generated = true;
+      state.generating = false;
+      state.modal = null;
+      state.view = 'new';
+      state.tab = 'report';
+      renderModal();
+      renderAll();
+      toast('已生成新稿 ' + NEW_RUN_ID + '，父稿 ' + OLD_RUN_ID + ' 保持不变');
+    }, 650);
+  }
+
+  renderAll();
+})();
+</script>
+</body>
+</html>

@@ -1,13 +1,15 @@
 """结构化 Answer 归一化：把绑定术语表与最终公理合并为 Answer（模型只能补充注释/别名）。"""
 from __future__ import annotations
 
+from . import exclusions as exclusion_lib
+
 
 
 # ─── 结构化 Answer 归一化 ────────────────────────────────────────────────────
 
 
 def normalize_answer(llm_answer: dict | None, terms: dict, derived: dict, questions: list[dict],
-                     base_answer: dict | None = None) -> dict:
+                     base_answer: dict | None = None, exclusions=None) -> dict:
     """把绑定术语表与最终公理合并为结构化 Answer；模型只能补充注释/别名，不能删减约束。"""
     llm_answer = llm_answer if isinstance(llm_answer, dict) else {}
     base_answer = base_answer if isinstance(base_answer, dict) else {}
@@ -118,11 +120,15 @@ def normalize_answer(llm_answer: dict | None, terms: dict, derived: dict, questi
                 "sources": qids, "rationale": axiom.get("rationale", ""),
                 "origin": axiom.get("origin", "ai_inferred"),
             })
-    return {
+    result = {
         "classes": classes, "object_properties": object_properties,
         "data_properties": data_properties, "subclasses": subclasses,
         "relations": relations, "disjoints": disjoints, "equivalents": equivalents,
         "subproperties": subproperties, "inverses": inverses,
         "characteristics": characteristics, "restrictions": restrictions,
     }
+    signatures = exclusion_lib.signature_set(exclusions)
+    if signatures:
+        result, _matched = exclusion_lib.remove_by_signatures(result, signatures)
+    return result
 

@@ -421,12 +421,13 @@ _STATUS_MAP = {
 _UNSUPPORTED_DATATYPE_RE = re.compile(r"The datatype '([^']+)' is not part of the OWL 2 datatype map")
 
 
-def hermit_consistency(xml: str, expectations: list[dict] | None = None) -> dict:
+def hermit_consistency(xml: str, expectations: list[dict] | None = None,
+                       timeout: float | None = None) -> dict:
     args = ["--hermit"]
     for item in expectations or []:
         args.extend([item["subject"], item["property"], item["object"]])
     try:
-        result = run_offline(config.THEMIS_IMAGE, xml, args)
+        result = run_offline(config.THEMIS_IMAGE, xml, args, timeout=timeout)
     except Exception as error:
         return check("hermit_consistency", "error", "tool_unavailable",
                      "HermiT 本地引擎不可用，未验证", _clip(str(error)))

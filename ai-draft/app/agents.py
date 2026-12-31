@@ -8,6 +8,7 @@ import re
 import contract
 
 from . import claro, config, prompts
+from .actions import SPECIFICATION_SUGGESTION
 from .answer import normalize_answer
 from .axioms import derive_axioms, mandatory_constraints, constraints_preserved, repair_issues
 from .context import RunContext, STAGE_STATUS_SKIPPED
@@ -23,6 +24,7 @@ from .workspace import StageError
 
 async def stage_input(ctx: RunContext) -> None:
     ctx.begin_stage("input")
+    ctx.check_revision_reuse()
     questions = ctx.questions
     if not questions or any(not isinstance(q, dict) for q in questions):
         raise StageError("invalid_input", "任务问题缺失或编号重复，请重新检查输入")
@@ -101,12 +103,6 @@ def _domain_questions(ctx):
     covered = {a.get("cq_id") for a in raw_atoms if isinstance(a, dict)}
     return [{"id": q["id"], "text": _model_question(ctx, q)}
             for q in ctx.questions if q["id"] in covered]
-
-
-SPECIFICATION_SUGGESTION = (
-    "该问题询问的是建模或表达方案，不是领域事实。"
-    "请改写为领域问题（询问事物类型、关系、属性或取值），或删除该问题后重新生成。"
-)
 
 
 def _block_specification(ctx, atoms):
@@ -417,7 +413,7 @@ async def stage_axioms(ctx: RunContext) -> None:
     if not atoms:
         ctx.begin_stage("axioms")
         raw = {}
-        derived = derive_axioms(raw, terms, atoms, ctx.questions, ctx.decisions, review_context)
+        derived = derive_axioms(raw, terms, atoms, ctx.questions, ctx.decisions, review_context, ctx.exclusions)
         repair = {
             "triggered": False, "reasons": {}, "rounds": 0, "fallback": False,
             "initial_issues": 0, "remaining_issues": 0, "repaired": False,
@@ -429,7 +425,7 @@ async def stage_axioms(ctx: RunContext) -> None:
     if not (terms.get("classes") or terms.get("object_properties") or terms.get("data_properties")):
         ctx.begin_stage("axioms")
         raw = {}
-        derived = derive_axioms(raw, terms, atoms, ctx.questions, ctx.decisions, review_context)
+        derived = derive_axioms(raw, terms, atoms, ctx.questions, ctx.decisions, review_context, ctx.exclusions)
         repair = {
             "triggered": False, "reasons": {}, "rounds": 0, "fallback": False,
             "initial_issues": 0, "remaining_issues": 0, "repaired": False,
@@ -449,7 +445,7 @@ async def stage_axioms(ctx: RunContext) -> None:
     if existing and (ctx.reused_from or ctx.resume) and previous_status != STAGE_STATUS_SKIPPED:
         raw = existing.get("raw")
         raw = raw if isinstance(raw, dict) else {}
-        derived = derive_axioms(raw, terms, atoms, ctx.questions, ctx.decisions, review_context)
+        derived = derive_axioms(raw, terms, atoms, ctx.questions, ctx.decisions, review_context, ctx.exclusions)
         repair = {"triggered": False, "skipped": "reuse"}
         ctx.ws.write_json("axiom.json", {"raw": raw, **derived, "repair": repair})
         _emit_axiom_discards(ctx, derived)
@@ -468,7 +464,7 @@ async def stage_axioms(ctx: RunContext) -> None:
     })
     raw = await ctx.agent_json("axioms", "AxiomGeneration", prompts.AXIOM_SYSTEM, user,
                                key="axioms.generate")
-    derived = derive_axioms(raw, terms, atoms, ctx.questions, ctx.decisions, review_context)
+    derived = derive_axioms(raw, terms, atoms, ctx.questions, ctx.decisions, review_context, ctx.exclusions)
     initial_issues = repair_issues(derived)
     repair = {
         "triggered": False, "reasons": {}, "rounds": 0, "fallback": False,
@@ -511,7 +507,7 @@ async def stage_axioms(ctx: RunContext) -> None:
                                   "remaining": len(best_issues)})
                 break
             new_derived = derive_axioms(new_raw, terms, atoms, ctx.questions, ctx.decisions,
-                                        review_context)
+                                        review_context, ctx.exclusions)
             new_issues = repair_issues(new_derived)
             if len(new_issues) < len(best_issues):
                 best_raw, best_derived, best_issues, best_round = (
@@ -614,7 +610,8 @@ async def stage_generate(ctx: RunContext) -> None:
     derived = ctx.ws.read_json("axiom.json") or {}
     existing_answer = ctx.ws.read_json("answer.json") if ctx.ws.exists("answer.json") else None
     if not (terms.get("classes") or terms.get("object_properties") or terms.get("data_properties")):
-        answer = normalize_answer(None, terms, derived, ctx.questions, base_answer=existing_answer)
+        answer = normalize_answer(None, terms, derived, ctx.questions, base_answer=existing_answer,
+                              exclusions=ctx.exclusions)
         _write_generated(ctx, answer)
         ctx.ws.emit("generate", "artifact.ready", "generate", "ok",
                     "无有效领域内容：已写出空候选与澄清项，未生成可交付初稿")
@@ -623,7 +620,8 @@ async def stage_generate(ctx: RunContext) -> None:
         return
     if existing_answer and (ctx.reused_from or ctx.resume):
         reused = ctx.reused_from or ctx.run_id
-        answer = normalize_answer(None, terms, derived, ctx.questions, base_answer=existing_answer)
+        answer = normalize_answer(None, terms, derived, ctx.questions, base_answer=existing_answer,
+                              exclusions=ctx.exclusions)
         _write_generated(ctx, answer)
         ctx.ws.emit("generate", "artifact.ready", "generate", "ok",
                     "沿用来源任务抽取结果，按用户确认重建 TBox（未再次发送给模型）")
@@ -657,7 +655,7 @@ async def stage_generate(ctx: RunContext) -> None:
     })
     raw = await ctx.agent_json("generate", "OntoGeneration", prompts.ONTO_SYSTEM, user,
                                key="generate.ontology")
-    answer = normalize_answer(raw, terms, derived, ctx.questions)
+    answer = normalize_answer(raw, terms, derived, ctx.questions, exclusions=ctx.exclusions)
     stats = _write_generated(ctx, answer)
     ctx.ws.emit("generate", "agent.call", "OntoGeneration", "ok",
                 f"生成 {stats['class_count']} 类 / {stats['object_property_count']} 对象属性 / "
@@ -723,7 +721,8 @@ async def correct_answer(ctx: RunContext, failing: dict, round_no: int, attempt:
     allowed_terms = {**terms, "object_properties": [
         p for p in terms.get("object_properties") or [] if p["local_name"] in accepted
     ]}
-    candidate = normalize_correction(raw, allowed_terms, current_answer, ctx.questions)
+    candidate = normalize_correction(raw, allowed_terms, current_answer, ctx.questions,
+                                     exclusions=ctx.exclusions)
     if not constraints_preserved(locked_before, candidate, derived.get("rules") or []):
         ctx.ws.emit("validate", "agent.failed", "OntoCorrection", "warn",
                     "模型修正试图改动已确认的强制约束，已拒绝本次修正")

@@ -297,7 +297,8 @@ def describe_rule(rule, relations):
 
 
 def review_pending(rule):
-    return (rule.get("status", "pending") == "pending" and rule.get("priority") != "optional"
+    return (rule.get("status", "pending") == "pending" and rule.get("status") != "excluded"
+            and rule.get("priority") != "optional"
             and rule.get("decision") not in ("review", "uncertain"))
 
 
@@ -427,6 +428,23 @@ AUX_CATEGORIES = {
     },
 }
 QUESTION_FORMATS = {"txt", "md", "csv", "json"}
+
+# ─── 事后修改：人工排除（请求校验、快照与前端共用）──────────────────────────
+EXCLUSION_REASONS = ("business_changed", "wrong_source", "modeling_error", "other")
+EXCLUSION_REASON_LABELS = {
+    "business_changed": "业务已变更",
+    "wrong_source": "依据有误",
+    "modeling_error": "建模错误",
+    "other": "其他",
+}
+MAX_EXCLUSIONS = 20
+MAX_EXCLUSION_NOTE = 500
+# 冲突定位预算与上限（引擎内部配置默认值，可在 config.py 中被环境变量覆盖）
+CONFLICT_BUDGET_S = 45
+CONFLICT_MAX_PROBES = 16
+CONFLICT_MAX_CANDIDATES = 16
+# 需在排除前给出醒目警告的约束来源
+LOCKED_ORIGINS = ("user_question", "user_confirmed")
 
 # ─── 阶段产物文件名（core 归档、引擎工作区、前端页签共用）─────────────────────
 

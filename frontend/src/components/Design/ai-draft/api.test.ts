@@ -34,6 +34,7 @@ describe('api 表单组装', () => {
     expect(form.get('options')).toBeNull();
     expect(form.get('parent_run_id')).toBeNull();
     expect(form.get('decisions')).toBeNull();
+    expect(form.get('exclusions')).toBeNull();
     expect(form.get('input_fingerprint')).toBeNull();
     expect(form.get('idempotency_key')).toBeNull();
   });
@@ -64,6 +65,13 @@ describe('api 表单组装', () => {
     ]);
     expect(form.get('input_fingerprint')).toBe('fp-input');
     expect(form.get('idempotency_key')).toBe('key-1');
+  });
+
+  it('排除列表非空时序列化进表单，空列表不追加字段', () => {
+    const exclusions = [{ signature: 'sig-1', reason: 'wrong_source', note: '来源过期' }];
+    const form = buildRunFormData(baseInput({ parentRunId: 'run-parent', exclusions }));
+    expect(JSON.parse(String(form.get('exclusions')))).toEqual(exclusions);
+    expect(buildRunFormData(baseInput({ exclusions: [] })).get('exclusions')).toBeNull();
   });
 
   it('空业务参考资料返回四类空数组且幂等键非空', () => {

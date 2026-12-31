@@ -61,6 +61,18 @@ def build_payload(oid: str, run_id: str, request: dict, *, resume: bool) -> dict
         if all(name in files for name in REUSE_FILES):
             reuse = {"source_run_id": reuse_source, "files": files}
     # 编辑问题只复用拆解，不继承原稿附件、业务决定或后续建模结果。
+    revision = None
+    if reuse:
+        parent_exclusions = {
+            str(item.get("signature")) for item in (parent.get("exclusions") or [])
+            if isinstance(item, dict) and item.get("signature")
+        }
+        requested_exclusions = {
+            str(item.get("signature")) for item in (request.get("exclusions") or [])
+            if isinstance(item, dict) and item.get("signature")
+        }
+        if requested_exclusions - parent_exclusions:
+            revision = {"kind": "exclusions", "source_run_id": reuse["source_run_id"]}
     source = reuse_source or request.get("atom_source_id")
     previous = {}
     if not reuse and source and store.valid_run_id(source):
@@ -81,6 +93,8 @@ def build_payload(oid: str, run_id: str, request: dict, *, resume: bool) -> dict
         "aux_info": request.get("aux_info") or {},
         "review_context": context,
         "decisions": request.get("decisions") or [],
+        "exclusions": request.get("exclusions") or [],
+        "revision": revision,
         "parent_run_id": request.get("parent_run_id"),
         "reuse": reuse, "resume": bool(resume),
         "input_fingerprint": request.get("input_fingerprint") or "",

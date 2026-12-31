@@ -32,3 +32,8 @@ AXIOM_REPAIR_ROUNDS = int(os.getenv("AI_DRAFT_AXIOM_REPAIR_ROUNDS", "3"))
 
 # 单次辅助资料注入给模型的预算（字符）；默认与共享契约一致
 AUX_PREVIEW_CHARS = contract.AUX_PROMPT_BUDGET_CHARS
+
+# 冲突公理定位预算与上限（可按环境变量覆盖；默认值与共享契约一致）
+CONFLICT_BUDGET_S = float(os.getenv("AI_DRAFT_CONFLICT_BUDGET_S", str(contract.CONFLICT_BUDGET_S)))
+CONFLICT_MAX_PROBES = int(os.getenv("AI_DRAFT_CONFLICT_MAX_PROBES", str(contract.CONFLICT_MAX_PROBES)))
+CONFLICT_MAX_CANDIDATES = int(os.getenv("AI_DRAFT_CONFLICT_MAX_CANDIDATES", str(contract.CONFLICT_MAX_CANDIDATES)))

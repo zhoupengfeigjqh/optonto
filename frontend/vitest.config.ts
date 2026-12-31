@@ -125,6 +125,14 @@ export default defineConfig({
         'src/components/Design/ai-draft/ReviewPanel.tsx',
         'src/components/Design/ai-draft/RunView.tsx',
         'src/components/Design/ai-draft/compose.ts',
+        // 2026-12-30 AI 初稿事后修改（冲突定位/人工排除/统一动作）
+        'src/components/Design/ai-draft/revision-draft.ts',
+        'src/components/Design/ai-draft/ConflictSummary.tsx',
+        'src/components/Design/ai-draft/ConflictCard.tsx',
+        'src/components/Design/ai-draft/QuestionDetail.tsx',
+        'src/components/Design/ai-draft/RuleReviewSection.tsx',
+        'src/components/Design/ai-draft/useRunActions.ts',
+        'src/components/Design/ai-draft/ReportOverview.tsx',
       ],
       exclude: ['src/**/*.{test,spec}.{ts,tsx}', 'src/test/**'],
       thresholds: {

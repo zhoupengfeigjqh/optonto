@@ -34,12 +34,12 @@ const concepts = [
 
 const conceptRelations = [
   {
-    name: 'PurchaseOrderSubClassOfDocument', title: '是一种',
+    name: 'subClassOfDocument', title: '是一种',
     relation_type: 'SubClassOf', source: 'PurchaseOrder', target: 'Document',
     source_attr: 'poId', target_attr: 'docNo', description: '由概念设计自动同步',
   },
   {
-    name: 'DraftOrderDisjointWithPurchaseOrder', title: '互斥',
+    name: 'disjointWithPurchaseOrder', title: '互斥',
     relation_type: 'DisjointWith', source: 'DraftOrder', target: 'PurchaseOrder',
     source_attr: '', target_attr: '', description: '互斥',
   },
@@ -87,7 +87,7 @@ describe('RelationTable', () => {
     await waitFor(() => expect(api.getConceptRelations).toHaveBeenCalled());
 
     fireEvent.click(screen.getByText('新增关系'));
-    expect(await screen.findByPlaceholderText(/DraftOrderDisjointWithSubmittedOrder/)).toBeTruthy();
+    expect(await screen.findByPlaceholderText(/disjointWithSubmittedOrder/)).toBeTruthy();
     expect(screen.getByText('等价 (EquivalentClass)')).toBeTruthy();
     expect(screen.queryByText('子类 (SubClassOf)')).toBeNull();
   });
@@ -117,23 +117,23 @@ describe('RelationTable', () => {
 
     // 第 6 行起在后续页，新增行会落在最后一页：点击新增必须能立刻看到编辑行
     fireEvent.click(screen.getByText('新增对象关系'));
-    expect(await screen.findByPlaceholderText('如 HasDetail')).toBeTruthy();
+    expect(await screen.findByPlaceholderText('如 hasDetail')).toBeTruthy();
   });
 
   it('对象关系名即对象属性：命中同名时带出属性特征并提示', async () => {
     vi.mocked(api.getObjectRelations).mockResolvedValue([
       {
-        name: 'HasDetail', title: '拥有明细', source: 'Document', target: 'PurchaseOrder',
+        name: 'hasDetail', title: '拥有明细', source: 'Document', target: 'PurchaseOrder',
         cardinality: '1..1 : 1..*', relation_type: [], source_attr: 'docNo', target_attr: 'poId', description: '',
       },
     ] as any);
 
     render(<RelationTable ontologyId="1" activeTab="relations" />);
-    await screen.findByText('HasDetail');
+    await screen.findByText('hasDetail');
 
     fireEvent.click(screen.getByText('新增对象关系'));
-    const input = await screen.findByPlaceholderText('如 HasDetail');
-    fireEvent.change(input, { target: { value: 'HasDetail' } });
+    const input = await screen.findByPlaceholderText('如 hasDetail');
+    fireEvent.change(input, { target: { value: 'hasDetail' } });
 
     // 同名 = 同一对象属性：带出既有中文名/基数，并给出提示
     expect(await screen.findByText(/同名属性：拥有明细 · 1\.\.1 : 1\.\.\*/)).toBeTruthy();

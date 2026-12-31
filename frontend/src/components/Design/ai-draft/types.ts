@@ -127,6 +127,59 @@ export interface QuestionStatuses {
   verified?: boolean;
 }
 
+export interface ConflictCandidate {
+  signature: string;
+  axiom_id?: string | null;
+  kind?: string;
+  text?: string;
+  sources?: string[];
+  locked?: boolean;
+  origin?: string;
+  source_run_id?: string | null;
+}
+
+export interface ConflictGroup {
+  group_id?: string;
+  axioms?: ConflictCandidate[];
+}
+
+export interface Conflict {
+  code?: string;
+  complete?: boolean;
+  detail?: string;
+  candidates?: ConflictCandidate[];
+  groups?: ConflictGroup[];
+}
+
+export interface Exclusion {
+  signature: string;
+  axiom_id?: string | null;
+  kind?: string;
+  text?: string;
+  sources?: string[];
+  locked?: boolean;
+  origin?: string;
+  reason?: string;
+  note?: string;
+  source_run_id?: string | null;
+  applied?: boolean;
+}
+
+export interface Revision {
+  kind?: string;
+  source_run_id?: string;
+}
+
+export interface Action {
+  action_id?: string;
+  kind: string;
+  title?: string;
+  detail?: string;
+  rule_id?: string;
+  signatures?: string[];
+  question_ids?: string[];
+}
+
 export interface Question {
   id: string;
   original_id?: string;
@@ -139,6 +192,7 @@ export interface Question {
   pending_items?: string[];
   decision_text?: string;
   axioms_written?: AxiomWritten[];
+  exclusions?: Exclusion[];
   coverage?: Coverage;
   effective_tests?: EffectiveTests;
   statuses?: QuestionStatuses;
@@ -278,6 +332,10 @@ export interface Snapshot {
   cancel_requested?: boolean;
   legacy_report?: Record<string, string>;
   changes?: unknown[];
+  conflict?: Conflict | null;
+  exclusions?: Exclusion[];
+  actions?: Action[];
+  revision?: Revision | null;
 }
 
 export interface HistoryEntry {

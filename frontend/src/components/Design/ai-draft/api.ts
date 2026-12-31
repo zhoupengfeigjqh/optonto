@@ -12,6 +12,12 @@ import type {
   Snapshot,
 } from './types';
 
+export interface ExclusionInput {
+  signature: string;
+  reason: string;
+  note?: string;
+}
+
 export interface ComposeInput {
   name?: string;
   cqsMode: 'upload' | 'paste';
@@ -25,6 +31,7 @@ export interface ComposeInput {
   claroLang?: string;
   parentRunId?: string | null;
   decisions?: Decision[];
+  exclusions?: ExclusionInput[];
   inputFingerprint?: string;
   inputId?: string;
   atomSourceId?: string;
@@ -58,6 +65,9 @@ export function buildRunFormData(input: ComposeInput): FormData {
   if (input.atomSourceId) form.append('atom_source_id', input.atomSourceId);
   if (input.parentRunId) form.append('parent_run_id', input.parentRunId);
   if (input.decisions && input.decisions.length) form.append('decisions', JSON.stringify(input.decisions));
+  if (input.exclusions && input.exclusions.length) {
+    form.append('exclusions', JSON.stringify(input.exclusions));
+  }
   if (input.inputFingerprint) form.append('input_fingerprint', input.inputFingerprint);
   if (input.idempotencyKey) form.append('idempotency_key', input.idempotencyKey);
   return form;

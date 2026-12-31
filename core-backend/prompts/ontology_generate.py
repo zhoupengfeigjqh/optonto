@@ -16,6 +16,11 @@
 - 概念关系 name = `{源概念英文名}{类型}{目标概念英文名}`，title 固定 `是一种` / `等价` / `互斥`；
 - 对象关系 name = `{动词英文}{目标概念英文名}`，title = `{动词中文}{目标概念中文名}`；
 - 关系名允许重复，唯一性与合并去重以「源概念 + 关系名 + 目标概念」为准；对象关系禁止正反各一条。
+
+2026-12-31 关系命名改为小驼峰并与 2B 对齐：概念关系与对象关系统一为
+「关系词英文小驼峰 + 目标概念英文名」、不含源概念（如 `subClassOfBusinessDocument` /
+`disjointWithPurchaseOrder` / `containsPurchaseOrderLine`）；判重仍按三元组，
+关系类型枚举与 title 口径不变。
 """
 
 # ─── 本体生成提示词 ───────────────────────────────────────────────────────
@@ -31,7 +36,7 @@ ONTOLOGY_GENERATE_PROMPT_TEMPLATE = """你是一个本体建模专家。请根�
 3. 输出必须是合法的 YAML，可被 `yaml.safe_load` 解析为字典。
 
 # 二、命名与值域（硬约束）
-- 命名规范：概念名、关系名（概念关系与对象关系）、行为名、规则名用大驼峰（PascalCase，如 PurchaseOrder / HasDetail / CreateOrder / OrderTypeValid）；函数名、属性名、参数名用小驼峰（camelCase，如 sumRawNotArrivalQty / unitPrice）；title 用中文；英文名只允许字母与数字，禁止下划线、连字符、空格、中文。英文名须用业务上通用的英文词，不得用拼音转写（如用 PurchaseOrder 而非 CaigouDingdan）。
+- 命名规范：概念名、行为名、规则名用大驼峰（PascalCase，如 PurchaseOrder / CreateOrder / OrderTypeValid）；关系名（概念关系与对象关系）、函数名、属性名、参数名用小驼峰（camelCase，如 containsPurchaseOrderLine / subClassOfDocument / sumRawNotArrivalQty / unitPrice）；title 用中文；英文名只允许字母与数字，禁止下划线、连字符、空格、中文。英文名须用业务上通用的英文词，不得用拼音转写（如用 PurchaseOrder 而非 CaigouDingdan）。
 - 属性类型只能为：string / number / integer / boolean / object / array 六选一；枚举值通过 `constraint.enum` 表达，不得把 enum 当作 type 使用（错误写法 `type: enum`，正确写法 `type: string` + `constraint.enum`）。
 - 对象关系基数格式为 `{{源端 min}}..{{max}} : {{目标端 min}}..{{max}}`（min 为非负整数、max 为正整数或 `*` 且 min≤max，如 `1..1 : 1..*`、`0..1 : 1..1`、`1..* : 1..*`）。
 - 行为 op_type 只能为：command（命令，写操作/增删改）/ query（查询，只读），二选一。缺写或写错（如 command 写成 Command / update）会被判定为 query，写操作会退化为只读，必须逐条核对。
@@ -55,14 +60,14 @@ ONTOLOGY_GENERATE_PROMPT_TEMPLATE = """你是一个本体建模专家。请根�
 ## concept_relations（类级公理，与 object_relations 分节输出、不得混淆）
 - 字段为 name / title / relation_type / source / target / source_attr / target_attr / description，**没有 cardinality**。
 - `relation_type` 单选：SubClassOf / EquivalentClass / DisjointWith。
-- **SubClassOf**：成员关系以 `concepts[].sub_class_of` 为唯一权威。仅当需求给出明确连接键、需要登记关联概念属性时，才额外输出一条 SubClassOf 条目（name 固定 `{{子概念名}}SubClassOf{{父概念名}}`，title 固定 `是一种`，source=子概念、target=父概念，source_attr/target_attr 必须都填）；无连接键时**不得**输出该条（其名称与描述由系统派生，不要手写 description）。
-- **EquivalentClass / DisjointWith**：对称关系只输出一条（源概念英文名字典序小的在前），禁止反向重复；不得用于祖先-后代概念之间；等价双方不得同时存在继承关系。名称固定：name = `{{源概念英文名}}EquivalentClass{{目标概念英文名}}`（或 `DisjointWith`），title = `等价` / `互斥`；自创名称会在合并时因重名被丢弃。
+- **SubClassOf**：成员关系以 `concepts[].sub_class_of` 为唯一权威。仅当需求给出明确连接键、需要登记关联概念属性时，才额外输出一条 SubClassOf 条目（name 固定为 `subClassOf{{父概念名}}`，不含子概念，如 `subClassOfBusinessDocument`，title 固定 `是一种`，source=子概念、target=父概念，source_attr/target_attr 必须都填）；无连接键时**不得**输出该条（其名称与描述由系统派生，不要手写 description）。
+- **EquivalentClass / DisjointWith**：对称关系只输出一条（源概念英文名字典序小的在前），禁止反向重复；不得用于祖先-后代概念之间；等价双方不得同时存在继承关系。名称固定：name = `equivalentClass{{目标概念英文名}}` 或 `disjointWith{{目标概念英文名}}`（不含源概念，如 `disjointWithPurchaseOrder`），title = `等价` / `互斥`；允许重名，按「源概念 + 关系名 + 目标概念」判重，自创名称会在合并时因重名被丢弃。
 - 单纯继承的父子关系只写 `concepts[].sub_class_of`，**不得**写进 object_relations；需求未涉及等价/互斥且无连接键时，整节省略。
 
 ## object_relations（对象关系）
 - 每条**对象关系**必须填写关联概念属性 source_attr / target_attr：必须是源概念和目标概念中真实存在的属性英文名，且两端属性类型一致（source_attr 填源端属性，target_attr 填目标端属性）。留空会导致实例图无法沿该关系展开，**一律不得留空**——找不到可比对的连接字段说明概念属性建模有缺口，应先补属性；关联属性优先选择 `constraint.unique: true` 的属性（编号类）；只能用非唯一属性（如名称）时，必须在 `description` 写明理由。
 - 从源到目标按基数上界确定函数性：目标端 max=1 → Functional，源端 max=1 → InverseFunctional，两端 max 均为 1 → 两者，出现 max=`*` 或 >1 的一端不具对应唯一性（如 `1..1 : 1..*` → InverseFunctional，`1..* : 1..1` → Functional，`1..* : 1..*` → 两者均不选）。对称、非对称、传递独立判断，保留已确认特征。基数语义为 ER/UML 风格的关系两端多重性标注（每端 min..max），不等同于 OWL 的 cardinality restriction（min/max/exact + 限定类）；Functional / InverseFunctional 只覆盖 max=1 的「至多 1」部分，min 下界与精确数量不要试图用关系类型表达（如「至少 2 个」）。
-- 关系名固定为 `{{动词英文}}{{目标概念英文名}}`（如 `ContainsOrderDetail`），title 固定为 `{{动词中文}}{{目标概念中文名}}`（如 `包含订单行`）；动词必须具体（禁止 有/关联/涉及/使用/管理/处理），同一动词全文只用同一个英文词。对于同一业务事实，同一对概念只登记一个方向；不同业务事实可分别登记。关系名允许重复，按「源概念 + 关系名 + 目标概念」判重。
+- 关系名固定为 `{{动词英文}}{{目标概念英文名}}` 整体转小驼峰（动词英文首字母小写，如 `containsOrderDetail`），title 固定为 `{{动词中文}}{{目标概念中文名}}`（如 `包含订单行`）；动词必须具体（禁止 有/关联/涉及/使用/管理/处理），同一动词全文只用同一个英文词。对于同一业务事实，同一对概念只登记一个方向；不同业务事实可分别登记。关系名允许重复，按「源概念 + 关系名 + 目标概念」判重。
 - 平台约束：同名对象关系的 title、基数和关系类型必须完全一致。
 
 ## functions
@@ -276,14 +281,14 @@ concepts:
   terms: [供货商]
 concept_relations:
 # 采购订单与父类主记录按单据编号连接；收货单仅继承定义，不额外登记 SubClassOf。
-- name: PurchaseOrderSubClassOfBusinessDocument
+- name: subClassOfBusinessDocument
   title: 是一种
   relation_type: SubClassOf
   source: PurchaseOrder
   target: BusinessDocument
   source_attr: documentId
   target_attr: documentId
-- name: GoodsReceiptDisjointWithPurchaseOrder
+- name: disjointWithPurchaseOrder
   title: 互斥
   relation_type: DisjointWith
   source: GoodsReceipt
@@ -291,7 +296,7 @@ concept_relations:
   description: 同一张单据不能既是收货单又是采购订单。
 # 其他叫法写入 terms；仅在两个独立定义确实同义且不能合并时登记 EquivalentClass。
 object_relations:
-- name: ContainsPurchaseOrderLine
+- name: containsPurchaseOrderLine
   source: PurchaseOrder
   target: PurchaseOrderLine
   cardinality: '1..1 : 1..*'

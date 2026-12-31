@@ -579,3 +579,23 @@ def test_axioms_stage_skips_model_when_terms_empty(tmp_path):
     assert not saved["axioms"] and [r["kind"] for r in saved["rules"]] == ["clarification"]
     events = [json.loads(line) for line in (ws.read_text("events.jsonl") or "").splitlines() if line.strip()]
     assert any(event.get("type") == "agent.call" and event.get("status") == "warn" for event in events)
+
+
+def test_exclusion_contract_constants_and_snapshot_shape(tmp_path):
+    import contract
+    assert contract.EXCLUSION_REASONS == ("business_changed", "wrong_source", "modeling_error", "other")
+    assert set(contract.EXCLUSION_REASON_LABELS) == set(contract.EXCLUSION_REASONS)
+    assert contract.MAX_EXCLUSIONS == 20 and contract.MAX_EXCLUSION_NOTE == 500
+    assert contract.CONFLICT_BUDGET_S == 45
+    assert contract.CONFLICT_MAX_PROBES == 16 and contract.CONFLICT_MAX_CANDIDATES == 16
+    ws = Workspace("shape-1", tmp_path)
+    ws.write_json("status.json", {"run_id": "shape-1", "status": "succeeded"})
+    # 终态快照字段形状由 package._final_snapshot 保证；这里校验默认空值契约
+    ctx = RunContext({"run_id": "shape-1"}, ws)
+    from app.package import _final_snapshot
+    snapshot = _final_snapshot(ctx, status="succeeded", delivery=None, question_items=[],
+                               artifacts=[], stats={}, error=None, finished_at="t")
+    assert snapshot["conflict"] is None and snapshot["exclusions"] == []
+    assert snapshot["actions"] == [] and snapshot["revision"] is None
+    assert len(snapshot["stages"]) == 8
+

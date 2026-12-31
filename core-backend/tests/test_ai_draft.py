@@ -585,3 +585,261 @@ def test_reuse_paste_when_uri_changes(client, env, monkeypatch):
     }).json()
     assert second["questions"] == first["questions"]
     assert second["input_fingerprint"] != first["input_fingerprint"]
+
+
+# ─── 事后修改：人工排除（017）───────────────────────────────────────────────
+
+_REUSE_FILES = ("atoms.json", "cq_terms.json", "cq_identified_terms.json",
+                "cq_refined_terms.json", "axiom.json", "answer.json", "tests.json")
+_CANDIDATE = {
+    "signature": "sig-1", "axiom_id": "ax-1", "kind": "restriction",
+    "text": "订单 ⊑ ∀产生.排产任务（至多一个）", "sources": ["CQ1"],
+    "locked": True, "origin": "user_question",
+}
+_RULE_NON_CONTEXT = {
+    "rule_id": "r1", "kind": "cardinality", "question": "每张订单可以产生多个排产任务吗？",
+    "answer_type": "upper", "priority": "required", "choices": ["one", "many", "review"],
+    "choice_labels": {"one": "最多一种", "many": "允许多种", "review": "暂不确定"},
+    "status": "pending",
+}
+_RULE_SEMANTIC = {
+    "rule_id": "r2", "kind": "clarification", "question": "客户与订单是否为同一概念？",
+    "answer_type": "semantic", "priority": "recommended",
+    "choices": ["left", "right", "explain", "uncertain"],
+    "choice_labels": {"left": "视为同一概念", "right": "区分为不同概念",
+                      "explain": "其他，请说明", "uncertain": "暂不确定"},
+    "status": "pending",
+}
+_QUESTION_TEXT = "订单可以排产吗？"
+
+
+def _question_with(*rules):
+    return [{"id": "CQ1", "text": _QUESTION_TEXT,
+             "fingerprint": contract.question_fingerprint(_QUESTION_TEXT),
+             "rules": list(rules)}]
+
+
+def _decision(rule, choice, supplement=""):
+    return {"rule_id": rule["rule_id"], "question_id": "CQ1",
+            "question_fingerprint": contract.question_fingerprint(_QUESTION_TEXT),
+            "choice": choice, "supplement": supplement}
+
+
+def _make_parent(monkeypatch, *, rules=(), conflict="default", status="succeeded"):
+    from services import draft_model
+    monkeypatch.setattr(draft_model, "resolve_provider", lambda provider: {
+        "provider": provider, "model": "mock-model", "base_url": "http://mock", "api_key": ""})
+    parent = ai_draft.create_run("demo", {"cqs_text": _QUESTION_TEXT})
+    rid = parent["run_id"]
+    queue.drop_pending("demo", rid)
+    if conflict == "default":
+        conflict = ({"code": "inconsistent", "complete": True, "detail": "",
+                     "candidates": [dict(_CANDIDATE)], "groups": []}
+                    if status == "succeeded" else None)
+    files = {name: "{}" for name in _REUSE_FILES}
+    files.update({"report.md": "# 报告", "draft.owl": "<owl/>"})
+    _write_run("demo", rid, {"status": status,
+                             "delivery_status": "not_compliant" if status == "succeeded" else None,
+                             "questions": _question_with(*rules), "conflict": conflict}, files)
+    return rid
+
+
+def test_exclusion_revision_end_to_end_payload_binding_and_rerun(client, env, monkeypatch):
+    from services import ai_draft_payload
+    parent = _make_parent(monkeypatch)
+    forged = [{"signature": "sig-1", "reason": "other", "note": "业务不再要求",
+               "text": "伪造文本", "locked": False, "sources": ["X"], "origin": "ai_inferred"}]
+    created = client.post(f"{BASE}/runs", data={
+        "parent_run_id": parent, "exclusions": json.dumps(forged, ensure_ascii=False),
+        "idempotency_key": "excl-1"})
+    assert created.status_code == 202, created.text
+    rid = created.json()["run_id"]
+    request = store.read_request("demo", rid)
+    row = request["exclusions"][0]
+    assert row["signature"] == "sig-1" and row["reason"] == "other"
+    assert row["note"] == "业务不再要求" and row["locked"] is True
+    assert row["text"] == _CANDIDATE["text"] and row["sources"] == ["CQ1"]
+    assert row["origin"] == "user_question" and row["source_run_id"] == rid
+    payload = ai_draft_payload.build_payload("demo", rid, request, resume=False)
+    assert [item["signature"] for item in payload["exclusions"]] == ["sig-1"]
+    assert payload["revision"] == {"kind": "exclusions", "source_run_id": parent}
+    assert set(payload["reuse"]["files"]) == set(_REUSE_FILES)
+    same = client.post(f"{BASE}/runs", data={
+        "parent_run_id": parent, "exclusions": json.dumps(forged, ensure_ascii=False),
+        "idempotency_key": "excl-1"})
+    assert same.status_code == 202 and same.json()["duplicate"]
+    assert same.json()["run_id"] == rid
+    other = client.post(f"{BASE}/runs", data={
+        "parent_run_id": parent,
+        "exclusions": json.dumps([{"signature": "sig-1", "reason": "wrong_source"}]),
+        "idempotency_key": "excl-1"})
+    assert other.status_code == 409
+    # JSON 提交分支同样读取 exclusions
+    as_json = client.post(f"{BASE}/runs", json={
+        "parent_run_id": parent,
+        "exclusions": [{"signature": "sig-1", "reason": "modeling_error"}]})
+    assert as_json.status_code == 202
+    json_row = store.read_request("demo", as_json.json()["run_id"])["exclusions"][0]
+    assert json_row["reason"] == "modeling_error" and json_row["source_run_id"] == as_json.json()["run_id"]
+    # rerun 沿用排除记录与来源
+    _write_run("demo", rid, {"status": "succeeded", "delivery_status": "not_compliant"},
+               {"report.md": "# 子稿"})
+    rerun = ai_draft.rerun("demo", rid, {})
+    rerun_exclusions = store.read_request("demo", rerun["run_id"])["exclusions"]
+    assert [item["signature"] for item in rerun_exclusions] == ["sig-1"]
+    assert rerun_exclusions[0]["source_run_id"] == rid
+    assert rerun_exclusions[0]["reason"] == "other"
+
+
+def test_exclusion_inheritance_and_revision_determinism(env, monkeypatch):
+    from services import ai_draft_payload
+    parent = _make_parent(monkeypatch, rules=[_RULE_NON_CONTEXT, _RULE_SEMANTIC])
+    # 仅排除 + 不改变上下文的规则决策 → 仍为确定性修订
+    b = ai_draft.create_run("demo", {
+        "parent_run_id": parent,
+        "exclusions": [{"signature": "sig-1", "reason": "business_changed"}],
+        "decisions": [_decision(_RULE_NON_CONTEXT, "one")]})
+    b_request = store.read_request("demo", b["run_id"])
+    b_payload = ai_draft_payload.build_payload("demo", b["run_id"], b_request, resume=False)
+    assert b_request["decisions"][0]["choice"] == "one"
+    assert b_payload["revision"] == {"kind": "exclusions", "source_run_id": parent}
+    assert set(b_payload["reuse"]["files"]) == set(_REUSE_FILES)
+    # 子稿 B 完成后，C 继承排除且不再新增签名 → revision=None，来源保持 B
+    _write_run("demo", b["run_id"], {
+        "status": "succeeded", "delivery_status": "not_compliant",
+        "questions": _question_with(_RULE_NON_CONTEXT, _RULE_SEMANTIC)},
+        {name: "{}" for name in _REUSE_FILES})
+    c = ai_draft.create_run("demo", {
+        "parent_run_id": b["run_id"],
+        "decisions": [_decision(_RULE_NON_CONTEXT, "many")]})
+    c_request = store.read_request("demo", c["run_id"])
+    c_payload = ai_draft_payload.build_payload("demo", c["run_id"], c_request, resume=False)
+    assert [item["signature"] for item in c_request["exclusions"]] == ["sig-1"]
+    assert c_request["exclusions"][0]["source_run_id"] == b["run_id"]
+    assert [item["signature"] for item in c_payload["exclusions"]] == ["sig-1"]
+    assert c_payload["revision"] is None
+    assert c_payload["reuse"]["source_run_id"] == b["run_id"]
+    # 改变上下文的语义决策 + 排除 → 复用不成立，revision=None 且排除仍随载荷下发
+    semantic = ai_draft.create_run("demo", {
+        "parent_run_id": parent,
+        "exclusions": [{"signature": "sig-1", "reason": "modeling_error"}],
+        "decisions": [_decision(_RULE_SEMANTIC, "left")]})
+    semantic_request = store.read_request("demo", semantic["run_id"])
+    semantic_payload = ai_draft_payload.build_payload(
+        "demo", semantic["run_id"], semantic_request, resume=False)
+    assert semantic_payload["reuse"] == {}
+    assert semantic_payload["revision"] is None
+    assert [item["signature"] for item in semantic_payload["exclusions"]] == ["sig-1"]
+    assert semantic_payload["decisions"][0]["choice"] == "left"
+
+
+def test_exclusion_rejections_and_no_side_effects(client, env, monkeypatch):
+    from repositories import fs_store as fs
+    parent = _make_parent(monkeypatch)
+    queued = _make_parent(monkeypatch, status="queued", conflict=None)
+    running = _make_parent(monkeypatch, status="running", conflict=None)
+    child = ai_draft.create_run("demo", {
+        "parent_run_id": parent,
+        "exclusions": [{"signature": "sig-1", "reason": "wrong_source"}]})
+    legacy = {"ontology_id": "demo", "run_id": "old-excl", "provider": "online", "model": "m",
+              "timestamp": 5, "created": "2026-01-01T00:00:00Z", "questions": ["订单？"],
+              "status": "succeeded", "report": {}}
+    fs.write_json(env / "ai_drafts" / "old-excl.json", legacy)
+    before_index = {row["run_id"] for row in store.read_index("demo")}
+    before_requests = set((store.drafts_root("demo")).glob("*/request.json"))
+    before_queue = list(queue._pending)
+    unknown = json.dumps([{"signature": "sig-unknown", "reason": "wrong_source"}])
+    cases = [
+        ({"parent_run_id": parent, "exclusions": unknown}, 422,
+         "待排除公理不在当前稿的冲突定位结果中，请重新打开初稿"),
+        ({"parent_run_id": queued, "exclusions": unknown.replace("sig-unknown", "sig-1")}, 422,
+         "待排除公理不在当前稿的冲突定位结果中，请重新打开初稿"),
+        ({"parent_run_id": running, "exclusions": unknown.replace("sig-unknown", "sig-1")}, 422,
+         "待排除公理不在当前稿的冲突定位结果中，请重新打开初稿"),
+        ({"parent_run_id": child["run_id"], "exclusions": json.dumps(
+            [{"signature": "sig-1", "reason": "wrong_source"}])}, 422, "同一公理不能重复排除"),
+        ({"exclusions": json.dumps([{"signature": "sig-1", "reason": "wrong_source"}])}, 422,
+         "排除公理需基于原稿生成新稿"),
+        ({"parent_run_id": parent, "cqs_text": "订单？", "exclusions": json.dumps(
+            [{"signature": "sig-1", "reason": "wrong_source"}])}, 422,
+         "排除公理需基于原稿生成新稿；修改问题后请重新生成"),
+        ({"parent_run_id": "missing-parent", "exclusions": json.dumps(
+            [{"signature": "sig-1", "reason": "wrong_source"}])}, 404, "父任务不存在"),
+        ({"parent_run_id": "old-excl", "exclusions": json.dumps(
+            [{"signature": "sig-1", "reason": "wrong_source"}])}, 422,
+         "旧版任务不支持作为修改稿来源"),
+        ({"parent_run_id": parent, "exclusions": json.dumps(
+            [{"signature": "sig-1", "reason": "bad"}])}, 422, "exclusions 第 1 项排除原因不支持"),
+        ({"parent_run_id": parent, "exclusions": json.dumps(
+            [{"signature": "sig-1", "reason": "other"}])}, 422,
+         "排除原因为「其他」时请填写说明"),
+        ({"parent_run_id": parent, "exclusions": json.dumps(
+            [{"signature": "sig-1", "reason": "other", "note": "x" * 501}])}, 422,
+         "exclusions 第 1 项说明超过 500 字符"),
+        ({"parent_run_id": parent, "exclusions": json.dumps(
+            [{"signature": f"s{i}", "reason": "wrong_source"} for i in range(21)])}, 422,
+         "单次最多排除 20 条公理"),
+        ({"parent_run_id": parent, "exclusions": json.dumps([
+            {"signature": "sig-1", "reason": "wrong_source"},
+            {"signature": "sig-1", "reason": "business_changed"}])}, 422, "同一公理不能重复排除"),
+        ({"parent_run_id": parent, "exclusions": "{bad"}, 422, "exclusions 必须是有效 JSON 数组"),
+    ]
+    for payload, status, message in cases:
+        response = client.post(f"{BASE}/runs", data=payload)
+        assert response.status_code == status, (payload, response.text)
+        assert response.json()["message"] == message
+    assert {row["run_id"] for row in store.read_index("demo")} == before_index
+    assert set((store.drafts_root("demo")).glob("*/request.json")) == before_requests
+    assert list(queue._pending) == before_queue
+
+
+def test_parent_files_unchanged_and_editable_input_has_no_exclusions(client, env, monkeypatch):
+    parent = _make_parent(monkeypatch)
+    names = ("status.json", "draft.owl", "report.md", "request.json")
+
+    def hashes():
+        return {name: hashlib.sha256(
+            (store.run_dir("demo", parent) / name).read_bytes()).hexdigest() for name in names}
+    initial = hashes()
+    child = ai_draft.create_run("demo", {
+        "parent_run_id": parent,
+        "exclusions": [{"signature": "sig-1", "reason": "wrong_source"}]})
+    assert hashes() == initial
+    _write_run("demo", child["run_id"], {"status": "succeeded", "delivery_status": "pending_review"},
+               {"report.md": "# 子稿", "draft.owl": "<owl/>"})
+    assert hashes() == initial
+    editable = client.get(f"{BASE}/runs/{child['run_id']}/editable-input")
+    assert editable.status_code == 200
+    body = editable.json()
+    assert "exclusions" not in body and body["parent_run_id"] == parent
+    # 改题（新输入）不继承排除，新的独立任务 exclusions 为空
+    edited = ai_draft.create_run("demo", {"cqs_text": "设备故障有什么影响？"})
+    assert store.read_request("demo", edited["run_id"])["exclusions"] == []
+
+
+def test_snapshot_conflict_passthrough_and_legacy_compat(client, env, monkeypatch):
+    from repositories import fs_store as fs
+    parent = _make_parent(monkeypatch)
+    snap = client.get(f"{BASE}/runs/{parent}").json()
+    assert snap["conflict"]["candidates"][0]["signature"] == "sig-1"
+    assert snap["conflict"]["complete"] is True
+    legacy = {"ontology_id": "demo", "run_id": "old-compat", "provider": "online", "model": "m",
+              "timestamp": 5, "created": "2026-01-01T00:00:00Z", "questions": ["订单？"],
+              "status": "succeeded", "delivery_status": "pending_review", "report": {}}
+    fs.write_json(env / "ai_drafts" / "old-compat.json", legacy)
+    legacy_snap = client.get(f"{BASE}/runs/old-compat")
+    assert legacy_snap.status_code == 200
+    old_body = legacy_snap.json()
+    assert old_body["legacy"] is True
+    for key in ("conflict", "exclusions", "actions", "revision"):
+        assert key not in old_body
+    request = store.read_request("demo", parent)
+    request.pop("exclusions", None)
+    store.write_request("demo", parent, request)  # 模拟旧请求无 exclusions 字段
+    assert "exclusions" not in store.read_request("demo", parent)
+    _write_run("demo", parent, {"status": "succeeded", "delivery_status": "pending_review"},
+               {"report.md": "# 报告", "draft.owl": "<owl/>"})
+    rerun = ai_draft.rerun("demo", parent, {})
+    assert store.read_request("demo", rerun["run_id"])["exclusions"] == []
+    history = client.get(f"{BASE}/runs").json()["runs"]
+    assert all("exclusions" not in row for row in history)

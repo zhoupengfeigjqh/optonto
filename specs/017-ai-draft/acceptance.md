@@ -216,3 +216,83 @@
 | 设备故障类复杂问题的真实模型拆解质量 | 引擎规则与澄清/确认路径已测；真实模型输出质量依赖模型能力 | 用固定样例（含“设备故障对订单延期有什么影响？”）做一次真实模型烟测，记录模型标识与输出 |
 | 框架型编辑器偶发心跳超时 | 既有问题（见 `specs/013-database-interfaces/tasks.md` 备注）；本轮全量 `vitest run --coverage` 实际为 82 files / 898 tests 全部通过并报告 1 条 `[vitest-worker]: Timeout calling "onTaskUpdate"`（退出码 1） | 属覆盖率插桩下运行器心跳超时、非断言失败；需要退出码 0 的门禁可改用不带 `--coverage` 的全量运行复核 |
 | 基础镜像 tag 未固定 digest | 方案要求“锁定基础镜像与上游版本”；当前为可读 tag + 离线工具固定提交 | 上线前补充 `python:3.11-slim-bookworm` 的 digest 固定与依赖锁文件评审 |
+
+## 8. 017 事后修改（冲突公理定位、人工排除与统一未决动作）验收记录（2026-12-30）
+
+需求、契约与任务见 `specs/017-ai-draft/{spec,plan,tasks}.md`。本节只记录本次增量功能的验收结果。
+
+### 8.1 验收条目对照
+
+| 验收条目 | 状态 | 实现与测试 |
+|---|---|---|
+| 仅在最终发布前复检 HermiT 为 `inconsistent / unsatisfiable` 时定位冲突；`syntax_check`、`tbox_guard`、`tool_unavailable` 不触发且 `conflict=null`；validate 阶段冲突不落盘 `conflict.json` | 通过（自动化） | `ai-draft/app/package.py::_locate_conflict/stage_package`、`app/conflicts.py`；`app/test_engine.py::test_conflict_locating_marks_candidate_and_actions`、`test_other_check_failures_do_not_locate_conflict`、`test_validate_phase_conflict_does_not_locate_until_final_recheck`、`test_conflict_locating_only_triggered_by_final_recheck`、`test_no_conflict_fields_are_null_or_empty` |
+| 反事实探测有界：候选上限 16、探测次数上限 16、预算 45s；预算/次数/异常耗尽立即停止并降级 `complete=false`，不改变交付结论与检查列表 | 通过（自动化，注入时钟与假探测） | `app/conflicts.py`、`app/config.py`、`app/test_conflicts.py`（10 例：单条候选、最小冲突集、上限截断、预算/次数耗尽、异常降级、不可枚举声明）；`app/test_engine.py::test_conflict_budget_exhausted_keeps_delivery_unchanged` |
+| 签名与过滤纯函数：语义字段哈希（不含序号/运行 id/标签/来源）、固定分区顺序、约束条目枚举、按签名过滤不改原对象、声明类不可枚举 | 通过 | `app/exclusions.py`、`app/test_exclusions.py`（7 例） |
+| 排除过滤应用点：`derive_axioms` 在 `apply_reviews` 后过滤并将关联规则置 `excluded`；`normalize_answer` / `normalize_correction` 每次过滤；`review_pending` 不计入 `excluded`；模型修正尝试恢复被排除公理仍被过滤；`revision=null` 路径仍过滤 | 通过 | `app/axioms.py`、`app/answer.py`、`app/normalizers.py`、`app/agents.py`、`contract.py`；`app/test_chain_validate.py::test_exclusions_filter_model_answer_and_correction_paths`、`test_exclusions_in_derive_axioms_records_matched_and_marks_rule_excluded`、`test_correction_restoring_excluded_axiom_is_filtered`；`app/test_engine.py::test_exclusions_apply_on_model_path_when_revision_is_none`、`app/test_rules.py` |
+| 请求契约 `POST /runs` 的 `exclusions`：JSON/表单兼容，原因枚举与 `other` 必填、说明 ≤500、≤20 条、去重、服务端绑定父稿 `conflict.candidates/groups` 与继承集合、客户端伪造元数据被覆盖、各类 422/409 文案与无副作用 | 通过 | `core-backend/services/ai_draft_revisions.py`、`routers/ai_draft.py`、`services/ai_draft.py`；`tests/test_ai_draft_revisions.py`（18 例）、`tests/test_ai_draft.py`（`test_exclusion_revision_end_to_end_payload_binding_and_rerun`、`test_exclusion_inheritance_and_revision_determinism`、`test_exclusion_rejections_and_no_side_effects`、`test_parent_files_unchanged_and_editable_input_has_no_exclusions`） |
+| 持久化与继承：请求落库 `exclusions`，指纹纳入有效排除，同幂等键不同排除 409，`B→C` 继承且保留 `source_run_id`，`editable_input` 不返回旧排除，`rerun` 沿用，父稿文件哈希不变，legacy 父稿兼容 | 通过 | `services/ai_draft.py`、`services/ai_draft_revisions.py`；`tests/test_ai_draft.py` 017 小节 5 组用例、`tests/test_ai_draft_revisions.py`；`tests/test_ai_draft_bounds.py` 回归不变 |
+| 确定性排除修订：复用兼容且本次新增排除签名 → `revision={kind:"exclusions",source_run_id}`，零模型调用、复用 7 份产物、validate 禁用自动修正、HermiT 复检；缺复用产物显式 `invalid_revision` 失败且零模型 | 通过 | `core-backend/services/ai_draft_payload.py`、`ai-draft/app/context.py`、`app/agents.py`、`app/workflow.py`；`tests/test_ai_draft.py::test_exclusion_revision_end_to_end_payload_binding_and_rerun`、`test_exclusion_inheritance_and_revision_determinism`；`app/test_engine.py::test_deterministic_exclusion_revision_zero_model_and_applied`、`test_deterministic_revision_missing_reuse_fails_without_model`、`test_deterministic_revision_missing_one_reuse_artifact_fails_without_model` |
+| 多冲突场景：新稿仍冲突时重新定位产出新 `conflict`（不沿用父稿），再次排除可收敛 | 通过 | `app/test_engine.py::test_residual_conflict_is_relocated_in_new_draft_and_converges`（父稿最小冲突集 → 排除后重新定位新区候选项 → 再排除零模型通过） |
+| 质量检查与业务复核交互：只读冲突摘要与跳转；排除卡片候选/组、来源/锁定、原因校验、`other` 说明、≤20、二次确认 Modal、loading/失败保留/撤销、锁定警告、未定位降级；逐题「人工排除」标签 | 通过 | `ConflictSummary.tsx`、`ConflictCard.tsx`、`QuestionDetail.tsx`、`RuleReviewSection.tsx`、`ReviewPanel.tsx`、`revision-draft.ts`；同目录 6 个新测试文件 + 扩展的 `RunView.test.tsx` / `ReviewPanel.test.tsx`（组件用例与状态断言见第 9 节性能与第 8.2 节全量结果） |
+| 统一未决动作与报告/溯源同源：`exclude_axiom` / `decide` / `edit_question` 唯一来源，报告「未决问题与下一步」只渲染 actions，「诊断信息」承接诊断，`SPECIFICATION_SUGGESTION` 单一定义；报告/溯源含冲突、事后修改记录与 `applied`，无排除写「无人工排除」，不含操作人 | 通过 | `app/actions.py`、`app/report.py`、`app/package.py`；`app/test_actions.py`（6 例）、`app/test_engine.py::test_no_conflict_fields_are_null_or_empty_keeps_provenance_and_report_sections`、`test_deterministic_exclusion_revision_zero_model_and_applied`、`test_exclusions_apply_on_model_path_when_revision_is_none`；前端 `ReportOverview.tsx` + `ReportOverview.test.tsx`（7 例） |
+| 前端降级与兼容：旧快照（无 `conflict/exclusions/actions/revision`、`questions[].exclusions`）正常渲染；`edit_question` 无题号跳转矩阵；无冲突不显示冲突块 | 通过 | `RunView.test.tsx`、`ReviewPanel.test.tsx`、`ReportOverview.test.tsx`、`ConflictSummary.test.tsx`、`QuestionDetail.test.tsx`、`ConflictCard.test.tsx`、`useRunActions.test.tsx`、`constants.test.ts` |
+| 契约核对（章程 VI）：请求字段与 422/409 文案、快照 5 个新增字段形状、原因码/限额与锁定来源（`contract.py` 与前端 `constants.ts` 镜像并有 `constants.test.ts` 校验）、动作 kind 与字段、报告章节与 provenance 键、两侧同源同改；无未消费字段、无第二套建议文案、无新增端点/阶段/依赖 | 通过（人工逐项核对 + 自动校验） | `plan.md` 契约表 vs `core-backend/services/ai_draft_revisions.py` / `ai_draft_payload.py` / `ai_draft_views.py`、`ai-draft/app/{exclusions,conflicts,actions}.py`、`package.py`、`report.py`、`frontend/.../{types,constants,api,revision-draft}.ts(x)`；`frontend/.../constants.test.ts` |
+
+### 8.2 本轮全量验证（2026-12-30）
+
+| 检查 | 命令（工作目录） | 结果 |
+|---|---|---|
+| 引擎全量 | `cd ai-draft && python -m pytest app -q` | **491 passed**（1 warning：依赖库 starlette 弃用提示）；新增用例见 `test_engine.py` / `test_chain_validate.py` / `test_actions.py` / `test_conflicts.py` / `test_exclusions.py` |
+| core 全量 | `cd core-backend && python -m pytest tests -q` | **1040 passed**（1 warning 同上） |
+| 前端全量 + 覆盖率门禁 | `cd frontend && npm run test:coverage` | 退出码 0、阈值 80 全部达标；覆盖率汇总：语句 **98.11%** / 分支 **89.13%** / 函数 **90.98%** / 行 **98.11%**（9,472 语句 / 3,986 分支）。另以 `npm run test` 无覆盖率复核全量：**95 files / 979 tests 全部通过**（包含新增 `constants.test.ts` 契约镜像校验） |
+| 前端构建 | `cd frontend && npm run build` | 通过（Next.js 14 生产构建成功；仅既有无关组件 `RuleTable.tsx` / `SkillManagement.tsx` 的 `react-hooks/exhaustive-deps` 警告，无 error） |
+| 行数约束 | `wc -l`（改动文件） | 前端：`ReviewPanel.tsx` 362、`AiDraft.tsx` 480、其余新增组件/纯逻辑 75–210 行；core：`services/ai_draft.py` 497、`services/ai_draft_revisions.py` 160；引擎：新增 `exclusions.py` 212、`conflicts.py` 158、`actions.py` 75。存量超限文件（`agents.py` 763、`axioms.py` 938、`report.py` 585、`tools.py` 608、`contract.py` 658）仅最小接线，按 `plan.md` 偏差 #2 登记、豁免待维护者确认 |
+| 回归范围（T058） | `git status --short` / `git diff --stat` | 业务代码改动均在 `ai-draft/`、`core-backend/`、`frontend/` 与 `specs/017-ai-draft/`（另按 T052 补 `方案.md` 文档）；`docker-compose.yml` / `nginx/nginx.conf` 未修改（交互原型仅保留在 `specs/017-ai-draft/prototype/` 源码目录，不随容器打包部署）；`frontend/coverage/coverage-summary.json` 为覆盖率运行自动更新产物。AI 初稿以外的本体/数据库/发布逻辑未改动 |
+| 契约与验收冒烟（T057，打桩） | 分段自动化走查：引擎端到端（假模型客户端 + 打桩 `tools.hermit_consistency`）覆盖冲突定位 → 排除 → 新稿零模型重编译 → 残留冲突重新定位 → 报告/溯源；core 端点级集成覆盖提交/校验/幂等/继承/rerun；前端 jsdom 组件测试覆盖质量页冲突摘要 → 业务复核排除确认 → 报告页动作/事后修改记录/下载状态渲染 | 全链路行为通过（分段自动化）；**未**在真实 Docker Compose + nginx + 真实离线 HermiT 容器中跑完整单链路，见 8.3 |
+
+### 8.3 本轮未实测项与剩余风险
+
+| 项目 | 现状 | 影响 / 下一步 |
+|---|---|---|
+| 真实离线 HermiT 冲突样本 + Docker/nginx 完整烟测 | 未执行（本轮用打桩 HermiT 与假模型在单测内验证定位/排除/修订；前一轮 016 验收曾实跑真实离线工具容器，但未覆盖本特性冲突样本） | 需在具备 `optonto-themis:offline` 的环境构造真实不一致 OWL，经 nginx 跑通 冲突定位 → 人工排除 → 新稿复检 → 下载，并记录 `conflict.json`/快照/报告 |
+| 真实模型生成的冲突触发率与文案质量 | 未实测 | 真实模型（`deepseek-flash`）是否会产生足以触发 HermiT 冲突的公理组合、以及定位耗时在真实样本上的分布待实测；探测预算/超时逻辑已由注入时钟单测覆盖 |
+| 计划偏差 #2（存量引擎文件超 500 行） | `agents.py`、`axioms.py`、`report.py`、`tools.py`、`contract.py` 仍超 500 行，仅做最小接线，新逻辑收口在新建 <300 行模块 | 需维护者确认豁免；后续可在独立规格中把引擎大文件按职责拆包 |
+| 真实业务用户走查“冲突 → 排除 → 新稿”体验 | 未执行 | 建议与 016 的门槛 A 业务试用合并安排，重点观察候选文案可理解性、锁定警告感知与二次确认 |
+
+## 9. 性能实测（017 事后修改，T059）
+
+目标与口径来自 `plan.md` 性能标准（章程 V）：core 解析/绑定 P95 <200ms；frontend `ConflictCard` 首渲染 ≤100ms（16 条候选最大样本）与一次选择交互 ≤100ms。测试阈值未修改，以下为实测值。
+
+| 项目 | 样本与命令 | 环境 | 实测值 | 目标 | 是否达标 |
+|---|---|---|---|---|---|
+| core `parse_exclusions + bind_exclusions` | 100 次连续组合调用，每次解析 1 条 `business_changed` 并绑定到含 1 个候选的父稿快照；命令见下方代码块（工作目录 `core-backend`） | Windows，Python（anaconda 环境），2026-12-30 | min **0.0024ms** / avg **0.0027ms** / P95 **0.0030ms** / max **0.0160ms** | P95 < 200ms | 达标（余量 > 4 个数量级） |
+| frontend `ConflictCard` 首渲染（16 条候选） | `cd frontend && npx vitest run src/components/Design/ai-draft/ConflictCard.test.tsx`（测试内 `performance.now()` 统计，`console.info('[perf] ...')` 输出；样本：16 条候选 + 分组/详情最大卡） | Windows，Vitest 3.2.7 + jsdom，2026-12-30 | 同套件内 **9.15ms**；首次单测冷启动记录 **25.19ms** | ≤ 100ms | 达标 |
+| frontend `ConflictCard` 一次选择交互（勾选 + 选择原因） | 同上测试内相邻交互耗时 | 同上 | 同套件内 **4.03ms**；首次单测冷启动记录 **12.88ms** | ≤ 100ms | 达标 |
+
+core 基准命令（可复现，Git Bash）：
+
+```bash
+cd core-backend && python - <<'PY'
+import statistics, time
+from services import ai_draft_revisions as r
+parent = {"conflict": {"candidates": [{
+    "signature": "3f9c1a7b2d4e6f80", "axiom_id": "ax-1", "kind": "relation",
+    "text": "订单 ⊑ ∃产生.排产任务（至少一个）", "sources": ["CQ1"],
+    "locked": True, "origin": "user_question"}], "groups": []}}
+p = {"exclusions": []}
+raw = [{"signature": "3f9c1a7b2d4e6f80", "reason": "business_changed", "note": "业务已取消强制约束"}]
+times = []
+for _ in range(100):
+    t = time.perf_counter()
+    submitted = r.parse_exclusions(raw)
+    r.bind_exclusions(parent, p, submitted, "parent-run")
+    times.append((time.perf_counter() - t) * 1000)
+times.sort()
+print(f"min={times[0]:.4f}ms avg={statistics.mean(times):.4f}ms p95={times[94]:.4f}ms max={times[-1]:.4f}ms")
+PY
+```
+
+说明：
+- core 基准只覆盖内存校验/绑定（不含排队与引擎执行），与 `plan.md` 性能口径一致；单次耗时为微秒级，P95 取 100 个样本排序后第 95 个值（索引 94）。
+- frontend 耗时包含 `render` 与一次 `fireEvent` 交互后的状态刷新；冷启动值来自同一测试文件独立进程首次运行的记录，套件内值来自全量回归期间同文件运行记录；两者均远低于 100ms 目标，无需豁免或后续优化。
+- 引擎冲突定位属长耗时外部调用：单测以注入时钟验证 45s 预算、16 次探测上限与剩余超时透传（`app/test_conflicts.py`），本轮未做真实离线 HermiT 的墙钟基准，已列入 8.3 未实测项。

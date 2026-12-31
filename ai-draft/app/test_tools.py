@@ -435,3 +435,25 @@ def test_themis_shared_expression_and_offline_failure(monkeypatch):
     failed = tools.themis_test("", tests)
     assert len(calls) == 2
     assert failed["kind"] == "error" and failed["data"]["effective"] == 0
+
+
+def test_hermit_timeout_forwarded_to_run_offline(monkeypatch):
+    seen = {}
+
+    class Result:
+        returncode = 0
+        stdout = b'{"status": "ok", "minimumOne": []}'
+        stderr = b""
+
+    def run_offline(image, xml, args, timeout=None):
+        seen["timeout"] = timeout
+        seen["args"] = args
+        return Result()
+
+    monkeypatch.setattr(config, "THEMIS_ENABLED", True)
+    monkeypatch.setattr(tools, "run_offline", run_offline)
+    result = tools.hermit_consistency("<rdf/>", timeout=7.5)
+    assert result["kind"] == "pass" and seen["timeout"] == 7.5 and seen["args"] == ["--hermit"]
+    tools.hermit_consistency("<rdf/>")
+    assert seen["timeout"] is None
+

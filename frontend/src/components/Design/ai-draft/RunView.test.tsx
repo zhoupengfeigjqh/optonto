@@ -132,4 +132,54 @@ describe('RunView 任务工作区视图', () => {
     expect(props.onCancel).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('button', { name: /重新生成/ })).toBeDisabled();
   });
+
+  it('无冲突时不渲染冲突摘要，质量页保持既有检查内容', () => {
+    const props = makeProps({
+      snapshot: makeSnapshot({ status: 'succeeded', delivery_status: 'passed_auto' }),
+      activeRun: false,
+    });
+    render(<RunView {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: /^质量检查/ }));
+    expect(screen.queryByRole('region', { name: '冲突公理定位' })).toBeNull();
+  });
+
+  it('质量页展示冲突摘要，跳转业务复核并定位冲突卡片', () => {
+    const props = makeProps({
+      snapshot: makeSnapshot({
+        status: 'succeeded',
+        delivery_status: 'not_compliant',
+        conflict: {
+          code: 'inconsistent',
+          complete: true,
+          detail: '移除任一公理可解除冲突',
+          candidates: [
+            {
+              signature: 'sig-1',
+              text: '订单 ⊑ ∀产生.排产任务（至多一个）',
+              sources: ['CQ1'],
+              locked: true,
+              origin: 'user_question',
+            },
+          ],
+          groups: [],
+        },
+        actions: [
+          {
+            action_id: 'exclude_axiom',
+            kind: 'exclude_axiom',
+            title: '排除冲突公理并生成新稿',
+            detail: '同源说明：系统不会替用户选择。',
+          },
+        ],
+      }),
+      activeRun: false,
+    });
+    render(<RunView {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: /^质量检查/ }));
+    expect(screen.getByRole('region', { name: '冲突公理定位' })).toBeVisible();
+    expect(screen.getByText('inconsistent')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '去业务复核处理' }));
+    expect(screen.getByRole('region', { name: '冲突公理人工排除' })).toBeVisible();
+    expect(screen.getByText('同源说明：系统不会替用户选择。')).toBeVisible();
+  });
 });

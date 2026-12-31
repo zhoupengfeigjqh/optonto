@@ -186,7 +186,7 @@ export default function ConceptRelationTable({ ontologyId, activeTab }: Props) {
     if (derived && dataIndex !== 'link_attr') return render ? render(val) : (val || '-');
     if (!editing && !isNew) return render ? render(val) : (val || '-');
 
-    if (dataIndex === 'name') return <Input size="small" placeholder="如 DraftOrderDisjointWithSubmittedOrder" value={editData.name || ''} onChange={e => setEditData(p => ({...p, name: e.target.value}))} className="bg-dark-bg border-dark-border text-text-primary" />;
+    if (dataIndex === 'name') return <Input size="small" placeholder="如 disjointWithSubmittedOrder" value={editData.name || ''} onChange={e => setEditData(p => ({...p, name: e.target.value}))} className="bg-dark-bg border-dark-border text-text-primary" />;
     if (dataIndex === 'title') return <Input size="small" value={editData.title || ''} onChange={e => setEditData(p => ({...p, title: e.target.value}))} className="bg-dark-bg border-dark-border text-text-primary" />;
     if (dataIndex === 'source') return <Select size="small" placeholder="选择" options={conceptOptions} value={editData.source} onChange={v => setEditData(p => ({...p, source: v, source_attr: undefined}))} style={{width:"100%"}} popupClassName="!bg-dark-card" />;
     if (dataIndex === 'target') return <Select size="small" placeholder="选择" options={conceptOptions} value={editData.target} onChange={v => setEditData(p => ({...p, target: v, target_attr: undefined}))} style={{width:"100%"}} popupClassName="!bg-dark-card" />;

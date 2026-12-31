@@ -118,7 +118,8 @@ def final_axioms(derived: dict, answer: dict) -> list[dict]:
 
 def build_questions(*, questions: list[dict], atoms: list[dict], terms: dict, derived: dict,
                     tests_data: dict | None, themis_check: dict | None,
-                    coverage_result: dict | None, answer: dict, claro_lang="zh") -> list[dict]:
+                    coverage_result: dict | None, answer: dict, claro_lang="zh",
+                    exclusions: list[dict] | None = None) -> list[dict]:
     """逐题生成结构化结论（前端、历史、报告共用同一份结果）。"""
     atoms_by_q = defaultdict(list)
     for atom in atoms or []:
@@ -261,6 +262,12 @@ def build_questions(*, questions: list[dict], atoms: list[dict], terms: dict, de
                 "confirmed": confirmed, "written": written_flag, "verified": verified,
             },
             "verification_scope": "；".join(verified_scope_parts),
+            "exclusions": [
+                {"signature": item.get("signature"), "axiom_id": item.get("axiom_id"),
+                 "text": item.get("text", ""), "reason": item.get("reason", "")}
+                for item in exclusions or []
+                if qid in (item.get("sources") or [])
+            ],
         })
     return output
 
@@ -272,7 +279,8 @@ def _sha256(text: str) -> str:
 def build_provenance(*, ctx, derived: dict, question_items: list[dict],
                      coverage_result: dict, checks: list[dict],
                      corrections: list[dict], final_files: dict[str, str],
-                     delivery: dict, status: str) -> dict:
+                     delivery: dict, status: str, conflict: dict | None = None,
+                     exclusions: list[dict] | None = None, actions: list[dict] | None = None) -> dict:
     tested = []
     for item in question_items:
         for test in (item.get("effective_tests") or {}).get("tests") or []:
@@ -291,6 +299,9 @@ def build_provenance(*, ctx, derived: dict, question_items: list[dict],
         "provider": ctx.provider, "model": ctx.model,
         "created_at": ctx.started_at,
         "parent_run_id": ctx.parent_run_id,
+        "conflict": conflict,
+        "exclusions": exclusions or [],
+        "actions": actions or [],
         "changes": derived.get("changes") or [],
         "questions": [
             {"id": q["id"], "text": q["text"], "fingerprint": q["fingerprint"],
@@ -337,7 +348,10 @@ def build_report_markdown(*, run_id: str, status: str, delivery: dict | None,
                           provider: str, model: str, mode: str, base_uri: str,
                           aux: dict | None, started_at: str = "", finished_at: str = "",
                           scope_note: str = "",
-                          coverage_diagnostics: dict | None = None) -> str:
+                          coverage_diagnostics: dict | None = None,
+                          conflict: dict | None = None, exclusions: list[dict] | None = None,
+                          actions: list[dict] | None = None,
+                          revision: dict | None = None) -> str:
     lines = ["# AI 初稿报告", ""]
     lines.append(f"- 任务：`{run_id}`")
     lines.append(f"- 状态：{status}")
@@ -471,42 +485,101 @@ def build_report_markdown(*, run_id: str, status: str, delivery: dict | None,
         duration = f"，耗时 {stage.get('duration_ms')} ms" if stage.get("duration_ms") is not None else ""
         lines.append(f"- {contract.STAGE_LABELS.get(stage.get('key'), stage.get('key'))}：{stage.get('status')}{reused}{duration} — {stage.get('detail', '')}")
     lines.append("")
-    lines.append("## 未决问题与下一步")
-    unresolved = []
-    for q in question_items:
-        for item in q.get("pending_items") or []:
-            unresolved.append(f"{q['id']}：{item}")
-        if (q.get("coverage") or {}).get("state") in ("partial", "missing"):
-            unresolved.append(f"{q['id']}：{(q.get('coverage') or {}).get('summary', '')}")
-        if (q.get("effective_tests") or {}).get("state") == "failed":
-            unresolved.append(f"{q['id']}：{(q.get('effective_tests') or {}).get('summary', '')}")
-    latest_by_tool = {row.get("tool"): row for row in checks or [] if row.get("tool")}
-    for tool in contract.VALIDATION_ORDER:
-        row = latest_by_tool.get(tool)
-        if tool not in contract.MANDATORY_TOOLS and row and row.get("kind") == "fail":
-            unresolved.append(f"{contract.TOOL_LABELS.get(tool, tool)}未通过：{row.get('summary', '')}")
-    if unresolved:
-        lines.extend(f"- {item}" for item in unresolved)
+    if conflict is not None:
+        lines.append("## 冲突定位")
+        complete_text = "完整" if conflict.get("complete") else "未完成或降级"
+        lines.append(f"- 冲突类型：{conflict.get('code', '')}；完整度：{complete_text}")
+        if conflict.get("detail"):
+            lines.append(f"- 说明：{conflict['detail']}")
+        for row in conflict.get("candidates") or []:
+            warning = ""
+            if row.get("locked") or row.get("origin") in contract.LOCKED_ORIGINS:
+                warning = "（用户确认/原文强制，排除前请确认）"
+            lines.append(f"- 单条候选：{row.get('text', '')}{warning}")
+        for group in conflict.get("groups") or []:
+            lines.append(f"- 冲突集 {group.get('group_id', '')}：")
+            for row in group.get("axioms") or []:
+                lines.append(f"  - {row.get('text', '')}")
+        lines.append("")
+    lines.append("## 事后修改记录")
+    if revision and revision.get("kind") == "exclusions":
+        lines.append(f"- 本次为确定性排除修订：复用任务 `{revision.get('source_run_id', '')}`，未调用模型。")
+    if exclusions:
+        for item in exclusions:
+            applied = "已应用（命中）" if item.get("applied") else "未命中（未应用）"
+            note = f"；说明：{item.get('note')}" if item.get("note") else ""
+            reason = contract.EXCLUSION_REASON_LABELS.get(item.get("reason"), item.get("reason", ""))
+            lines.append(
+                f"- {item.get('text', '')}（来源：{item.get('source_run_id', '') or '—'}；"
+                f"原因：{reason}{note}；{applied}）")
     else:
-        lines.append("- 无未决项。")
+        lines.append("无人工排除。")
+    lines.append("")
+    lines.append("## 未决问题与下一步")
+    legacy_mode = actions is None
+    if not legacy_mode:
+        for action in actions or []:
+            lines.append(f"- {action.get('title', '')}：{action.get('detail', '')}")
+        if not actions:
+            lines.append("- 无未决项。")
+    else:
+        unresolved = []
+        for q in question_items:
+            for item in q.get("pending_items") or []:
+                unresolved.append(f"{q['id']}：{item}")
+            if (q.get("coverage") or {}).get("state") in ("partial", "missing"):
+                unresolved.append(f"{q['id']}：{(q.get('coverage') or {}).get('summary', '')}")
+            if (q.get("effective_tests") or {}).get("state") == "failed":
+                unresolved.append(f"{q['id']}：{(q.get('effective_tests') or {}).get('summary', '')}")
+        latest_by_tool = {row.get("tool"): row for row in checks or [] if row.get("tool")}
+        for tool in contract.VALIDATION_ORDER:
+            row = latest_by_tool.get(tool)
+            if tool not in contract.MANDATORY_TOOLS and row and row.get("kind") == "fail":
+                unresolved.append(f"{contract.TOOL_LABELS.get(tool, tool)}未通过：{row.get('summary', '')}")
+        lines.extend(f"- {item}" for item in unresolved) if unresolved else lines.append("- 无未决项。")
+    lines.append("")
+    lines.append("## 诊断信息")
+    diagnostics = []
+    if not legacy_mode:
+        for q in question_items:
+            if (q.get("coverage") or {}).get("state") in ("partial", "missing"):
+                diagnostics.append(f"{q['id']}：{(q.get('coverage') or {}).get('summary', '')}")
+            if (q.get("effective_tests") or {}).get("state") == "failed":
+                diagnostics.append(f"{q['id']}：{(q.get('effective_tests') or {}).get('summary', '')}")
+        latest_by_tool = {row.get("tool"): row for row in checks or [] if row.get("tool")}
+        for tool in contract.VALIDATION_ORDER:
+            row = latest_by_tool.get(tool)
+            if tool not in contract.MANDATORY_TOOLS and row and row.get("kind") == "fail":
+                diagnostics.append(f"{contract.TOOL_LABELS.get(tool, tool)}未通过：{row.get('summary', '')}")
     discarded = (derived or {}).get("discarded") or []
     if discarded:
         counts = {}
         for row in discarded:
             reason = str(row.get("reason") or "unknown")
             counts[reason] = counts.get(reason, 0) + 1
-        lines.append(f"- 已丢弃未通过校验的公理/澄清：{len(discarded)} 条（"
-                     + "、".join(f"{reason} {count} 条" for reason, count in sorted(counts.items()))
-                     + "），明细见 axiom.json")
+        discarded_line = (
+            f"已丢弃未通过校验的公理/澄清：{len(discarded)} 条（"
+            + "、".join(f"{reason} {count} 条" for reason, count in sorted(counts.items()))
+            + "），明细见 axiom.json")
+        if legacy_mode:
+            lines.append(f"- {discarded_line}")
+        else:
+            diagnostics.append(discarded_line)
     repair = (derived or {}).get("repair") or {}
     if repair.get("triggered"):
         reason_counts = repair.get("reasons") or {}
         reason_text = "、".join(f"{reason} {count} 项" for reason, count in sorted(reason_counts.items()))
-        line = (f"- 公理修复：触发 {repair.get('initial_issues', 0)} 项（{reason_text}）"
+        line = (f"公理修复：触发 {repair.get('initial_issues', 0)} 项（{reason_text}）"
                 f"→ 重试 {repair.get('rounds', 0)} 轮后剩余 {repair.get('remaining_issues', 0)} 项")
         if repair.get("fallback"):
             line += "（修复调用失败，已回退到上一版结果）"
-        lines.append(line)
-    lines.append("- 下一步：在结果页核对待确认项；修改后点击「应用修改并生成新稿」创建独立新稿，旧稿与依据保留；复制摘要到人机定稿前请复核。")
+        if legacy_mode:
+            lines.append(f"- {line}")
+        else:
+            diagnostics.append(line)
+    if diagnostics:
+        lines.extend(f"- {line}" for line in diagnostics)
+    else:
+        lines.append("- 无诊断项。")
     lines.append("")
     return "\n".join(lines) + "\n"

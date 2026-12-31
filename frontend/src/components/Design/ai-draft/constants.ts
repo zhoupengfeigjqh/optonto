@@ -181,3 +181,20 @@ export const QUESTION_AXES: { key: string; label: string; off: string }[] = [
   { key: 'written', label: '已写入', off: '未写入' },
   { key: 'verified', label: '已验证', off: '未验证' },
 ];
+
+/** 事后修改（人工排除）原因与限额（与 ai-draft/contract.py 同源同值）。 */
+export type ExclusionReason = 'business_changed' | 'wrong_source' | 'modeling_error' | 'other';
+
+export const EXCLUSION_REASONS: { key: ExclusionReason; label: string }[] = [
+  { key: 'business_changed', label: '业务已变更' },
+  { key: 'wrong_source', label: '依据有误' },
+  { key: 'modeling_error', label: '建模错误' },
+  { key: 'other', label: '其他' },
+];
+export const EXCLUSION_REASON_LABELS: Record<string, string> = Object.fromEntries(
+  EXCLUSION_REASONS.map((item) => [item.key, item.label]),
+);
+export const MAX_EXCLUSIONS = 20;
+export const MAX_EXCLUSION_NOTE = 500;
+export const LOCKED_ORIGINS = ['user_question', 'user_confirmed'];
+export const LOCKED_WARNING = '该约束来自用户确认/原文强制要求，排除后新稿不再写入';

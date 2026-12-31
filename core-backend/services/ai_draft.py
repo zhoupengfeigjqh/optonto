@@ -17,7 +17,8 @@ from errors import (
 )
 from repositories import fs_store as fs
 from services import (
-    ai_draft_queue as queue, draft_engine_client as engine_client,
+    ai_draft_queue as queue, ai_draft_revisions as revisions,
+    draft_engine_client as engine_client,
     draft_inputs, draft_model, draft_store as store,
 )
 from services.ai_draft_views import (  # noqa: F401  (对外统一由本模块暴露)
@@ -129,13 +130,17 @@ def _bind_reviews(parent, submitted, inherited):
 
 def _request_fingerprint(oid: str, input_fingerprint: str, *, provider: str, mode: str,
                          options: dict, claro_lang: str, base_uri: str, parent_run_id,
-                         decisions: list[dict]) -> str:
+                         decisions: list[dict], exclusions: list[dict] | None = None) -> str:
     canonical = {
         "ontology_id": oid, "input_fingerprint": input_fingerprint,
         "provider": provider, "mode": mode, "options": options,
         "claro_lang": claro_lang,
         "base_uri": base_uri, "parent_run_id": parent_run_id,
         "decisions": sorted(decisions, key=lambda d: d["rule_id"]),
+        "exclusions": sorted(
+            ({"signature": item.get("signature"), "reason": item.get("reason"),
+              "note": item.get("note", "")} for item in exclusions or [] if isinstance(item, dict)),
+            key=lambda d: str(d.get("signature") or "")),
     }
     raw = json.dumps(canonical, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
@@ -147,12 +152,17 @@ def _request_fingerprint(oid: str, input_fingerprint: str, *, provider: str, mod
 def _persist_and_enqueue(oid: str, parsed: dict, *, provider: str, mode: str, options: dict,
                          claro_lang: str, base_uri: str, parent_run_id, rerun_of,
                          decisions: list[dict], idempotency_key: str, payload: dict,
-                         request_fingerprint: str, name=None) -> dict:
+                         request_fingerprint: str, name=None,
+                         exclusions: list[dict] | None = None) -> dict:
     run_id = uuid.uuid4().hex
     root = store.ensure_root(oid)
     created_at = store.now_iso()
     model_info = draft_model.public_model_config(provider)
     topic = parsed["questions"][0]["text"]
+    bound_exclusions = [
+        {**item, "source_run_id": item.get("source_run_id") or run_id}
+        for item in exclusions or [] if isinstance(item, dict)
+    ]
     request = {
         "run_id": run_id, "ontology_id": oid, "created_at": created_at,
         "timestamp": time.time(), "topic": topic,
@@ -168,7 +178,8 @@ def _persist_and_enqueue(oid: str, parsed: dict, *, provider: str, mode: str, op
         "aux": parsed.get("aux") or {}, "aux_info": parsed.get("aux_info") or {},
         "files": [{"category": f["category"], "filename": f["filename"], "size": f["size"]}
                   for f in parsed.get("stored_files") or parsed.get("files") or []],
-        "decisions": decisions, "source": parsed.get("source") or {},
+        "decisions": decisions, "exclusions": bound_exclusions,
+        "source": parsed.get("source") or {},
     }
     originals = parsed.get("originals")
     if originals is None:
@@ -234,6 +245,7 @@ def create_run(oid: str, payload: dict) -> dict:
     has_new_inputs = bool(payload.get("input_id") or payload.get("cqs_file") or (payload.get("cqs_text") or "").strip()
                           or payload.get("aux_files"))
     parent_request = None
+    parent_status = None
     if parent_run_id:
         if not store.valid_run_id(parent_run_id):
             raise UnprocessableError("父任务标识不正确")
@@ -245,6 +257,12 @@ def create_run(oid: str, payload: dict) -> dict:
         parent_request = store.read_request(oid, parent_run_id)
         if not parent_request:
             raise UnprocessableError("父任务缺少输入记录，无法生成修改稿")
+
+    exclusion_submission = revisions.prepare_submission(
+        raw=payload.get("exclusions"), parent_run_id=parent_run_id,
+        has_new_inputs=has_new_inputs, parent_snapshot=parent_status,
+        parent_request=parent_request)
+    exclusions = revisions.effective_exclusions(exclusion_submission["exclusions"])
 
     if decisions and (not parent_request or has_new_inputs):
         raise UnprocessableError("请基于原稿复核，修改问题后需重新生成")
@@ -293,13 +311,13 @@ def create_run(oid: str, payload: dict) -> dict:
     request_fingerprint = _request_fingerprint(
         oid, parsed["input_fingerprint"], provider=provider, mode=mode, options=options,
         claro_lang=claro_lang, base_uri=base_uri, parent_run_id=parent_run_id,
-        decisions=decisions)
+        decisions=decisions, exclusions=exclusions)
 
     result = _persist_and_enqueue(
         oid, parsed, provider=provider, mode=mode, options=options, claro_lang=claro_lang,
         base_uri=base_uri, parent_run_id=parent_run_id, rerun_of=None, decisions=decisions,
         idempotency_key=idempotency_key, payload=payload, request_fingerprint=request_fingerprint,
-        name=payload.get("name"))
+        name=payload.get("name"), exclusions=exclusions)
     return result
 
 
@@ -339,6 +357,7 @@ def rerun(oid: str, run_id: str, payload: dict | None = None) -> dict:
     claro_lang = contract.effective_claro_lang(request.get("claro_lang"))
     base_uri = request.get("base_uri") or draft_inputs.default_base_uri(oid)
     decisions = list(request.get("decisions") or [])
+    exclusions = revisions.effective_exclusions(request.get("exclusions") or [])
     parent_run_id = request.get("parent_run_id")
     idempotency_key = str(payload.get("idempotency_key") or "").strip()[:128]
     parsed = {
@@ -358,7 +377,7 @@ def rerun(oid: str, run_id: str, payload: dict | None = None) -> dict:
     request_fingerprint = _request_fingerprint(
         oid, parsed["input_fingerprint"], provider=provider, mode=mode, options=options,
         claro_lang=claro_lang, base_uri=base_uri, parent_run_id=parent_run_id,
-        decisions=decisions)
+        decisions=decisions, exclusions=exclusions)
     parent_name = store.display_draft_name(
         request.get("name"), request.get("topic"), request.get("created_at"), run_id)
     inherited_name = f"{parent_name} · 修改稿"[:store.DRAFT_NAME_MAX]
@@ -366,7 +385,7 @@ def rerun(oid: str, run_id: str, payload: dict | None = None) -> dict:
         oid, parsed, provider=provider, mode=mode, options=options, claro_lang=claro_lang,
         base_uri=base_uri, parent_run_id=parent_run_id, rerun_of=run_id, decisions=decisions,
         idempotency_key=idempotency_key, payload={}, request_fingerprint=request_fingerprint,
-        name=inherited_name)
+        name=inherited_name, exclusions=exclusions)
     return result
 
 

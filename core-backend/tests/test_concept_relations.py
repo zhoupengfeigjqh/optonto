@@ -73,7 +73,7 @@ class TestSubClassDerivation(unittest.TestCase):
         rows = cr.derived_sub_class_rows(_data())
         self.assertEqual([(r.source, r.target) for r in rows], [("PurchaseOrder", "Document"), ("SalesOrder", "Document")])
         first = rows[0]
-        self.assertEqual(first.name, "PurchaseOrderSubClassOfDocument")
+        self.assertEqual(first.name, "subClassOfDocument")
         self.assertEqual(first.title, "是一种")
         self.assertEqual(first.relation_type, "SubClassOf")
         self.assertEqual(first.source_attr, "")
@@ -82,7 +82,7 @@ class TestSubClassDerivation(unittest.TestCase):
     def test_锚点合并关联概念属性(self) -> None:
         data = _data()
         data.concept_relations.append(ConceptRelationItem(
-            name="PurchaseOrderSubClassOfDocument", relation_type="SubClassOf",
+            name="subClassOfDocument", relation_type="SubClassOf",
             source="PurchaseOrder", target="Document",
             source_attr="poId", target_attr="docNo",
         ))
@@ -95,7 +95,7 @@ class TestSubClassDerivation(unittest.TestCase):
     def test_父概念清空后锚点被剪枝(self) -> None:
         data = _data()
         data.concept_relations.append(ConceptRelationItem(
-            name="PurchaseOrderSubClassOfDocument", relation_type="SubClassOf",
+            name="subClassOfDocument", relation_type="SubClassOf",
             source="PurchaseOrder", target="Document",
         ))
         data.concepts[1].sub_class_of = None
@@ -120,11 +120,11 @@ class TestHydrate(unittest.TestCase):
         data = _data()
         data.concept_relations.extend([
             ConceptRelationItem(
-                name="DraftOrderDisjointWithPurchaseOrder", relation_type="DisjointWith",
+                name="disjointWithPurchaseOrder", relation_type="DisjointWith",
                 source="DraftOrder", target="PurchaseOrder",
             ),
             ConceptRelationItem(
-                name="GhostEquivalentClassDraftOrder", relation_type="EquivalentClass",
+                name="equivalentClassDraftOrder", relation_type="EquivalentClass",
                 source="Ghost", target="DraftOrder",
             ),
         ])
@@ -138,17 +138,17 @@ class TestCascades(unittest.TestCase):
     def test_改名同步引用与派生名(self) -> None:
         data = _data()
         data.concept_relations.append(ConceptRelationItem(
-            name="PurchaseOrderSubClassOfDocument", relation_type="SubClassOf",
+            name="subClassOfDocument", relation_type="SubClassOf",
             source="PurchaseOrder", target="Document", source_attr="poId", target_attr="docNo",
         ))
         cr.rename_concept_references(data, "PurchaseOrder", "Order")
-        self.assertEqual(data.concept_relations[0].name, "OrderSubClassOfDocument")
+        self.assertEqual(data.concept_relations[0].name, "subClassOfDocument")
         self.assertEqual(data.concept_relations[0].source, "Order")
 
     def test_删概念清理引用(self) -> None:
         data = _data()
         data.concept_relations.append(ConceptRelationItem(
-            name="DraftOrderDisjointWithPurchaseOrder", relation_type="DisjointWith",
+            name="disjointWithPurchaseOrder", relation_type="DisjointWith",
             source="DraftOrder", target="PurchaseOrder",
         ))
         cr.remove_concept_references(data, "PurchaseOrder")
@@ -161,7 +161,7 @@ class TestValidateConceptRelation(unittest.TestCase):
     def test_合法等价关系通过(self) -> None:
         validate_concept_relation(
             ConceptRelationItem(
-                name="DraftOrderEquivalentClassPurchaseOrder", relation_type="EquivalentClass",
+                name="equivalentClassPurchaseOrder", relation_type="EquivalentClass",
                 source="DraftOrder", target="PurchaseOrder",
             ),
             _data(),
@@ -209,13 +209,13 @@ class TestValidateConceptRelation(unittest.TestCase):
     def test_反向重复拒绝(self) -> None:
         data = _data()
         data.concept_relations.append(ConceptRelationItem(
-            name="DraftOrderDisjointWithPurchaseOrder", relation_type="DisjointWith",
+            name="disjointWithPurchaseOrder", relation_type="DisjointWith",
             source="DraftOrder", target="PurchaseOrder",
         ))
         with self.assertRaises(InvalidInputError):
             validate_concept_relation(
                 ConceptRelationItem(
-                    name="PurchaseOrderDisjointWithDraftOrder", relation_type="DisjointWith",
+                    name="disjointWithPurchaseOrder", relation_type="DisjointWith",
                     source="PurchaseOrder", target="DraftOrder",
                 ),
                 data,

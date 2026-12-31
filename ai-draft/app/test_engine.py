@@ -583,3 +583,388 @@ def test_input_keeps_historical_question_ids(env):
     saved = json.loads(ctx.ws.read_text("cqs.json"))
     assert saved["questions"] == questions
     assert ctx.stats["cq_count"] == 2 and not ctx.client.calls
+
+
+def _conflict_hermit(xml, expectations=None, timeout=None):
+    if "someValuesFrom" in xml:
+        return tools.check("hermit_consistency", "fail", "inconsistent", "HermiT 检查未通过：本体逻辑不一致")
+    return tools.check("hermit_consistency", "pass", "passed", "通过")
+
+
+def test_conflict_locating_marks_candidate_and_actions(env, monkeypatch):
+    recorder = ToolRecorder()
+    recorder.patch(monkeypatch, {"hermit_consistency": _conflict_hermit})
+    ws, _client = _start(env, _happy_handlers(), run_id="parent-1", payload=_payload(run_id="parent-1"))
+    status = ws.read_status()
+    assert status["conflict"] and status["conflict"]["complete"] is True
+    candidate = status["conflict"]["candidates"][0]
+    assert "产生" in candidate["text"]
+    assert candidate["locked"] is True and candidate["origin"] == "user_question"
+    assert any(a["kind"] == "exclude_axiom" and candidate["signature"] in a["signatures"]
+               for a in status["actions"])
+    assert status["delivery_status"] == "not_compliant"
+    assert ws.exists("conflict.json")
+
+
+def test_no_conflict_fields_are_null_or_empty(env, monkeypatch):
+    recorder = ToolRecorder()
+    recorder.patch(monkeypatch)
+    ws, _client = _start(env, _happy_handlers())
+    status = ws.read_status()
+    assert status["conflict"] is None
+    assert status["exclusions"] == [] and status["actions"] == [] and status["revision"] is None
+
+
+def test_deterministic_exclusion_revision_zero_model_and_applied(env, monkeypatch):
+    recorder = ToolRecorder()
+    recorder.patch(monkeypatch, {"hermit_consistency": _conflict_hermit})
+    parent_ws, _ = _start(env, _happy_handlers(), run_id="parent-1", payload=_payload(run_id="parent-1"))
+    parent_status = parent_ws.read_status()
+    candidate = parent_status["conflict"]["candidates"][0]
+    reuse = {name: parent_ws.read_text(name) for name in main.REUSE_FILES if parent_ws.exists(name)}
+    child_id = "child-1"
+    child_ws = Workspace(child_id)
+    for name, content in reuse.items():
+        child_ws.write_text(name, content)
+    exclusions = [{
+        "signature": candidate["signature"], "axiom_id": candidate.get("axiom_id"),
+        "kind": candidate.get("kind"), "text": candidate.get("text"),
+        "sources": candidate.get("sources") or [], "locked": candidate.get("locked"),
+        "origin": candidate.get("origin"), "reason": "business_changed", "note": "业务取消来源",
+        "source_run_id": child_id,
+    }]
+    monkeypatch.setattr(tools, "hermit_consistency",
+                        lambda xml, expectations=None, timeout=None:
+                        tools.check("hermit_consistency", "pass", "passed", "通过"))
+    payload = _payload(run_id=child_id, parent_run_id="parent-1",
+                       reuse={"source_run_id": "parent-1", "files": reuse},
+                       exclusions=exclusions,
+                       revision={"kind": "exclusions", "source_run_id": "parent-1"})
+    client = FakeClient({})
+    ws, client = _start(env, {}, run_id=child_id, payload=payload, workspace=child_ws, client=client)
+    status = ws.read_status()
+    assert client.calls == []
+    assert status["status"] == "succeeded"
+    assert status["revision"] == {"kind": "exclusions", "source_run_id": "parent-1"}
+    assert status["conflict"] is None
+    assert status["exclusions"][0]["signature"] == candidate["signature"]
+    assert status["exclusions"][0]["applied"] is True and status["exclusions"][0]["source_run_id"] == child_id
+    answer = ws.read_json("answer.json")
+    assert answer["relations"] == []
+    assert "someValuesFrom" not in ws.read_text("draft.owl")
+    provenance = ws.read_json("provenance.json")
+    assert {"conflict", "exclusions", "actions"} <= set(provenance)
+    record = provenance["exclusions"][0]
+    assert {"signature", "text", "sources", "reason", "note", "source_run_id", "applied"} <= set(record)
+    assert record["reason"] == "business_changed" and record["note"] == "业务取消来源"
+    assert record["source_run_id"] == child_id and record["applied"] is True
+    assert "操作人" not in json.dumps(provenance, ensure_ascii=False)
+    md = ws.read_text("report.md")
+    assert "## 事后修改记录" in md and "## 诊断信息" in md and "## 未决问题与下一步" in md
+    assert "确定性排除修订" in md and "业务已变更" in md and "已应用（命中）" in md
+    assert "## 冲突定位" not in md and "操作人" not in md
+
+
+def test_no_conflict_fields_are_null_or_empty_keeps_provenance_and_report_sections(env, monkeypatch):
+    recorder = ToolRecorder()
+    recorder.patch(monkeypatch)
+    ws, _client = _start(env, _happy_handlers(), run_id="baseline-provenance")
+    status = ws.read_status()
+    provenance = ws.read_json("provenance.json")
+    assert {"conflict", "exclusions", "actions"} <= set(provenance)
+    assert provenance["conflict"] is None and provenance["exclusions"] == []
+    assert provenance["actions"] == status["actions"]
+    assert "操作人" not in json.dumps(provenance, ensure_ascii=False)
+    md = ws.read_text("report.md")
+    assert "## 自动修正记录" in md and "## 阶段执行情况" in md
+    assert "## 事后修改记录" in md and "无人工排除。" in md
+    assert "## 冲突定位" not in md and "操作人" not in md
+
+
+def test_deterministic_revision_missing_reuse_fails_without_model(env):
+    payload = _payload(run_id="bad-1", parent_run_id="parent-1", reuse={},
+                       exclusions=[{"signature": "deadbeef00000000", "reason": "wrong_source", "note": ""}],
+                       revision={"kind": "exclusions", "source_run_id": "parent-1"})
+    client = FakeClient({})
+    ws, client = _start(env, {}, run_id="bad-1", payload=payload, client=client)
+    status = ws.read_status()
+    assert status["status"] == "failed"
+    assert status["error"]["code"] == "invalid_revision"
+    assert client.calls == []
+
+
+def test_deterministic_revision_missing_one_reuse_artifact_fails_without_model(env, monkeypatch):
+    ToolRecorder().patch(monkeypatch)
+    parent_ws, _ = _start(env, _happy_handlers(), run_id="reuse-parent")
+    reuse = {name: parent_ws.read_text(name) for name in main.REUSE_FILES if parent_ws.exists(name)}
+    child_id = "reuse-child"
+    child_ws = Workspace(child_id)
+    for name, content in reuse.items():
+        if name != "answer.json":
+            child_ws.write_text(name, content)
+    payload = _payload(run_id=child_id, parent_run_id="reuse-parent",
+                       reuse={"source_run_id": "reuse-parent", "files": reuse},
+                       exclusions=[{"signature": "deadbeef00000000", "reason": "wrong_source", "note": ""}],
+                       revision={"kind": "exclusions", "source_run_id": "reuse-parent"})
+    client = FakeClient({})
+    ws, client = _start(env, {}, run_id=child_id, payload=payload, workspace=child_ws, client=client)
+    status = ws.read_status()
+    assert status["status"] == "failed"
+    assert status["error"]["code"] == "invalid_revision"
+    assert client.calls == []
+
+
+@pytest.mark.parametrize("mode", ["syntax_check", "tbox_guard", "tool_unavailable"])
+def test_other_check_failures_do_not_locate_conflict(env, monkeypatch, mode):
+    recorder = ToolRecorder()
+    if mode == "syntax_check":
+        recorder.patch(monkeypatch, {"syntax_check": lambda xml, ttl: tools.check(
+            "syntax_check", "fail", "syntax_error", "XML 无法解析")})
+    elif mode == "tbox_guard":
+        recorder.patch(monkeypatch, {"tbox_guard": lambda xml, ttl: tools.check(
+            "tbox_guard", "fail", "axiom_not_allowed", "TBox 闸门未通过")})
+    else:
+        recorder.patch(monkeypatch, {"hermit_consistency": lambda xml, expectations=None, timeout=None:
+                                     tools.check("hermit_consistency", "error", "tool_unavailable", "HermiT 不可用")})
+    ws, _client = _start(env, _happy_handlers(), run_id=f"other-{mode}")
+    status = ws.read_status()
+    assert status["conflict"] is None
+    assert not ws.exists("conflict.json")
+    assert not any(e.get("type") == "conflict.started" for e in _events(ws))
+    assert status["delivery_status"] != "passed_auto"
+
+
+def test_validate_phase_conflict_does_not_locate_until_final_recheck(env, monkeypatch):
+    monkeypatch.setattr(config, "LOOP_ROUNDS", 1)
+    state = {"calls": 0}
+
+    def hermit(xml, expectations=None, timeout=None):
+        state["calls"] += 1
+        if state["calls"] <= 2:
+            return tools.check("hermit_consistency", "fail", "inconsistent",
+                               "HermiT 检查未通过：本体逻辑不一致")
+        return tools.check("hermit_consistency", "pass", "passed", "通过")
+
+    ToolRecorder().patch(monkeypatch, {"hermit_consistency": hermit})
+    ws, _client = _start(env, _happy_handlers(), run_id="validate-conflict")
+    status = ws.read_status()
+    assert status["status"] == "succeeded"
+    # validate 阶段 HermiT 两次未通过（loop + verify）未触发定位；发布前复检通过后不写 conflict
+    assert state["calls"] == 3
+    assert status["conflict"] is None and not ws.exists("conflict.json")
+    assert not any(e.get("type") == "conflict.started" for e in _events(ws))
+
+
+def test_conflict_locating_only_triggered_by_final_recheck(env, monkeypatch):
+    from app import exclusions
+    monkeypatch.setattr(config, "LOOP_ROUNDS", 1)
+    state = {"calls": 0}
+
+    def hermit(xml, expectations=None, timeout=None):
+        state["calls"] += 1
+        if state["calls"] <= 1:
+            return tools.check("hermit_consistency", "pass", "passed", "通过")
+        return _conflict_hermit(xml)
+
+    ToolRecorder().patch(monkeypatch, {"hermit_consistency": hermit})
+    ws, _client = _start(env, _happy_handlers(), run_id="final-conflict")
+    status = ws.read_status()
+    assert status["status"] == "succeeded"
+    conflict = status["conflict"]
+    assert conflict and conflict["complete"] is True and len(conflict["candidates"]) == 1
+    answer = ws.read_json("answer.json")
+    assert conflict["candidates"][0]["signature"] == exclusions.signature_of("relation", answer["relations"][0])
+    assert ws.exists("conflict.json")
+    started = [e for e in _events(ws) if e.get("type") == "conflict.started"]
+    assert len(started) == 1 and started[0]["stage"] == "package"
+    assert state["calls"] == 3  # validate loop + 发布前复检 + 1 次单条反事实探测
+
+
+def test_conflict_budget_exhausted_keeps_delivery_unchanged(env, monkeypatch):
+    ToolRecorder().patch(monkeypatch, {"hermit_consistency": _conflict_hermit})
+    base_ws, _ = _start(env, _happy_handlers(), run_id="budget-base")
+    base = base_ws.read_status()
+    assert base["conflict"]["complete"] is True
+    monkeypatch.setattr(config, "CONFLICT_BUDGET_S", 0)
+    ws, _ = _start(env, _happy_handlers(), run_id="budget-zero")
+    status = ws.read_status()
+    assert status["status"] == base["status"] == "succeeded"
+    conflict = status["conflict"]
+    assert conflict["complete"] is False
+    assert conflict["candidates"] == [] and conflict["groups"] == []
+    assert "预算" in conflict["detail"]
+    for key in ("delivery_status", "flags", "conclusion", "downloadable"):
+        assert status[key] == base[key], key
+
+
+def test_exclusions_apply_on_model_path_when_revision_is_none(env, monkeypatch):
+    from app import exclusions
+    ToolRecorder().patch(monkeypatch)
+    first_ws, _ = _start(env, _happy_handlers(), run_id="model-base")
+    relation = first_ws.read_json("answer.json")["relations"][0]
+    signature = exclusions.signature_of("relation", relation)
+    records = [{
+        "signature": signature, "axiom_id": relation.get("axiom_id"), "kind": "object_property",
+        "text": "订单 产生 排产任务", "sources": relation.get("sources") or [],
+        "locked": relation.get("locked"), "origin": relation.get("origin"),
+        "reason": "business_changed", "note": "业务已变更", "source_run_id": "model-base",
+    }, {
+        "signature": "0123456789abcdef", "axiom_id": "ax-old", "kind": "relation",
+        "text": "旧约束", "sources": ["CQ1"], "locked": False, "origin": "ai_inferred",
+        "reason": "other", "note": "未再出现", "source_run_id": "model-base",
+    }]
+    client = FakeClient(_happy_handlers())
+    ws, client = _start(env, _happy_handlers(), run_id="model-child",
+                        payload=_payload(run_id="model-child", parent_run_id="model-base",
+                                         exclusions=records, revision=None),
+                        client=client)
+    status = ws.read_status()
+    assert status["status"] == "succeeded"
+    assert status["revision"] is None
+    assert status["conflict"] is None
+    assert "AxiomGeneration" in client.calls
+    assert ws.read_json("answer.json")["relations"] == []
+    assert "someValuesFrom" not in ws.read_text("draft.owl")
+    applied = {row["signature"]: row["applied"] for row in status["exclusions"]}
+    assert applied == {signature: True, "0123456789abcdef": False}
+    provenance_applied = {
+        row["signature"]: row["applied"]
+        for row in ws.read_json("provenance.json")["exclusions"]
+    }
+    assert provenance_applied == applied
+    assert "未命中（未应用）" in ws.read_text("report.md")
+
+
+def _two_question_handlers():
+    handlers = _happy_handlers()
+    handlers["CQAtomization"] = lambda user, agent: {
+        "atoms": [{"text": ("每张订单必须至少产生一个排产任务吗？"
+                            if json.loads(user).get("cq_id") == "CQ1"
+                            else "每张订单必须至少包含一个排产任务吗？"),
+                   "claRO": "42", "question_type": "domain"}],
+    }
+    handlers["TermExtraction"] = {
+        "candidates": [
+            {"name": "订单", "kind": "class", "from": "CQ1_a"},
+            {"name": "排产任务", "kind": "class", "from": "CQ2_a"},
+            {"name": "产生", "kind": "object_property", "from": "CQ1_a"},
+            {"name": "包含", "kind": "object_property", "from": "CQ2_a"},
+        ],
+        "named_mentions": [],
+    }
+    handlers["TermIdentification"] = {
+        "terms": [
+            {"name": "订单", "kind": "class", "from": "CQ1_a"},
+            {"name": "排产任务", "kind": "class", "from": "CQ2_a"},
+            {"name": "产生", "kind": "object_property", "from": "CQ1_a",
+             "domain": "订单", "range": "排产任务"},
+            {"name": "包含", "kind": "object_property", "from": "CQ2_a",
+             "domain": "订单", "range": "排产任务"},
+        ],
+        "dropped": [],
+    }
+    handlers["TermRefinement"] = {
+        "classes": [
+            {"local_name": "Order", "label": "订单", "aliases": ["订单"],
+             "sources": ["CQ1_a", "CQ2_a"]},
+            {"local_name": "ScheduleTask", "label": "排产任务", "aliases": ["排产任务"],
+             "sources": ["CQ1_a", "CQ2_a"]},
+        ],
+        "object_properties": [
+            {"local_name": "produces", "label": "产生", "domain": "Order",
+             "range": "ScheduleTask", "sources": ["CQ1_a"], "description": ""},
+            {"local_name": "contains", "label": "包含", "domain": "Order",
+             "range": "ScheduleTask", "sources": ["CQ2_a"], "description": ""},
+        ],
+        "data_properties": [], "merges": [], "pruned": [],
+    }
+    handlers["AxiomGeneration"] = {
+        "axioms": [
+            {"kind": "object_property", "subject": "Order", "predicate": "produces",
+             "object": "ScheduleTask", "sources": ["CQ1_a"], "rationale": "原题明确要求"},
+            {"kind": "object_property", "subject": "Order", "predicate": "contains",
+             "object": "ScheduleTask", "sources": ["CQ2_a"], "rationale": "原题明确要求"},
+        ],
+        "candidates": [], "clarifications": [],
+    }
+    handlers["TestGeneration"] = {
+        "tests": [
+            {"question_id": "CQ1", "covers": "CQ1_a",
+             "expression": "Order produces min 1 ScheduleTask", "rationale": "最低数量"},
+            {"question_id": "CQ2", "covers": "CQ2_a",
+             "expression": "Order contains min 1 ScheduleTask", "rationale": "最低数量"},
+        ],
+    }
+    return handlers
+
+
+def _exclusion_record(entry, reason, note, source_run_id):
+    keys = ("signature", "axiom_id", "kind", "text", "sources", "locked", "origin")
+    return {**{key: entry.get(key) for key in keys}, "reason": reason,
+            "note": note, "source_run_id": source_run_id}
+
+
+def test_residual_conflict_is_relocated_in_new_draft_and_converges(env, monkeypatch):
+    from app import exclusions
+    ToolRecorder().patch(monkeypatch, {"hermit_consistency": _conflict_hermit})
+    handlers = _two_question_handlers()
+    questions = [_question(QUESTION), {**_question("每张订单必须至少包含一个排产任务"), "id": "CQ2"}]
+    parent_ws, _ = _start(env, handlers, run_id="multi-parent",
+                          payload=_payload(run_id="multi-parent", questions=questions))
+    parent = parent_ws.read_status()
+    conflict = parent["conflict"]
+    assert conflict and conflict["complete"] is True and conflict["candidates"] == []
+    assert len(conflict["groups"]) == 1
+    excluded = conflict["groups"][0]["axioms"][0]
+    parent_group_sigs = {row["signature"] for row in conflict["groups"][0]["axioms"]}
+
+    child_id = "multi-child"
+    reuse = {name: parent_ws.read_text(name) for name in main.REUSE_FILES if parent_ws.exists(name)}
+    child_ws = Workspace(child_id)
+    for name, content in reuse.items():
+        child_ws.write_text(name, content)
+    child_payload = _payload(
+        run_id=child_id, parent_run_id="multi-parent", questions=questions,
+        reuse={"source_run_id": "multi-parent", "files": reuse},
+        exclusions=[_exclusion_record(excluded, "business_changed", "业务取消", child_id)],
+        revision={"kind": "exclusions", "source_run_id": "multi-parent"})
+    client = FakeClient({})
+    ws, client = _start(env, {}, run_id=child_id, payload=child_payload,
+                        workspace=child_ws, client=client)
+    child = ws.read_status()
+    assert client.calls == []
+    assert child["status"] == "succeeded"
+    assert child["revision"] == {"kind": "exclusions", "source_run_id": "multi-parent"}
+    assert child["exclusions"][0]["applied"] is True
+    child_answer = ws.read_json("answer.json")
+    assert len(child_answer["relations"]) == 1
+    child_conflict = child["conflict"]
+    assert child_conflict and child_conflict["complete"] is True
+    child_sigs = {row["signature"] for row in child_conflict["candidates"]}
+    assert child_sigs == {exclusions.signature_of("relation", child_answer["relations"][0])}
+    assert child_sigs.isdisjoint(parent_group_sigs)
+
+    resolved = child_conflict["candidates"][0]
+    grand_id = "multi-grand"
+    grand_reuse = {name: ws.read_text(name) for name in main.REUSE_FILES if ws.exists(name)}
+    grand_ws = Workspace(grand_id)
+    for name, content in grand_reuse.items():
+        grand_ws.write_text(name, content)
+    grand_payload = _payload(
+        run_id=grand_id, parent_run_id=child_id, questions=questions,
+        reuse={"source_run_id": child_id, "files": grand_reuse},
+        exclusions=[_exclusion_record(excluded, "business_changed", "业务取消", grand_id),
+                    _exclusion_record(resolved, "wrong_source", "", grand_id)],
+        revision={"kind": "exclusions", "source_run_id": child_id})
+    grand_client = FakeClient({})
+    grand_ws, grand_client = _start(env, {}, run_id=grand_id, payload=grand_payload,
+                                    workspace=grand_ws, client=grand_client)
+    grand = grand_ws.read_status()
+    assert grand_client.calls == []
+    assert grand["status"] == "succeeded"
+    assert grand["conflict"] is None
+    assert grand["revision"] == {"kind": "exclusions", "source_run_id": child_id}
+    assert all(row["applied"] is True for row in grand["exclusions"])
+    assert grand_ws.read_json("answer.json")["relations"] == []
+    assert "someValuesFrom" not in grand_ws.read_text("draft.owl")
+

@@ -512,3 +512,92 @@ def test_check_with_corrections_error_guards_and_stage_tool_error(tmp_path, monk
     asyncio.run(workflow.stage_validate(ctx))
     stage = next(s for s in ctx.ws.read_status()["stages"] if s["key"] == "validate")
     assert "工具不可用：" in stage["detail"] and "OOPS!" in stage["detail"]
+
+
+def _exclusion_sig(kind, item):
+    from app import exclusions
+    return exclusions.signature_of(kind, item)
+
+
+def test_exclusions_filter_model_answer_and_correction_paths():
+    from app import exclusions
+    from app.answer import normalize_answer
+    terms = {
+        "classes": [{"local_name": "A", "label": "A"}, {"local_name": "B", "label": "B"}],
+        "object_properties": [{"local_name": "p", "label": "p", "domain": "A", "range": "B"}],
+        "data_properties": [],
+    }
+    relation = {"subject": "A", "subject_label": "A", "predicate": "p", "predicate_label": "p",
+                "object": "B", "object_label": "B", "cardinality": "required", "max_cardinality": None}
+    signature = exclusions.signature_of("relation", relation)
+    derived = {"axioms": [{**relation, "axiom_id": "ax-1", "kind": "object_property",
+                           "sources": ["Q1"], "question_ids": ["Q1"],
+                           "origin": "ai_inferred", "locked": False}], "rules": []}
+    answer = normalize_answer(None, terms, derived, [], exclusions=[{"signature": signature}])
+    assert answer["relations"] == []
+
+    restriction = {"subject": "A", "predicate": "p", "object": "B",
+                   "property_kind": "object_property", "operator": "some", "value": None}
+    rest_sig = _exclusion_sig("restriction", restriction)
+    current = {"classes": [{"local_name": "A", "label": "A", "aliases": [], "comment": "", "sources": []},
+                           {"local_name": "B", "label": "B", "aliases": [], "comment": "", "sources": []}],
+               "object_properties": [{"local_name": "p", "label": "p", "aliases": [],
+                                      "domain": "A", "range": "B", "rationale": "", "sources": []}],
+               "data_properties": [], "subclasses": [], "relations": [], "disjoints": [],
+               "equivalents": [], "subproperties": [], "inverses": [], "characteristics": [],
+               "restrictions": []}
+    raw = {"restrictions": [{"subject": "A", "predicate": "p", "object": "B",
+                             "operator": "some", "sources": []}]}
+    candidate = normalize_correction(raw, terms, current, [], exclusions=[{"signature": rest_sig}])
+    assert candidate["restrictions"] == []
+
+
+def test_exclusions_in_derive_axioms_records_matched_and_marks_rule_excluded():
+    from app import axioms, exclusions
+    question = {"id": "Q1", "text": "每张订单必须至少产生一个排产任务",
+                "fingerprint": contract.question_fingerprint("每张订单必须至少产生一个排产任务")}
+    atom = {"id": "Q1_a", "cq_id": "Q1", "text": question["text"], "question_type": "domain"}
+    terms = {
+        "classes": [
+            {"local_name": "Order", "label": "订单", "aliases": ["订单"], "sources": ["Q1_a"], "question_ids": ["Q1"]},
+            {"local_name": "Task", "label": "排产任务", "aliases": ["排产任务"], "sources": ["Q1_a"], "question_ids": ["Q1"]},
+        ],
+        "object_properties": [
+            {"local_name": "produces", "label": "产生", "aliases": ["产生"], "domain": "Order",
+             "range": "Task", "sources": ["Q1_a"], "question_ids": ["Q1"]},
+        ],
+        "data_properties": [],
+    }
+    raw = {"axioms": [{"kind": "object_property", "subject": "Order", "predicate": "produces",
+                       "object": "Task", "sources": ["Q1_a"]}], "clarifications": []}
+    baseline = axioms.derive_axioms(raw, terms, [atom], [question])
+    assert baseline["axioms"]
+    relation = next(a for a in baseline["axioms"] if a["kind"] == "object_property")
+    signature = exclusions.signature_of_axiom(relation)
+    filtered = axioms.derive_axioms(raw, terms, [atom], [question], exclusions=[{"signature": signature}])
+    assert all(exclusions.signature_of_axiom(a) != signature for a in filtered["axioms"])
+    assert signature in filtered["exclusion_notes"]["matched"]
+    assert filtered["exclusion_notes"]["unmatched"] == []
+
+
+def test_correction_restoring_excluded_axiom_is_filtered(tmp_path):
+    from app import exclusions
+    ws, ctx = _ctx(tmp_path, "correction-exclusion")
+    signature = exclusions.signature_of("restriction", {
+        "subject": "Order", "predicate": "produces", "object": "SchedTask",
+        "property_kind": "object_property", "operator": "some", "value": None})
+    ctx.exclusions = [{"signature": signature, "reason": "business_changed", "note": ""}]
+    ctx.client.chat_json = AsyncMock(return_value={
+        "classes": [{"local_name": "Order", "comment": "修正注释"}],
+        "restrictions": [{"subject": "Order", "predicate": "produces",
+                          "object": "SchedTask", "operator": "some", "sources": ["Q1"]}],
+    })
+    failing = {"tool": "oops_scan", "code": "oops_pitfalls", "summary": "未通过", "detail": "", "data": {}}
+    candidate = asyncio.run(workflow.correct_answer(
+        ctx, failing, 1, 1, _answer(), {"axioms": []}, _terms()))
+    assert candidate is not None
+    assert candidate["restrictions"] == []
+    assert all(exclusions.signature_of("restriction", row) != signature
+               for row in candidate["restrictions"])
+    assert next(c for c in candidate["classes"] if c["local_name"] == "Order")["comment"] == "修正注释"
+

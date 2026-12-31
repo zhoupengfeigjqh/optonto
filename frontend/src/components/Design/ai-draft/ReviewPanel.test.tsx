@@ -203,7 +203,7 @@ describe('ReviewPanel 规则确认与重新生成', () => {
         choice: 'optional',
         supplement: '',
       },
-    ]);
+    ], []);
     await vi.waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(false));
     expect(screen.getByRole('button', { name: '复制摘要' })).toBeEnabled();
     expect(screen.getByRole('button', { name: '生成新稿' })).toBeDisabled();
@@ -244,7 +244,7 @@ describe('ReviewPanel 规则确认与重新生成', () => {
         choice: 'confirm',
         supplement: '可换用其他设备',
       },
-    ]);
+    ], []);
 
     await user.selectOptions(select, 'deny');
     expect(screen.getByText('否认澄清项：不写入对应关系')).toBeVisible();
@@ -446,7 +446,7 @@ it('必须确认展示单多值答案，可选完善折叠，不要求用户回�
   expect(screen.queryByRole('radio', { name: '否认' })).toBeNull();
   await userEvent.click(screen.getByRole('radio', { name: '最多一种' }));
   await userEvent.click(screen.getByText('生成新稿'));
-  expect(onRevise).toHaveBeenCalledWith([expect.objectContaining({ choice: 'one' })]);
+  expect(onRevise).toHaveBeenCalledWith([expect.objectContaining({ choice: 'one' })], []);
 });
 
 it('开放澄清直接填写说明，不需要先确认是非', async () => {
@@ -465,5 +465,152 @@ it('开放澄清直接填写说明，不需要先确认是非', async () => {
   await userEvent.click(screen.getByText('生成新稿'));
   expect(onRevise).toHaveBeenCalledWith([
     expect.objectContaining({ choice: 'explain', supplement: '只可换用同类设备' }),
-  ]);
+  ], []);
+});
+
+const CONFLICT: NonNullable<Snapshot['conflict']> = {
+  code: 'inconsistent',
+  complete: true,
+  detail: '移除任一公理可解除冲突',
+  candidates: [
+    {
+      signature: 'sig-1',
+      text: '订单 ⊑ ∀产生.排产任务（至多一个）',
+      sources: ['CQ1'],
+      locked: true,
+      origin: 'user_question',
+    },
+    { signature: 'sig-2', text: '订单 ⊑ ∃产生.排产任务', sources: ['CQ1'], origin: 'ai_inferred' },
+  ],
+  groups: [],
+};
+
+describe('ReviewPanel 人工排除冲突公理', () => {
+  it('冲突卡片与 exclude_axiom 动作说明同源，缺失动作时本地降级', () => {
+    renderPanel({
+      snapshot: makeSnapshot({
+        conflict: CONFLICT,
+        actions: [
+          {
+            action_id: 'exclude_axiom',
+            kind: 'exclude_axiom',
+            title: '排除冲突公理并生成新稿',
+            detail: '同源说明：系统不会替用户选择。',
+          },
+        ],
+      }),
+    });
+    expect(screen.getByRole('region', { name: '冲突公理人工排除' })).toBeVisible();
+    expect(screen.getByText('同源说明：系统不会替用户选择。')).toBeVisible();
+    expect(screen.getByText('移除任一公理可解除冲突')).toBeVisible();
+  });
+
+  it('动作文案缺失时降级为本地说明', () => {
+    renderPanel({
+      snapshot: makeSnapshot({ conflict: CONFLICT, actions: [] }),
+    });
+    expect(screen.getByText('可勾选下方公理并填写原因；系统不会替用户选择。')).toBeVisible();
+  });
+
+  it('勾选公理→填写原因与说明→弹窗确认（含锁定警告）→取消不提交→确认回传载荷', async () => {
+    const user = userEvent.setup();
+    const { onRevise, onCopySummary, onDirtyChange } = renderPanel({
+      snapshot: makeSnapshot({
+        conflict: CONFLICT,
+        questions: [],
+        changes: [],
+        actions: [{ action_id: 'exclude_axiom', kind: 'exclude_axiom', detail: '同源说明' }],
+      }),
+    });
+    expect(screen.getByRole('button', { name: '生成新稿' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '复制摘要' })).toBeEnabled();
+    const checkbox = screen.getByLabelText('排除公理 订单 ⊑ ∀产生.排产任务（至多一个）');
+    const alertText = () =>
+      screen.getAllByRole('alert').map((node) => node.textContent || '').join(' ');
+    await user.click(checkbox);
+    expect(alertText()).toContain('请为已选公理选择排除原因');
+    expect(screen.getByRole('button', { name: '生成新稿' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '复制摘要' })).toBeDisabled();
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+
+    await user.selectOptions(screen.getByLabelText('排除原因：订单 ⊑ ∀产生.排产任务（至多一个）'), 'other');
+    expect(alertText()).toContain('排除原因为「其他」时请填写说明');
+    expect(screen.getByRole('button', { name: '生成新稿' })).toBeDisabled();
+    await user.type(
+      screen.getByLabelText('排除说明：订单 ⊑ ∀产生.排产任务（至多一个）'),
+      '保留评估',
+    );
+    expect(screen.getByText(/排除公理：订单 ⊑ ∀产生\.排产任务（至多一个）（其他；说明：保留评估）/)).toBeInTheDocument();
+    await user.click(screen.getByText(/生成新稿或撤销后可下载/));
+    expect(
+      screen.getByText('排除公理：订单 ⊑ ∀产生.排产任务（至多一个）（其他；说明：保留评估）'),
+    ).toBeVisible();
+
+    const revise = screen.getByRole('button', { name: '生成新稿' });
+    expect(revise).toBeEnabled();
+    await user.click(revise);
+    expect(onRevise).not.toHaveBeenCalled();
+    expect(await screen.findByText('确认排除冲突公理并生成新稿？')).toBeInTheDocument();
+    expect(screen.getAllByText('该约束来自用户确认/原文强制要求，排除后新稿不再写入').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText(/排除公理：订单 ⊑ ∀产生\.排产任务（至多一个）/).length).toBeGreaterThan(0);
+    await user.click(screen.getByRole('button', { name: /取\s*消/ }));
+    expect(onRevise).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: '生成新稿' }));
+    await user.click(await screen.findByRole('button', { name: '确认并生成新稿' }));
+    expect(onRevise).toHaveBeenCalledTimes(1);
+    expect(onRevise).toHaveBeenCalledWith([], [
+      { signature: 'sig-1', reason: 'other', note: '保留评估' },
+    ]);
+    await vi.waitFor(() =>
+      expect(screen.getByLabelText('排除公理 订单 ⊑ ∀产生.排产任务（至多一个）')).not.toBeChecked(),
+    );
+  });
+
+  it('撤销修改清空规则与排除草稿并恢复本稿/摘要按钮', async () => {
+    const user = userEvent.setup();
+    const { onRevise } = renderPanel({
+      snapshot: makeSnapshot({ conflict: CONFLICT, questions: [], changes: [] }),
+    });
+    await user.click(screen.getByLabelText('排除公理 订单 ⊑ ∃产生.排产任务'));
+    expect(screen.getByRole('button', { name: '生成新稿' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: '撤销修改' }));
+    expect(screen.queryByLabelText('排除原因：订单 ⊑ ∃产生.排产任务')).toBeNull();
+    expect(screen.getByRole('button', { name: '复制摘要' })).toBeEnabled();
+    expect(onRevise).not.toHaveBeenCalled();
+  });
+
+  it('提交失败保留排除草稿，不关闭前提示错误文案', async () => {
+    const user = userEvent.setup();
+    const onRevise = vi.fn().mockResolvedValue(false);
+    render(
+      <ReviewPanel
+        snapshot={makeSnapshot({ conflict: CONFLICT, questions: [], changes: [] })}
+        busy={false}
+        onRevise={onRevise}
+        onEditInput={vi.fn()}
+        onCopySummary={vi.fn()}
+      />,
+    );
+    await user.click(screen.getByLabelText('排除公理 订单 ⊑ ∃产生.排产任务'));
+    await user.selectOptions(screen.getByLabelText('排除原因：订单 ⊑ ∃产生.排产任务'), 'wrong_source');
+    await user.click(screen.getByRole('button', { name: '生成新稿' }));
+    await user.click(await screen.findByRole('button', { name: '确认并生成新稿' }));
+    expect(onRevise).toHaveBeenCalledWith([], [{ signature: 'sig-2', reason: 'wrong_source' }]);
+    expect(screen.getByLabelText('排除公理 订单 ⊑ ∃产生.排产任务')).toBeChecked();
+    expect(screen.getByRole('button', { name: '生成新稿' })).toBeEnabled();
+  });
+
+  it('仅改规则不弹排除确认框，并直接提交空排除数组', async () => {
+    const user = userEvent.setup();
+    const { onRevise } = renderPanel();
+    expect(screen.queryByRole('region', { name: '冲突公理人工排除' })).toBeNull();
+    await user.selectOptions(screen.getByLabelText('CQ1 每张订单是否必须产生排产任务？'), 'required');
+    await user.click(screen.getByRole('button', { name: '生成新稿' }));
+    expect(screen.queryByText('确认排除冲突公理并生成新稿？')).toBeNull();
+    expect(onRevise).toHaveBeenCalledWith(
+      expect.arrayContaining([expect.objectContaining({ rule_id: 'rule-card', choice: 'required' })]),
+      [],
+    );
+  });
 });

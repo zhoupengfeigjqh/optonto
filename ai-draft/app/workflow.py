@@ -93,6 +93,9 @@ async def _check_with_corrections(ctx: RunContext, tool: str, round_no: int, pha
 
 async def stage_validate(ctx: RunContext) -> None:
     ctx.begin_stage("validate")
+    ctx.check_revision_reuse()
+    deterministic_revision = (ctx.revision or {}).get("kind") == "exclusions"
+    allow_correction = not deterministic_revision
     ctx.checks = []
     working = {
         "questions": ctx.questions,
@@ -115,7 +118,7 @@ async def stage_validate(ctx: RunContext) -> None:
         loop_start = len(ctx.checks)
         for tool in contract.VALIDATION_ORDER:
             await _check_with_corrections(ctx, tool, round_no, "loop", working, corrections,
-                                          allow_correction=True, max_corrections=max_corrections)
+                                          allow_correction=allow_correction, max_corrections=max_corrections)
         # 对齐 MASEO 的 round_failed：本轮 loop 中只要出现过一次 fail（即使随后被修正），就做一次全量 verify。
         round_failed = any(c.get("kind") == "fail" for c in ctx.checks[loop_start:])
         if not round_failed:

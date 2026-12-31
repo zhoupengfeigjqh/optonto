@@ -75,6 +75,10 @@ class RunContext:
         self.parent_run_id = self.payload.get("parent_run_id")
         self.resume = bool(self.payload.get("resume"))
         self.reused_from = str((self.payload.get("reuse") or {}).get("source_run_id") or "")
+        self.exclusions = [dict(item) for item in (self.payload.get("exclusions") or [])
+                           if isinstance(item, dict) and item.get("signature")]
+        self.revision = (dict(self.payload["revision"])
+                         if isinstance(self.payload.get("revision"), dict) else None)
 
         existing = self.ws.read_status()
         self.stage_records: dict[str, dict] = {
@@ -103,8 +107,18 @@ class RunContext:
         # 不记录密钥或原始请求。状态恢复只接受相同模型和建模输入。
         values = [self.payload.get(k) for k in (
             "input_fingerprint", "questions", "aux", "decisions", "parent_run_id", "base_uri",
-            "provider", "model", "mode", "options", "claro_lang")]
+            "provider", "model", "mode", "options", "claro_lang", "exclusions", "revision")]
         return hashlib.sha256(json.dumps(values, sort_keys=True).encode()).hexdigest()
+
+    def check_revision_reuse(self) -> None:
+        """确定性排除修订必须复用父稿产物；缺少即显式失败，绝不回退到调用模型。"""
+        revision = self.revision or {}
+        if revision.get("kind") != "exclusions":
+            return
+        required = ("atoms.json", "cq_terms.json", "cq_identified_terms.json",
+                    "cq_refined_terms.json", "axiom.json", "answer.json", "tests.json")
+        if not self.reused_from or not all(self.ws.exists(name) for name in required):
+            raise StageError("invalid_revision", "确定性排除修订缺少复用产物或未启用复用，已停止（不调用模型）")
 
     def checkpoint(self, outputs: list[str]) -> None:
         hashes = self.ws.read_json("checkpoint.json") or {}

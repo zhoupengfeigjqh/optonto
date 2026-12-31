@@ -52,6 +52,7 @@ async def _form_payload(request: Request) -> dict:
             "claro_lang": data.get("claro_lang") or "",
             "parent_run_id": data.get("parent_run_id") or "",
             "decisions": data.get("decisions"),
+            "exclusions": data.get("exclusions"),
             "input_fingerprint": data.get("input_fingerprint") or "",
             "idempotency_key": data.get("idempotency_key")
             or request.headers.get("idempotency-key", ""),
@@ -99,6 +100,7 @@ async def _form_payload(request: Request) -> dict:
         "claro_lang": str(form.get("claro_lang") or ""),
         "parent_run_id": str(form.get("parent_run_id") or ""),
         "decisions": form.get("decisions") or "",
+        "exclusions": form.get("exclusions") or "",
         "input_fingerprint": str(form.get("input_fingerprint") or ""),
         "idempotency_key": _idempotency_key(form, request),
     }
