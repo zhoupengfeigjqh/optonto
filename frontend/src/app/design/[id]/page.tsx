@@ -210,7 +210,7 @@ function Workspace({ ontologyId }: { ontologyId: string }) {
                       ? 'text-accent-blue bg-accent-blue/5'
                       : 'text-text-muted hover:text-text-secondary'
                   }`}
-                  onClick={() => { navigateTo('requirements', 'requirements'); }}
+                  onClick={() => { navigateTo('requirements', 'requirements', { thread: null }); }}
                 >
                   <span>人机定稿</span>
                 </button>
@@ -220,7 +220,7 @@ function Workspace({ ontologyId }: { ontologyId: string }) {
                       ? 'text-accent-blue bg-accent-blue/5'
                       : 'text-text-muted hover:text-text-secondary'
                   }`}
-                  onClick={() => { navigateTo('requirements', 'requirement-summary'); }}
+                  onClick={() => { navigateTo('requirements', 'requirement-summary', { thread: null }); }}
                 >
                   <span>需求汇总</span>
                 </button>
@@ -230,7 +230,7 @@ function Workspace({ ontologyId }: { ontologyId: string }) {
                       ? 'text-accent-blue bg-accent-blue/5'
                       : 'text-text-muted hover:text-text-secondary'
                   }`}
-                  onClick={() => { navigateTo('requirements', 'deployment'); }}
+                  onClick={() => { navigateTo('requirements', 'deployment', { thread: null }); }}
                 >
                   <span>本体部署</span>
                 </button>

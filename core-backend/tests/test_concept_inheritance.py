@@ -380,6 +380,57 @@ class TestConceptViewApi(unittest.TestCase):
             with self.assertRaises(InvalidInputError):
                 asyncio.run(router.update_attributes(1, "采购单", payload))
 
+    def test_属性接口经HTTP请求体可保存(self) -> None:
+        """回归：body: Any 必须显式 Body(...)，否则 FastAPI 把 body 当必填查询参数 → 422 Field required。"""
+        from fastapi.testclient import TestClient
+
+        from main import app
+
+        router, data, names_patch = self._patch()
+        with names_patch, \
+                mock.patch.object(router, "load_ontology_data", lambda *_: data), \
+                mock.patch.object(router, "save_ontology_data", lambda *_: None):
+            client = TestClient(app, raise_server_exceptions=False)
+            # 对象载荷（spec 005，属性弹窗实际请求形态）
+            r = client.put(
+                "/api/ontologies/1/concepts/采购单/attributes",
+                json={
+                    "attributes": [{"name": "order_no", "type": "string"}],
+                    "attribute_restrictions": {"status": {"enum": ["草稿"]}},
+                },
+            )
+            self.assertEqual(r.status_code, 200, r.text)
+            self.assertEqual([a["name"] for a in r.json()], ["order_no"])
+            # 裸数组（历史形态）同样可用；无 status 属性保存不阻断
+            r2 = client.put(
+                "/api/ontologies/1/concepts/采购单/attributes",
+                json=[{"name": "remark", "type": "string"}],
+            )
+            self.assertEqual(r2.status_code, 200, r2.text)
+            concept = next(c for c in data.concepts if c.name == "采购单")
+            self.assertEqual([a.name for a in concept.attributes], ["remark"])
+
+    def test_创建与更新概念同样校验状态属性(self) -> None:
+        import asyncio
+
+        router, data, names_patch = self._patch()
+        bad_create = ConceptItem(
+            name="新概念",
+            attributes=[AttributeItem(name="status", type="number", constraint={"enum": [1]})],
+        )
+        bad_update = ConceptItem(
+            name="采购单",
+            attributes=[AttributeItem(name="status", type="number", constraint={"enum": [1]})],
+        )
+        with names_patch, \
+                mock.patch.object(router, "load_ontology_data", lambda *_: data), \
+                mock.patch.object(router, "save_ontology_data", lambda *_: None):
+            with self.assertRaises(InvalidInputError):
+                asyncio.run(router.create_concept(1, bad_create))
+            with self.assertRaises(InvalidInputError):
+                asyncio.run(router.update_concept(1, "采购单", bad_update))
+        self.assertEqual([c.name for c in data.concepts], ["单据", "采购单"])
+
 
 if __name__ == "__main__":
     unittest.main()

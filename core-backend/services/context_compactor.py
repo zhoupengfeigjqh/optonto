@@ -14,15 +14,16 @@
    摘要累积后的要素漂移。
 5. 任何失败（超时 / JSON 非法 / 保真校验不过 / 写盘异常）一律不推进 ``covered_until``，
    调用方退回窗口截断——不阻塞对话，也不丢内容。
+6. system 主体 token 估算不再固定缓存：``system_prompt_tokens`` 按线程 ``stage_state``
+   委托 ``stage_prompt.estimate_system_prompt_tokens`` 动态计算（阶段分片 + 阶段4A 目录），
+   引用/草稿/摘要由调用方分别计入。
 """
 
 import logging
 import re
 from datetime import datetime, timezone
-from functools import lru_cache
 
 from config import (
-    ANALYSIS_SYSTEM_PROMPT,
     CONTEXT_KEEP_ROUNDS,
     CONTEXT_KEEP_TOKENS,
     CONTEXT_MIN_KEEP_ROUNDS,
@@ -33,18 +34,22 @@ from config import (
     CONTEXT_SUMMARY_SYSTEM_PROMPT,
     CONTEXT_TRIGGER_ROUNDS,
     CONTEXT_TRIGGER_TOKENS,
-    GRILLING_PROMPT,
     LLM_MAX_TOKENS_SUMMARY,
     LLM_TIMEOUT_SUMMARY,
 )
 from llm_utils import llm_json
-from services import thread_store
-from services.function_catalog import common_functions_catalog_text
+from services import stage_prompt, stage_state, thread_store
+from services.message_rounds import (
+    is_deleted_message,
+    is_error_message,
+    is_usable_message,
+    round_count,
+    round_spans,
+)
 
 logger = logging.getLogger(__name__)
 
 # 现网会把 LLM 异常文本当作 assistant 内容落盘（历史数据里已存在），归档时必须剔除
-_ERROR_PREFIX = "[调用出错"
 _ARCHIVED_MARK = "…（该条过长，已截断发送；完整内容见对话记录）"
 
 _NUMBER_RE = re.compile(r"\d+(?:\.\d+)?%?")
@@ -73,11 +78,6 @@ def estimate_tokens(text: str) -> int:
     return cjk + (len(text) - cjk + 3) // 4
 
 
-def is_deleted_message(msg) -> bool:
-    """软删除标记：被删轮次保留数组占位，但不参与 prompt / 压缩 / 轮次计数。"""
-    return bool(isinstance(msg, dict) and msg.get("deleted_at"))
-
-
 def estimate_messages_tokens(messages: list[dict]) -> int:
     return sum(estimate_tokens(str(m.get("content") or "")) for m in messages
                if not is_deleted_message(m))
@@ -99,54 +99,19 @@ def truncate_to_tokens(text: str, max_tokens: int) -> str:
     return text[:lo]
 
 
-@lru_cache(maxsize=1)
-def _system_prompt_tokens() -> int:
-    """system 固定开销（按拷问模式开启的较坏情况估，宁可提前触发）。
+def system_prompt_tokens(thread: dict, *, grilling: bool = True) -> int:
+    """按线程当前阶段估算 system 主体 token（不含引用/草稿/摘要，由调用方分别计入）。
 
-    运行期还会把公共函数清单注入阶段4A（``{common_functions_catalog}``），
-    这里按同一口径计入，避免固定开销被低估、压缩时机晚于实际。
+    阶段切换后估算自动更新：阶段片段随 ``stage_state.current_stage`` 变化，
+    阶段4A 计入公共函数目录，拷问模式按较坏情况默认开启。
     """
-    return (estimate_tokens(ANALYSIS_SYSTEM_PROMPT)
-            + estimate_tokens(GRILLING_PROMPT)
-            + estimate_tokens(common_functions_catalog_text()))
+    state = thread.get("stage_state") if isinstance(thread.get("stage_state"), dict) else stage_state.initial_state()
+    return stage_prompt.estimate_system_prompt_tokens(state, grilling=grilling)
 
 
 # ─── 消息与轮次 ──────────────────────────────────────────────────────────────
 
-def is_error_message(msg: dict) -> bool:
-    return msg.get("role") == "assistant" and str(msg.get("content") or "").lstrip().startswith(_ERROR_PREFIX)
-
-
-def is_usable_message(msg: dict) -> bool:
-    """可进入 prompt / 归档原文的消息：未软删、非空、且不是历史遗留的报错占位。"""
-    if is_deleted_message(msg):
-        return False
-    if not str(msg.get("content") or "").strip():
-        return False
-    return not is_error_message(msg)
-
-
-def round_spans(messages: list[dict], start: int = 0) -> list[tuple[int, int]]:
-    """按 user 消息切轮，返回 [(起, 止)) 的绝对下标区间。
-
-    轮次按 user 消息计数（不按 user/assistant 成对）：历史数据里存在空 assistant 与
-    报错占位，成对计数会错位。止于下一条 user，因此末尾轮次自然包含尾部消息。
-    """
-    spans: list[tuple[int, int]] = []
-    cur: int | None = None
-    for i in range(start, len(messages)):
-        msg = messages[i]
-        if msg.get("role") == "user" and is_usable_message(msg):
-            if cur is not None:
-                spans.append((cur, i))
-            cur = i
-    if cur is not None:
-        spans.append((cur, len(messages)))
-    return spans
-
-
-def round_count(messages: list[dict], start: int = 0) -> int:
-    return len(round_spans(messages, start))
+# 轮次切分 / 可用消息判定复用 ``services.message_rounds``（与 thread_store.delete_round 同源）。
 
 
 def _context_of(thread: dict) -> tuple[int, str]:
@@ -178,7 +143,7 @@ def plan_compaction(thread: dict) -> dict | None:
     pending = messages[covered:]
     refs = (thread.get("ontology_refs") or {}).get("prompt_text") or ""
     draft_refs = (thread.get("draft_refs") or {}).get("prompt_text") or ""
-    system_tok = _system_prompt_tokens() + estimate_tokens(str(refs)) + estimate_tokens(str(draft_refs))
+    system_tok = system_prompt_tokens(thread) + estimate_tokens(str(refs)) + estimate_tokens(str(draft_refs))
     summary_tok = estimate_tokens(summary)
     total = system_tok + summary_tok + estimate_messages_tokens(pending)
 

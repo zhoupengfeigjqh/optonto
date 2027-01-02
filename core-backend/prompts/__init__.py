@@ -4,11 +4,20 @@ config.py 底部再导出本包全部常量，`from config import X` 与 `from p
 """
 
 from .analysis import (  # noqa: F401
-    ANALYSIS_SYSTEM_PROMPT,
+    ANALYSIS_STABLE_PROMPT,
     GRILLING_PROMPT,
     VALIDATION_SYSTEM_PROMPT,
     VALIDATION_PROMPT_TEMPLATE,
     TITLE_SUMMARIZE_PROMPT,
+)
+
+from .shared_rules import (  # noqa: F401
+    RULE_OBJECT_DIRECTION,
+    RULE_BEHAVIOR_PARAMS,
+    RULE_INHERITANCE_CHAIN,
+    RULE_CQ_COVERAGE,
+    SHARED_RULES,
+    compose_rules,
 )
 
 from .ontology_generate import (  # noqa: F401
@@ -38,7 +47,7 @@ from .context_summary import (  # noqa: F401
 )
 
 __all__ = [
-    "ANALYSIS_SYSTEM_PROMPT",
+    "ANALYSIS_STABLE_PROMPT",
     "GRILLING_PROMPT",
     "VALIDATION_SYSTEM_PROMPT",
     "VALIDATION_PROMPT_TEMPLATE",
@@ -54,4 +63,10 @@ __all__ = [
     "RULE_DESIGN_GENERATE_PROMPT",
     "CONTEXT_SUMMARY_SYSTEM_PROMPT",
     "CONTEXT_SUMMARY_PROMPT_TEMPLATE",
+    "RULE_OBJECT_DIRECTION",
+    "RULE_BEHAVIOR_PARAMS",
+    "RULE_INHERITANCE_CHAIN",
+    "RULE_CQ_COVERAGE",
+    "SHARED_RULES",
+    "compose_rules",
 ]

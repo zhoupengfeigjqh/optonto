@@ -133,7 +133,7 @@ def decorate_snapshot(oid: str, rid: str, status: dict) -> dict:
         path = store.run_dir(oid, rid) / name
         size = fs.file_size(path)
         if size is not None:
-            if name == "draft.ttl" and contract.delivery_downloadable(data.get("delivery_status") or ""):
+            if name == "draft.ttl":
                 try:
                     data["preview"] = draft_preview.preview(fs.read_text(path), data.get("questions") or [])
                 except Exception:
@@ -173,9 +173,7 @@ def history(oid: str) -> dict:
         "runs": entries,
         "models": draft_model.available(),
         "providers": draft_model.availability_status(),
-        "queue": queue.queue_snapshot(),
         "default_base_uri": draft_inputs.default_base_uri(oid),
-        "modes": [{"key": mode, "label": contract.MODE_LABELS[mode]} for mode in contract.MODES],
         "limits": {
             "max_questions": contract.MAX_QUESTIONS,
             "max_question_chars": contract.MAX_QUESTION_CHARS,
@@ -320,7 +318,7 @@ async def iter_events(oid: str, run_id: str, after: int = 0):
 def file_content(oid: str, run_id: str, filename: str) -> tuple[str, str]:
     snapshot = get_run(oid, run_id)
     allowed = (snapshot.get("artifact_status") or {}).get("allowed") or []
-    if filename not in allowed or filename not in contract.ARTIFACT_FILES:
+    if filename not in allowed:
         raise NotFoundError("文件不在允许下载清单内")
     path = store.run_dir(oid, run_id) / filename
     content = fs.read_text_if_exists(path)
@@ -377,6 +375,5 @@ def health(oid: str) -> dict:
         "model": model_status,
         "tools": tools,
         "queue": {**queue_info, "ready": engine_ok},
-        "offline_note": "六项本地检查均在断网环境执行，不向外部发送内容；仅模型调用会访问所选模型服务。",
     }
 

@@ -22,7 +22,7 @@ from services import (
     draft_inputs, draft_model, draft_store as store,
 )
 from services.ai_draft_views import (  # noqa: F401  (对外统一由本模块暴露)
-    FILE_KINDS, MEDIA_TYPES, _copy, _require_ontology, decorate_snapshot,
+    FILE_KINDS, MEDIA_TYPES, decorate_snapshot,
     download_zip, editable_input, file_content, archived_events, get_run, read_run_status, health,
     history, initial_snapshot, iter_events, precheck, preview_aux,
     stored_originals,
@@ -155,9 +155,9 @@ def _persist_and_enqueue(oid: str, parsed: dict, *, provider: str, mode: str, op
                          request_fingerprint: str, name=None,
                          exclusions: list[dict] | None = None) -> dict:
     run_id = uuid.uuid4().hex
+    model_info = draft_model.public_model_config(provider)
     root = store.ensure_root(oid)
     created_at = store.now_iso()
-    model_info = draft_model.public_model_config(provider)
     topic = parsed["questions"][0]["text"]
     bound_exclusions = [
         {**item, "source_run_id": item.get("source_run_id") or run_id}
@@ -229,7 +229,7 @@ def _find_duplicate_active(oid: str, request_fingerprint: str, rerun_of=None) ->
 
 
 def create_run(oid: str, payload: dict) -> dict:
-    _require_ontology(oid)
+    store.drafts_root(oid)
     provider = str(payload.get("provider") or "online").strip()
     if provider not in contract.PROVIDERS:
         raise UnprocessableError("模型提供方不支持，可选 online 或 ollama")
@@ -339,7 +339,7 @@ def _parent_originals(oid: str, parent_run_id: str) -> list[dict] | None:
 
 
 def rerun(oid: str, run_id: str, payload: dict | None = None) -> dict:
-    _require_ontology(oid)
+    store.drafts_root(oid)
     payload = payload or {}
     old_status = store.read_status(oid, run_id)
     if not old_status:
@@ -373,7 +373,6 @@ def rerun(oid: str, run_id: str, payload: dict | None = None) -> dict:
     parsed["originals"] = originals
     parsed["input_fingerprint"] = draft_inputs.compute_input_fingerprint(
         parsed["questions"], parsed.get("aux") or {}, base_uri)
-    draft_model.public_model_config(provider)
     request_fingerprint = _request_fingerprint(
         oid, parsed["input_fingerprint"], provider=provider, mode=mode, options=options,
         claro_lang=claro_lang, base_uri=base_uri, parent_run_id=parent_run_id,
@@ -390,7 +389,7 @@ def rerun(oid: str, run_id: str, payload: dict | None = None) -> dict:
 
 
 def cancel_run(oid: str, run_id: str) -> dict:
-    _require_ontology(oid)
+    store.drafts_root(oid)
     status = store.read_status(oid, run_id)
     if not status:
         raise NotFoundError("初稿任务不存在")
@@ -423,18 +422,15 @@ def cancel_run(oid: str, run_id: str) -> dict:
         # 引擎已落取消终态：由队列 worker 同步归档；若 worker 未在跑则直接落盘
         current = store.read_status(oid, run_id) or status
         if current.get("status") not in contract.TERMINAL_STATUSES and not queue.is_running(oid, run_id):
-            queue.finalize_local_cancel(oid, run_id, current)
+            queue.        finalize_local_cancel(oid, run_id, current)
         return get_run(oid, run_id)
-    snapshot = _copy(status)
-    snapshot["cancel_requested"] = True
-    snapshot["queue_position"] = None
-    return snapshot
+    return {**status, "cancel_requested": True, "queue_position": None}
 
 
 @store.with_read_root
 def rename_run(oid: str, run_id: str, raw_name) -> dict:
     """为已完成的草稿命名/重命名；运行中或旧版任务禁止改名（与删除保护同口径）。"""
-    _require_ontology(oid)
+    store.drafts_root(oid)
     if not store.valid_run_id(run_id):
         raise NotFoundError("初稿任务不存在")
     name = store.validate_draft_name(raw_name)
@@ -461,7 +457,7 @@ def rename_run(oid: str, run_id: str, raw_name) -> dict:
 
 
 def delete_run(oid: str, run_id: str) -> dict:
-    _require_ontology(oid)
+    store.drafts_root(oid)
     status = store.read_status(oid, run_id)
     if not status:
         raise NotFoundError("初稿任务不存在")

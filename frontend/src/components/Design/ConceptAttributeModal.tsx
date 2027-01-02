@@ -21,6 +21,19 @@ const patternInvalid = (p?: string) => {
   try { new RegExp(p); return false; } catch { return true; }
 };
 
+/**
+ * status 生命周期属性的非阻断提示（2027-01-02 调整：可选，未定义/未填枚举只提示不阻断保存）：
+ * 未定义 → 「该概念未定义 status（生命周期状态）属性」；存在但枚举为空 → 「…未填写枚举值」；
+ * 已定义且枚举非空（或继承自父概念）→ 无需提示，返回空串。
+ */
+function statusTipOf(own: Attribute[], inherited: InheritedAttribute[]): string {
+  const statusAttrs = own.filter(a => a.name.trim() === 'status');
+  if (statusAttrs.length) {
+    return (statusAttrs[0].constraint?.enum || []).length ? '' : 'status（生命周期状态）属性未填写枚举值';
+  }
+  return inherited.some(a => a.name === 'status') ? '' : '该概念未定义 status（生命周期状态）属性';
+}
+
 interface Props {
   open: boolean;
   concept: Concept | null;
@@ -95,6 +108,9 @@ export default function ConceptAttributeModal({ open, concept, parentAttrs, onto
 
   const handleDeleteAttribute = (idx: number) => setAttributes(attributes.filter((_, i) => i !== idx));
 
+  /** status 非阻断提示（未定义 / 未填枚举值时仅提示，不阻断保存） */
+  const statusTip = statusTipOf(attributes, inheritedRows);
+
   const handleSave = async () => {
     if (!concept) return;
     const names = attributes.map(a => a.name.trim());
@@ -106,12 +122,15 @@ export default function ConceptAttributeModal({ open, concept, parentAttrs, onto
       message.warning(`以下属性继承自父概念，不可重复声明（请直接在继承行收窄）：${collide.join('、')}`);
       return;
     }
-    // 生命周期状态属性（spec 003）：至多一个，且必须 string 类型 + 枚举非空（后端同样校验）
+    // 生命周期状态属性（spec 003 FR-004/FR-005 调整）：可选，未定义或未填枚举仅提示不阻断保存；
+    // 定义时至多一个且类型必须 string（后端同样校验）
     const statusAttrs = attributes.filter(a => a.name.trim() === 'status');
     if (statusAttrs.length > 1) { message.warning('只能有一个 status（生命周期状态）属性'); return; }
-    if (statusAttrs.length === 1) {
-      if (statusAttrs[0].type !== 'string') { message.warning('status（生命周期状态）属性的类型必须是 string'); return; }
-      if (!(statusAttrs[0].constraint?.enum || []).length) { message.warning('status（生命周期状态）属性必须填写枚举值（生命周期状态集合）'); return; }
+    if (statusAttrs.length === 1 && statusAttrs[0].type !== 'string') {
+      message.warning('status（生命周期状态）属性的类型必须是 string'); return;
+    }
+    if (statusTip) {
+      message.warning(`${statusTip}，已继续保存；如需声明行为状态跃迁请补充`);
     }
     for (const a of attributes) {
       if (patternInvalid(a.constraint?.pattern)) { message.error(`属性「${a.name}」的匹配模式不是合法正则`); return; }
@@ -175,11 +194,11 @@ export default function ConceptAttributeModal({ open, concept, parentAttrs, onto
         </div>
       }
     >
-      <p className="text-text-muted text-xs mb-2">
-        每个概念应有一个 <span className="text-text-primary">name 为 status</span> 的生命周期状态属性：
-        类型固定 <span className="text-text-primary">string</span>，且必须填写枚举值（该对象的生命周期状态集合）。
-        写入行为的状态跃迁（源状态/目标状态）只能取该枚举内的值。
-      </p>
+      {statusTip && (
+        <div className="mb-2 rounded border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-300">
+          {statusTip}：如需声明行为状态跃迁，请补充（类型 string，并填写枚举值）。
+        </div>
+      )}
       {inheritedRows.length > 0 && (
         <p className="text-text-muted text-xs mb-2">
           灰色行为继承父概念 <span className="text-text-primary">{concept?.sub_class_of}</span> 的属性，只读；

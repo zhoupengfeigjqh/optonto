@@ -78,7 +78,9 @@ export default function FunctionTable({ ontologyId, activeTab }: Props) {
       try {
         const result = await getFunctionCode(ontologyId, editData.name);
         setCodeStr(result.content);
-      } catch { /* file may not exist yet */ }
+      } catch (e) {
+        message.error('读取代码失败: ' + errorMessage(e));
+      }
     }
   };
 
@@ -215,8 +217,6 @@ export default function FunctionTable({ ontologyId, activeTab }: Props) {
     if (dataIndex === 'description') return <Input size="small" value={editData.description || ''} onChange={setText('description')} className="bg-dark-bg border-dark-border text-text-primary" />;
     if (dataIndex === 'related_concepts') return <Select size="small" mode="multiple" placeholder="选" value={editData.related_concepts || []} onChange={related_concepts => setEditData(previous => ({ ...previous, related_concepts }))} options={conceptOptions} style={{width:'100%'}} popupClassName="!bg-dark-card" />;
     if (dataIndex === 'type') return <Select size="small" allowClear placeholder="选" value={editData.type || undefined} onChange={v => setEditData(p => ({...p, type: v || ''}))} options={FUNCTION_TYPE_OPTIONS} style={{width:'100%'}} popupClassName="!bg-dark-card" />;
-    if (dataIndex === 'params') return <Button size="small" icon={<CodeOutlined />} onClick={() => setParamsEditorOpen(true)}>编辑</Button>;
-    if (dataIndex === 'response') return <Button size="small" icon={<CodeOutlined />} onClick={() => setResponseEditorOpen(true)}>编辑</Button>;
     if (dataIndex === 'code') return <Button size="small" icon={<CodeOutlined />} onClick={openCodeEditor}>编辑</Button>;
     return render ? render(val) : (val || '-');
   };
@@ -255,7 +255,8 @@ export default function FunctionTable({ ontologyId, activeTab }: Props) {
       }) : '-';
     }},
     { title: '函数代码', dataIndex: 'code_file', key: 'code_file', width: 85, render: (v: string, r: FunctionRow) => {
-      if (isEditing(r) || isNewRow(r)) return renderCell(v, r, 'code');
+      if (isNewRow(r)) return <span className="text-xs text-text-muted">保存后编辑</span>;
+      if (isEditing(r)) return renderCell(v, r, 'code');
       const hasCode = r.origin === 'common' ? true : (r.code_file && r.code_file.length > 0);
       return <span className={`text-xs ${hasCode ? 'text-green-500' : 'text-text-muted'}`}>{hasCode ? '已编写' : '未编写'}</span>;
     }},

@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from repositories import fs_store  # noqa: E402
 from services import context_compactor as cc  # noqa: E402
-from services import thread_store  # noqa: E402
+from services import stage_prompt, stage_state, thread_store  # noqa: E402
 
 
 def make_thread(rounds: int, content: str = "测试消息") -> dict:
@@ -85,11 +85,25 @@ class RoundSplitTest(unittest.TestCase):
 class PlanCompactionTest(unittest.TestCase):
     def test_reference_snapshot_counts_toward_trigger(self):
         thread = make_thread(12)
-        budget = cc._system_prompt_tokens() + cc.estimate_messages_tokens(thread['messages']) + 10
+        budget = (stage_prompt.estimate_system_prompt_tokens(stage_state.initial_state(), grilling=True)
+                  + cc.estimate_messages_tokens(thread['messages']) + 10)
         with patch.object(cc, 'CONTEXT_TRIGGER_TOKENS', budget):
             self.assertIsNone(cc.plan_compaction(thread))
             thread['ontology_refs'] = {'prompt_text': '文' * 10}
             self.assertEqual(cc.plan_compaction(thread)['tokens_before'], budget)
+
+    def test_system_prompt_estimate_changes_with_stage_state(self):
+        thread_1b = make_thread(121)
+        thread_1b['stage_state'] = {**stage_state.initial_state(), 'current_stage': '阶段1B'}
+        thread_4a = make_thread(121)
+        thread_4a['stage_state'] = {**stage_state.initial_state(), 'current_stage': '阶段4A'}
+        with patch('services.function_catalog.common_functions_catalog_text',
+                   return_value='- catalog_entry ' * 20):
+            plan_1b = cc.plan_compaction(thread_1b)
+            plan_4a = cc.plan_compaction(thread_4a)
+        self.assertIsNotNone(plan_1b)
+        self.assertIsNotNone(plan_4a)
+        self.assertLess(plan_1b['tokens_before'], plan_4a['tokens_before'])
 
     def test_no_trigger_when_short(self):
         self.assertIsNone(cc.plan_compaction(make_thread(30)))
@@ -318,6 +332,7 @@ class ClearMessagesTest(unittest.TestCase):
                 "messages": [{"role": "user", "content": "hi"}],
                 "context": {"summary": "旧摘要", "covered_until": 1},
                 "digest": {"concepts": [{"name": "订单"}]},
+                "validate_result": {"result": "旧结论", "updated_at": "t"},
             }
             path = Path(tmp) / "场景" / "本体" / "versions" / "threads" / "t-clear" / ".data.json"
             fs_store.write_json(path, data)
@@ -328,6 +343,7 @@ class ClearMessagesTest(unittest.TestCase):
             self.assertEqual(saved["messages"], [])
             self.assertNotIn("context", saved)
             self.assertNotIn("digest", saved)
+            self.assertNotIn("validate_result", saved)
 
 
 if __name__ == "__main__":

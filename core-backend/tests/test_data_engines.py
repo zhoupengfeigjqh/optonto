@@ -144,7 +144,9 @@ class EngineApiCase(unittest.TestCase):
 
     def test_failed_or_incomplete_analysis_preserves_mappings(self):
         for result in ({"status": "error"}, {"status": "ok", "input_mapping": {}},
-                       {"status": "ok", "input_mapping": {"x": []}, "output_mapping": {}}):
+                       {"status": "ok", "input_mapping": {"x": []}, "output_mapping": {}},
+                       {"status": "ok", "input_mapping": {}, "output_mapping": {},
+                        "issues": [{"not": "string"}]}):
             with self.llm_patch(result):
                 r = self.client.post(f"{BASE}/order_engine/analyze-mapping")
             self.assertEqual(r.json()["status"], "error")

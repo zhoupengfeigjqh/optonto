@@ -181,6 +181,7 @@ describe('ComposeForm 预检与提交', () => {
     await user.type(screen.getByLabelText('业务问题'), '{Enter}第三行');
     await waitFor(() => expect(runPrecheck).toHaveBeenCalledTimes(2), { timeout: 2000 });
     expect(await screen.findByText(/超过上限 1 条/)).toBeVisible();
+    expect(screen.getByRole('button', { name: '生成 AI 初稿' })).toBeDisabled();
   });
 
   it('引擎、模型与本地工具状态提示及重新检测', async () => {

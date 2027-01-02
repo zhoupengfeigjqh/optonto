@@ -3,7 +3,7 @@
 import { useEffect, useState, useRef, useMemo, memo } from 'react';
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import * as echarts from 'echarts/core';
-import { TooltipComponent, TitleComponent } from 'echarts/components';
+import { TooltipComponent } from 'echarts/components';
 import { GraphChart } from 'echarts/charts';
 import { CanvasRenderer } from 'echarts/renderers';
 import { Spin, Empty, Modal, Tag, Button, Input, message } from 'antd';
@@ -24,9 +24,10 @@ import {
   DARK_TOOLTIP_SHELL,
   NODE_LABEL_STYLE,
   GRAPH_SERIES_BASE,
+  escapeHtml,
 } from './graph-chart-shared';
 
-echarts.use([TooltipComponent, TitleComponent, GraphChart, CanvasRenderer]);
+echarts.use([TooltipComponent, GraphChart, CanvasRenderer]);
 
 type GraphEvent = { dataType: 'node'; data: GraphNode } | { dataType: 'edge'; data: GraphEdge };
 
@@ -83,7 +84,7 @@ export default memo(function OntologyGraph({ ontologyId, active = true }: Props)
           return formatNodeTooltip(params.data);
         }
         if (params.dataType === 'edge') {
-          return `<div style="font-size:13px;color:#c084fc;font-weight:bold">${params.data.label?.formatter || ''}</div>`;
+          return `<div style="font-size:13px;color:#c084fc;font-weight:bold">${escapeHtml(params.data.label?.formatter || '')}</div>`;
         }
         return '';
       },
@@ -174,6 +175,10 @@ export default memo(function OntologyGraph({ ontologyId, active = true }: Props)
   if (!data) {
     return <Empty description="本体数据不可用"><Button onClick={reload}>重新加载本体</Button></Empty>;
   }
+
+  const relatedRelations = selectedConcept
+    ? data.object_relations.filter(r => r.source === selectedConcept.name || r.target === selectedConcept.name)
+    : [];
 
   return (
     <div className="flex flex-col h-full">
@@ -280,19 +285,15 @@ export default memo(function OntologyGraph({ ontologyId, active = true }: Props)
               <span className="text-text-muted text-sm">一阶关系：</span>
               {data ? (
                 <div className="mt-2 space-y-1">
-                  {data.object_relations
-                    .filter(r => r.source === selectedConcept.name || r.target === selectedConcept.name)
-                    .map((r, idx) => (
-                      <div key={idx} className="flex items-center gap-2 text-sm">
-                        <Tag color="purple">{r.title || r.name}</Tag>
-                        <span className="text-text-secondary">
-                          {r.source} → {r.target} ({r.cardinality})
-                        </span>
-                      </div>
-                    ))}
-                  {data.object_relations.filter(
-                    r => r.source === selectedConcept.name || r.target === selectedConcept.name
-                  ).length === 0 && (
+                  {relatedRelations.map((r, idx) => (
+                    <div key={idx} className="flex items-center gap-2 text-sm">
+                      <Tag color="purple">{r.title || r.name}</Tag>
+                      <span className="text-text-secondary">
+                        {r.source} → {r.target} ({r.cardinality})
+                      </span>
+                    </div>
+                  ))}
+                  {relatedRelations.length === 0 && (
                     <p className="text-text-muted text-sm">暂无直接关系</p>
                   )}
                 </div>

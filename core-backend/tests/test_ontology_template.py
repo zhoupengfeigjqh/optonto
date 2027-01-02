@@ -75,7 +75,9 @@ class TestOntologyTemplate(unittest.TestCase):
         for relation in self.data.object_relations:
             validators.validate_object_relation(relation, self.data)
         for relation in self.data.concept_relations:
-            validators.validate_concept_relation(relation, self.data, exclude_name=relation.name)
+            validators.validate_concept_relation(
+                relation, self.data, exclude_key=(relation.source, relation.name, relation.target)
+            )
         for function in self.data.functions:
             validators.validate_function_concepts(function, self.data)
         for rule in self.data.rules:

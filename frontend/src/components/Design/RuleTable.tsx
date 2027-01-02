@@ -66,6 +66,7 @@ export default function RuleTable({ ontologyId, activeTab }: Props) {
   const functionOptions = funcs.map(f => ({ label: functionLabel(f, f.name), value: f.name }));
 
   // 编辑态自动推导 data_supplements（关联函数声明的关联概念 → query 行为；用户可手工增减）
+  // 只在进入编辑或行为/关联函数变化时重算，用户手工增减后不得被自动推导重置
   useEffect(() => {
     if (!editingKey) return;
     const derived = deriveDataSupplements({
@@ -73,10 +74,8 @@ export default function RuleTable({ ontologyId, activeTab }: Props) {
       relatedFunctions: editData.related_functions || [],
       funcs, behaviors,
     });
-    const cur: string[] = editData.data_supplements || [];
-    if (cur.length === derived.length && cur.every((v, i) => v === derived[i])) return;
     setEditData(p => ({ ...p, data_supplements: derived }));
-  }, [editingKey, editData.behavior, editData.related_functions, editData.data_supplements, funcs, behaviors]);
+  }, [editingKey, editData.behavior, editData.related_functions, funcs, behaviors]);
 
   const emptyEdit = { name: '', title: '', description: '', position: '', behavior: '', related_functions: [], data_supplements: [], rule_design: null };
   const handleAdd = () => { setEditData({ ...emptyEdit }); setEditingKey('__new__'); goToRow(rules.length); };
@@ -135,7 +134,7 @@ export default function RuleTable({ ontologyId, activeTab }: Props) {
       name: record.name,
       title: record.title || '',
       description: (editing ? editData.description : record.description) || '',
-      behavior: record.behavior || '',
+      behavior: ((editing ? editData.behavior : record.behavior) || ''),
       position: record.position || '',
       functions: funcs
         .filter(f => relatedFunctions.includes(f.name))
@@ -184,7 +183,7 @@ export default function RuleTable({ ontologyId, activeTab }: Props) {
           <Select
             size="small"
             mode="multiple"
-            placeholder="自动推导，不可手工增减"
+            placeholder="按关联函数自动推导，可手工增减"
             value={editData.data_supplements || []}
             onChange={v => setEditData(p => ({...p, data_supplements: v}))}
             options={queryBehaviorOptions}

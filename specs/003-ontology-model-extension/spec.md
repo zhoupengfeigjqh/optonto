@@ -100,7 +100,7 @@
 **B. 概念生命周期状态**
 
 - **FR-003**: 概念 MUST 支持名为 `status` 的生命周期属性：其 `type` 恒为 `string`，状态枚举值 MUST 存放于该属性既有的 `constraint.enum`。
-- **FR-004**: 保存概念属性时，若存在 `status` 属性，则其 `type` MUST 为 `string` 且 `constraint.enum` MUST 非空；否则 MUST 返回 400（统一错误体）。
+- **FR-004**: 保存概念属性时，若存在 `status` 属性，则其 `type` MUST 为 `string`；否则 MUST 返回 400（统一错误体）。`constraint.enum` 为空不再阻断保存（2027-01-02 调整：未定义或未填枚举只提示、不阻断；声明行为状态跃迁时仍 MUST 非空，见 FR-007）。
 - **FR-005**: 本特性 MUST NOT 强制「每个概念都必须存在 status 属性」（存量 6 概念中 5 个无该属性，硬约束会使既有概念无法编辑）；前端 MAY 提示但不阻断保存。
 
 **C. 行为状态跃迁**

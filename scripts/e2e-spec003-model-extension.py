@@ -83,7 +83,7 @@ def main():
     s, d = req("PUT", f"{CORE}/ontologies/{oid}/concepts/PurchaseRecord/attributes", [
         {"name": "status", "type": "string"},
     ])
-    check("status 属性枚举为空 → 400", s == 400, (s, d))
+    check("status 属性枚举为空 → 200（仅提示不阻断，2027-01-02 调整）", s == 200, (s, d))
 
     s, d = req("PUT", f"{CORE}/ontologies/{oid}/concepts/PurchaseRecord/attributes", [
         {"name": "status", "type": "string", "constraint": {"enum": ["待入库", "已入库", "已取消"], "required": True}},

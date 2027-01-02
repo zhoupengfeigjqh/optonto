@@ -12,6 +12,7 @@ import {
   DARK_TOOLTIP_SHELL,
   NODE_LABEL_STYLE,
   GRAPH_SERIES_BASE,
+  escapeHtml,
 } from './graph-chart-shared';
 
 // ─── 常量 ────────────────────────────────────────────────────────────────
@@ -146,17 +147,17 @@ export function buildChartOption(graph: GraphData, conceptMap: Map<string, Conce
           const attrLabel = (k: string) =>
             conceptAttrs.find(a => a.name === k)?.title || k;
           let html = `<div style="font-size:13px;color:#e2e8f0;max-width:320px">`;
-          html += `<strong style="font-size:14px">${concept?.title || node.concept}</strong>`;
-          html += `<br/><span style="color:#64748b;font-size:11px">${node.concept}</span>`;
+          html += `<strong style="font-size:14px">${escapeHtml(concept?.title || node.concept)}</strong>`;
+          html += `<br/><span style="color:#64748b;font-size:11px">${escapeHtml(node.concept)}</span>`;
           for (const [k, v] of Object.entries(node.row)) {
             const val = typeof v === 'object' ? JSON.stringify(v) : String(v);
-            html += `<br/><span style="color:#94a3b8">${attrLabel(k)}: </span><span style="color:#e2e8f0">${val}</span>`;
+            html += `<br/><span style="color:#94a3b8">${escapeHtml(attrLabel(k))}: </span><span style="color:#e2e8f0">${escapeHtml(val)}</span>`;
           }
           html += '</div>';
           return html;
         }
         if (params.dataType === 'edge') {
-          return `<div style="font-size:13px;color:#c084fc;font-weight:bold">${params.data.label?.formatter || ''}</div>`;
+          return `<div style="font-size:13px;color:#c084fc;font-weight:bold">${escapeHtml(params.data.label?.formatter || '')}</div>`;
         }
         return '';
       },

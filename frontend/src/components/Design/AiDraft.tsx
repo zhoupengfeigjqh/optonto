@@ -23,7 +23,7 @@ import {
 } from './ai-draft/api';
 import { mergeEvent, subscribeRunEvents } from './ai-draft/sse';
 import { isActiveStatus } from './ai-draft/format';
-import { useRunActions } from './ai-draft/useRunActions';
+import { notifyRunCreated, useRunActions } from './ai-draft/useRunActions';
 import type { HealthResponse, HistoryResponse, RunEvent, Snapshot } from './ai-draft/types';
 import type { SseState } from './ai-draft/RunProgress';
 
@@ -295,10 +295,7 @@ export default function AiDraft({ ontologyId }: { ontologyId: string }) {
     setBusy(true);
     try {
       const created = await createRun(ontologyId, input);
-      if (created.duplicate) message.info('已打开正在处理的相同任务');
-      else if (created.queue_position && created.queue_position > 1)
-        message.success(`已加入队列（第 ${created.queue_position} 位）`);
-      else message.success('已提交生成任务');
+      notifyRunCreated(created, '已提交生成任务');
       await refreshHistory();
       selectRun(created.run_id);
     } finally {
@@ -337,7 +334,7 @@ export default function AiDraft({ ontologyId }: { ontologyId: string }) {
     try {
       await deleteRun(ontologyId, runId);
       recent.current.delete(runId);
-      message.success(`初稿已删除`);
+      message.success('初稿已删除');
       openCompose(null);
       const data = await refreshHistory();
       const next = data?.runs?.[0];
@@ -348,8 +345,6 @@ export default function AiDraft({ ontologyId }: { ontologyId: string }) {
       setBusy(false);
     }
   }
-
-  const activeRun = Boolean(snapshot && isActiveStatus(snapshot.status));
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-[#0b1017]">
@@ -447,7 +442,7 @@ export default function AiDraft({ ontologyId }: { ontologyId: string }) {
                 inputInfo={snapshot.input_summary ?? null}
                 events={events}
                 sseState={sseState}
-                activeRun={activeRun}
+                activeRun={snapshotActive}
                 busy={busy}
                 selectedStage={selectedStage}
                 rulesDirty={rulesDirty}

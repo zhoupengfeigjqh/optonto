@@ -514,7 +514,7 @@ describe('ReviewPanel 人工排除冲突公理', () => {
 
   it('勾选公理→填写原因与说明→弹窗确认（含锁定警告）→取消不提交→确认回传载荷', async () => {
     const user = userEvent.setup();
-    const { onRevise, onCopySummary, onDirtyChange } = renderPanel({
+    const { onRevise, onDirtyChange } = renderPanel({
       snapshot: makeSnapshot({
         conflict: CONFLICT,
         questions: [],

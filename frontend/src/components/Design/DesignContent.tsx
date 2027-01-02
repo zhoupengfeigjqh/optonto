@@ -48,10 +48,10 @@ export default function DesignContent({
         <AiDraft key={ontologyId} ontologyId={ontologyId} />
       )}
       {activeSection === 'requirements' && activeTab === 'requirements' && (
-        <ConversationManager activeTab={activeTab} initialThreadId={threadParam} ontologyId={ontologyId} scenarioName={scenarioName} ontologyName={ontologyName} />
+        <ConversationManager initialThreadId={threadParam} ontologyId={ontologyId} scenarioName={scenarioName} ontologyName={ontologyName} />
       )}
       {activeSection === 'requirements' && activeTab === 'requirement-summary' && (
-        <RequirementSummary ontologyId={ontologyId} activeTab={activeTab} scenarioName={scenarioName || ''} ontologyName={ontologyName || ''} />
+        <RequirementSummary scenarioName={scenarioName || ''} ontologyName={ontologyName || ''} />
       )}
       {activeSection === 'requirements' && activeTab === 'deployment' && (
         <OntologyDeployer ontologyId={ontologyId} activeTab={activeTab} hasVersion={hasVersion} onVersionChange={onVersionChange} />

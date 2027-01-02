@@ -1,9 +1,13 @@
 'use client';
 
 /** 历史初稿侧栏与健康状态徽章。 */
+import { useState } from 'react';
+import { Drawer, Input, Modal, message } from 'antd';
+import { errorMessage } from '@/lib/values';
 import { fmtDateTime, modeLabel, statusDotClass, statusShortLabel } from './format';
 import { Btn, ToneTag } from './ui';
-import { PROVIDER_LABELS } from './constants';
+import { PROVIDER_LABELS, DRAFT_NAME_MAX } from './constants';
+import { renameRun } from './api';
 import type { HealthResponse, HistoryResponse } from './types';
 
 interface HealthBadgesProps {
@@ -71,12 +75,6 @@ interface HistorySidebarProps {
   onSelect: (runId: string) => void;
   onRenamed?: () => void;
 }
-
-import { useState } from 'react';
-import { Drawer, Input, Modal, message } from 'antd';
-import { errorMessage } from '@/lib/values';
-import { renameRun } from './api';
-import { DRAFT_NAME_MAX } from './constants';
 
 export default function HistorySidebar({
   ontologyId,

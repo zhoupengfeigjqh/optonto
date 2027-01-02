@@ -14,7 +14,6 @@
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from urllib.parse import unquote
 
 from config import ONTOLOGY_DRAFT_REF_MAX_TOKENS
@@ -23,6 +22,7 @@ from repositories import fs_store as fs
 from services import draft_preview, draft_store as store
 from services.context_compactor import estimate_tokens
 from services.draft_contract import contract
+from services.ref_utils import clean_ref_text, now_iso
 
 SECTION_HEAD = "=== 本体草稿参考（参考建议，非硬约束）==="
 SECTION_TAIL = "=== 本体草稿参考结束 ==="
@@ -46,28 +46,12 @@ _RULES = (
 )
 
 
-def _clean(value) -> str:
-    """控制字符折叠为单个空格；其余可见字符原样保留（与 ontology_refs._clean 同口径）。"""
-    text = "" if value is None else str(value)
-    out: list[str] = []
-    prev_space = False
-    for ch in text:
-        if ch in "\r\n\t":
-            if not prev_space:
-                out.append(" ")
-                prev_space = True
-            continue
-        out.append(ch)
-        prev_space = ch == " "
-    return "".join(out).strip()
+_clean = clean_ref_text
+_now_iso = now_iso
 
 
 def _local(value) -> str:
     return unquote(_clean(value).rsplit("#", 1)[-1].rsplit("/", 1)[-1])
-
-
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
 
 
 def _draft_file(oid: str, run_id: str) -> tuple[str, str, str] | None:

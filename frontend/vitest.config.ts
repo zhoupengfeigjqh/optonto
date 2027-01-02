@@ -55,6 +55,8 @@ export default defineConfig({
         'src/components/Design/data-engine/TargetConfigModal.tsx',
         // markdown 的输出直接进 dangerouslySetInnerHTML，escapeHtml 是唯一注入防线
         'src/lib/markdown.ts',
+        // 2026-12-31 通用 SSE 解析（人机定稿对话与 AI 初稿事件流共用）
+        'src/lib/sse.ts',
         'src/components/Design/DataEngineTable.tsx',
         // 2026-10-05 收口：行为操作类型推导 / 发布就绪判据 / 固定服务配置片段（均配齐单测）
         'src/components/Design/behavior-op-type.ts',
@@ -105,6 +107,10 @@ export default defineConfig({
         'src/components/Design/database-config/QueryOptionsFields.tsx',
         // 2026-12-11 部署合并体检文案（同名丢弃 / 跨字段校验问题），纯函数配齐单测
         'src/components/Design/deploy-merge.ts',
+        // 2027-01-01 关系页共用辅助（对象关系 / 概念关系共用）纯逻辑
+        'src/components/Design/relation-helpers.ts',
+        // 2027-01-01 行为权限范围判据（权限控制 / 数据引擎 / 发布面共用）
+        'src/lib/behavior-scope.ts',
         // 2026-12-18 聊天轮次切分（删除对话轮次），纯函数配齐单测后进门禁
         'src/components/Design/conversation-rounds.ts',
         // 2026-12-26 AI 初稿（八阶段工作流前端）：容器 + 契约/格式化/模型/API/SSE + 全部视图组件
@@ -132,6 +138,15 @@ export default defineConfig({
         'src/components/Design/ai-draft/QuestionDetail.tsx',
         'src/components/Design/ai-draft/RuleReviewSection.tsx',
         'src/components/Design/ai-draft/useRunActions.ts',
+        // 2026-12-31 人机定稿阶段分片（018）：阶段派生状态纯函数 + 阶段编排 Hook + 展示组件
+        'src/components/Design/conversation-stage.ts',
+        'src/components/Design/useConversationStage.tsx',
+        'src/components/Design/StageStepper.tsx',
+        'src/components/Design/StageIntroCard.tsx',
+        'src/components/Design/StageNoticeCard.tsx',
+        'src/components/Design/ConversationMessages.tsx',
+        'src/components/Design/ConversationExportModal.tsx',
+        'src/components/Design/ConversationValidateModal.tsx',
         'src/components/Design/ai-draft/ReportOverview.tsx',
       ],
       exclude: ['src/**/*.{test,spec}.{ts,tsx}', 'src/test/**'],

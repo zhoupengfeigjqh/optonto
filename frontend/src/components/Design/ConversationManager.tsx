@@ -1,7 +1,7 @@
 'use client';
 
 import { errorMessage } from '@/lib/values';
-import { useId, useEffect, useMemo, useState } from 'react';
+import { useId, useEffect, useState } from 'react';
 import { Button, Table, Modal, message, Space, Tag, Input, Spin, Select, Alert } from 'antd';
 import { PlusOutlined, DeleteOutlined, MessageOutlined, EditOutlined, CheckOutlined, CloseOutlined } from '@ant-design/icons';
 import {
@@ -21,14 +21,13 @@ import {
 import type { DraftRefPrecheckResult } from '@/api/ontology-refs';
 
 interface Props {
-  activeTab?: string;
   initialThreadId?: string | null;
   ontologyId?: string;
   scenarioName?: string;
   ontologyName?: string;
 }
 
-export default function ConversationManager({ activeTab, initialThreadId, ontologyId, scenarioName, ontologyName }: Props) {
+export default function ConversationManager({ initialThreadId, ontologyId, scenarioName, ontologyName }: Props) {
   const formId = useId();
   const [threads, setThreads] = useState<ThreadSummary[]>([]);
   const [loading, setLoading] = useState(false);
@@ -69,7 +68,7 @@ export default function ConversationManager({ activeTab, initialThreadId, ontolo
     } catch (e) { message.error('加载对话列表失败: ' + errorMessage(e)); } finally { setLoading(false); }
   };
 
-  useEffect(() => { if (activeTab === 'requirements') load(); }, [activeTab, scenarioName, ontologyName]);
+  useEffect(() => { load(); }, [scenarioName, ontologyName]);
 
   // Auto-open thread from query param
   useEffect(() => {
@@ -257,11 +256,6 @@ export default function ConversationManager({ activeTab, initialThreadId, ontolo
     } catch (e) { message.error(errorMessage(e)); }
   };
 
-  const selectOptions = useMemo(
-    () => refOptions.map(option => ({ ...option })),
-    [refOptions],
-  );
-
   if (activeThreadId) {
     return <ConversationChat threadId={activeThreadId} ontologyId={ontologyId} onBack={() => { setActiveThreadId(null); load(); }} scenarioName={scenarioName} ontologyName={ontologyName} />;
   }
@@ -370,7 +364,7 @@ export default function ConversationManager({ activeTab, initialThreadId, ontolo
               if (truncated) message.warning(`一次最多引用 ${maxRefCount} 个本体，请分批创建`);
               setSelectedRefs(next);
             }}
-            options={selectOptions}
+            options={refOptions}
             optionRender={(option) => {
               const data = option.data as RefSelectOption;
               const secondary = data.disabled

@@ -121,3 +121,17 @@ it('查询范围默认 1 阶，选项为 1/2/3 阶，默认只展开 1 阶', asy
   expect(call.mock.calls.filter(([, name]) => name === 'c')).toHaveLength(0);
   expect(await screen.findByText(/已到达 1 阶边界/)).toBeInTheDocument();
 });
+
+it('未显式声明 op_type 的历史查询行为按 query 处理（与后端推导一致）', async () => {
+  load.mockResolvedValue({
+    concepts: [{ name: 'stock', title: '库存' }],
+    behaviors: [{ name: 'legacyQuery', related_concept: 'stock', params: {} }],
+    object_relations: [],
+  });
+  call.mockResolvedValue({ success: true, data: [{ id: 1 }] });
+  render(<InstanceGraph ontologyId="5" />);
+  fireEvent.click(await screen.findByText('选择概念'));
+  fireEvent.click(screen.getByText('查询行为'));
+  fireEvent.click(screen.getByRole('button', { name: /查\s*询$/ }));
+  await waitFor(() => expect(call).toHaveBeenCalledWith('5', 'legacyQuery', {}));
+});

@@ -161,11 +161,13 @@ export default function ComposeForm({
   const availableProviders = providers.filter((item) => item.available);
   const selectedProvider = providers.find((item) => item.key === provider);
   const precheckReady = Boolean(hasInput && !precheck.loading && precheck.data && !precheck.error);
+  const tooManyQuestions = (precheck.data?.questions.length || 0) > limits.max_questions;
   const canSubmit =
     !submitting &&
     !busy &&
     !engineBlocked &&
     !baseError &&
+    !tooManyQuestions &&
     Boolean(selectedProvider?.available) &&
     precheckReady;
   const providerUnavailableDetail = providers
@@ -173,7 +175,6 @@ export default function ComposeForm({
     .map((item) => `${item.label}：${item.detail}`)
     .join('；');
   const missingTools = (health?.tools || []).filter((tool) => !tool.available);
-  const tooManyQuestions = (precheck.data?.questions.length || 0) > limits.max_questions;
 
   const validateAdd = (files: File[], category?: AuxCategory): File[] => {
     const allCount = auxFiles.length + (category ? (cqsFile ? 1 : 0) : 0) + files.length;

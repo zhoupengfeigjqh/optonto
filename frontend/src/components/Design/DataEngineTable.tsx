@@ -249,7 +249,7 @@ export default function DataEngineTable({ ontologyId, activeTab }: Props) {
       else setOutputMappingOpen(false);
       message.success('映射已保存');
     } catch (error) {
-      message.error('映射保存失败：' + (error instanceof Error ? error.message : String(error)));
+      message.error('映射保存失败：' + errorMessage(error));
     }
   };
 
@@ -317,25 +317,21 @@ export default function DataEngineTable({ ontologyId, activeTab }: Props) {
       return <span className="cursor-pointer hover:text-accent-blue transition-colors" {...clickableProps(() => openBehaviorEdit(b.name), '编辑行为')}>{b.title || b.name}</span>;
     }},
     { title: '目标接口设置', key: 'target', width: 100, render: (_: unknown, r: (typeof dataSource)[number]) => {
-      const de = getEngine(r._behavior.name);
-      const hasConfig = hasTargetTool(de.target);
+      const hasConfig = hasTargetTool(r.target);
       return <Button size="small" icon={<EditOutlined />} onClick={() => openTargetConfig(r._behavior.name)}>{hasConfig ? '已设置' : '编辑'}</Button>;
     }},
     { title: '输入映射', key: 'input_mapping', width: 80, render: (_: unknown, r: (typeof dataSource)[number]) => {
-      const de = getEngine(r._behavior.name);
-      const count = countMappedFields(de.input_mapping);
+      const count = countMappedFields(r.input_mapping);
       return <Button size="small" icon={<EditOutlined />} onClick={() => openMapping(r._behavior.name, 'input')}>{count > 0 ? `已映射${count}` : '编辑'}</Button>;
     }},
     { title: '输出映射', key: 'output_mapping', width: 80, render: (_: unknown, r: (typeof dataSource)[number]) => {
-      const de = getEngine(r._behavior.name);
-      const count = countMappedFields(de.output_mapping);
+      const count = countMappedFields(r.output_mapping);
       return <Button size="small" icon={<EditOutlined />} onClick={() => openMapping(r._behavior.name, 'output')}>{count > 0 ? `已映射${count}` : '编辑'}</Button>;
     }},
     {
       title: '操作', key: 'actions', width: 220,
       render: (_: unknown, r: (typeof dataSource)[number]) => {
-        const de = getEngine(r._behavior.name);
-        const hasTarget = hasTargetTool(de.target);
+        const hasTarget = hasTargetTool(r.target);
         return (
         <div className="flex gap-1 items-center">
           <Button type="link" size="small" disabled={!hasTarget} style={{ color: hasTarget ? undefined : '#64748b' }} onClick={() => { pendingDialog.current = null; setSmartMappingBehaviorName(r._behavior.name); setSmartMappingOpen(true); }}>智能映射</Button>
@@ -353,8 +349,6 @@ export default function DataEngineTable({ ontologyId, activeTab }: Props) {
         <div>
           <h3 className="text-base font-semibold text-text-primary">API映射</h3>
           <p className="text-text-muted text-xs mt-0.5">管理本体行为和业务系统接口的数据字段映射</p>
-        </div>
-        <div className="flex items-center gap-2">
         </div>
       </div>
 

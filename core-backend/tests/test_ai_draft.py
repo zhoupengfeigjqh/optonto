@@ -155,6 +155,7 @@ def test_submit_snapshot_cancel_delete_flow(client, env):
     assert snap["queue_position"] == 1 and snap["artifact_status"]["allowed"] == []
     history = client.get(f"{BASE}/runs").json()
     assert history["runs"][0]["run_id"] == rid and history["runs"][0]["topic"].startswith("订单")
+    assert "queue" not in history and "modes" not in history
     assert client.delete(f"{BASE}/runs/{rid}").status_code == 409
     editable = client.get(f"{BASE}/runs/{rid}/editable-input").json()
     assert editable["questions"][0]["text"].startswith("订单")
@@ -351,6 +352,7 @@ def test_health_endpoint(client, env, monkeypatch):
     data = client.get(f"{BASE}/health").json()
     assert data["ready"] is True and len(data["tools"]) == 6
     assert data["queue"]["max_active"] == 1
+    assert "offline_note" not in data
     monkeypatch.setattr(engine_client, "health", lambda: {"ok": False, "configured": False, "detail": "未配置"})
     down = client.get(f"{BASE}/health").json()
     assert down["ready"] is False and all(not t["available"] for t in down["tools"])

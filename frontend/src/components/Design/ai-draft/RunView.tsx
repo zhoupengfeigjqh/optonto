@@ -158,7 +158,7 @@ export default function RunView({
       );
   };
   const visibleStages = (snapshot.stages || []).filter(s => STAGES.some(meta => meta.key === s.key));
-  const skipped = visibleStages.filter((stage) => stage.status === 'skip').length ?? 0;
+  const skipped = visibleStages.filter((stage) => stage.status === 'skip').length;
   const processed = visibleStages.filter((s) => ['finish', 'skip'].includes(s.status)).length;
   const banner = snapshot.legacy ? null : runBanner(snapshot);
   return (

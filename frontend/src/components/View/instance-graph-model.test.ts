@@ -113,6 +113,26 @@ describe('buildChartOption — 图表 option 结构', () => {
     expect(formatter({ dataType: 'edge', data: { label: { formatter: 'has' } } })).toContain('has');
     expect(formatter({ dataType: 'other' })).toBe('');
   });
+
+  it('防御：tooltip 拼接的实例值/概念名/关系标签做 HTML 转义', () => {
+    const option = buildChartOption(
+      {
+        nodes: [{ id: 'n1', name: 'x', concept: 'RawMaterial', row: { a: '<script>1</script>' }, category: 0, symbolSize: 20 }],
+        edges: [],
+        categories: [],
+      },
+      new Map<string, Concept>([['RawMaterial', { name: 'RawMaterial', description: '', title: '<b>原材料</b>' }]]),
+    );
+    const formatter = option.tooltip.formatter as (p: any) => string;
+    const nodeHtml = formatter({ dataType: 'node', data: option.series[0].data[0] });
+    expect(nodeHtml).not.toContain('<script>');
+    expect(nodeHtml).not.toContain('<b>原材料</b>');
+    expect(nodeHtml).toContain('&lt;script&gt;1&lt;/script&gt;');
+    expect(nodeHtml).toContain('&lt;b&gt;原材料&lt;/b&gt;');
+    const edgeHtml = formatter({ dataType: 'edge', data: { label: { formatter: '<i>has</i>' } } });
+    expect(edgeHtml).not.toContain('<i>');
+    expect(edgeHtml).toContain('&lt;i&gt;has&lt;/i&gt;');
+  });
 });
 
 describe('常量', () => {

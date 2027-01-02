@@ -22,6 +22,7 @@ from repositories import fs_store as fs
 from services import ontology_registry
 from services.draft_contract import contract
 from services.ontology_versions import ontology_root
+from services.ref_utils import clean_ref_text
 
 RUN_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$")
 ACTIVE = set(contract.ACTIVE_STATUSES)
@@ -31,26 +32,10 @@ DRAFT_NAME_MAX = 60
 DRAFT_NAME_TOPIC_MAX = 24
 
 
-def _clean_text(value) -> str:
-    """折叠控制字符与连续空白，保留其余可见字符（与存量本体引用 _clean 同口径）。"""
-    text = "" if value is None else str(value)
-    out: list[str] = []
-    prev_space = False
-    for ch in text:
-        if ch in "\r\n\t":
-            if not prev_space:
-                out.append(" ")
-                prev_space = True
-            continue
-        out.append(ch)
-        prev_space = ch == " "
-    return "".join(out).strip()
-
-
 def validate_draft_name(raw) -> str:
     """显式草稿名校验：非空、不超过 60 字符；失败抛 InvalidInputError。"""
     from errors import InvalidInputError
-    name = _clean_text(raw)
+    name = clean_ref_text(raw)
     if not name:
         raise InvalidInputError("草稿名不能为空")
     if len(name) > DRAFT_NAME_MAX:
@@ -72,7 +57,7 @@ def _timestamp_label(created_at: str) -> str:
 def derived_draft_name(topic, created_at, run_id) -> str:
     """无显式名时的派生展示名：首题片段 · 时间 · 短 run_id（保证同题重跑可区分）。"""
     parts = [
-        _clean_text(topic)[:DRAFT_NAME_TOPIC_MAX],
+        clean_ref_text(topic)[:DRAFT_NAME_TOPIC_MAX],
         _timestamp_label(created_at),
         f"#{str(run_id or '')[-4:]}" if run_id else "",
     ]
@@ -81,7 +66,7 @@ def derived_draft_name(topic, created_at, run_id) -> str:
 
 def resolve_draft_name(raw, topic, created_at, run_id) -> str:
     """创建时的草稿名：显式填写须合法，留空则使用派生默认名。"""
-    cleaned = _clean_text(raw)
+    cleaned = clean_ref_text(raw)
     if not cleaned:
         return derived_draft_name(topic, created_at, run_id)
     if len(cleaned) > DRAFT_NAME_MAX:
@@ -92,7 +77,7 @@ def resolve_draft_name(raw, topic, created_at, run_id) -> str:
 
 def display_draft_name(name, topic, created_at, run_id) -> str:
     """展示名唯一计算入口：显式名优先，存量/空名回退到派生名。"""
-    explicit = _clean_text(name)
+    explicit = clean_ref_text(name)
     return explicit[:DRAFT_NAME_MAX] if explicit else derived_draft_name(topic, created_at, run_id)
 
 
@@ -310,7 +295,7 @@ def _entry(request: dict, status: dict, legacy: bool = False) -> dict:
         topic = (request.get("questions")[0].get("text") if request.get("questions") else "")
     run_id = status.get("run_id") or request.get("run_id")
     created_at = request.get("created_at") or status.get("created_at") or ""
-    name = _clean_text(status.get("name") or request.get("name") or "")
+    name = clean_ref_text(status.get("name") or request.get("name") or "")
     return {
         "run_id": run_id,
         "ontology_id": request.get("ontology_id") or status.get("ontology_id"),
@@ -390,26 +375,24 @@ def read_index(oid: str) -> list[dict]:
     return rebuild_index(oid)
 
 
-def upsert_index(oid: str, run_id: str, entry: dict | None = None) -> None:
-    """加锁更新索引：entry 为空时从 request/status 重新构造并移除不存在任务。"""
+def upsert_index(oid: str, run_id: str) -> None:
+    """加锁刷新单个任务在索引中的条目（任务目录已删除时移除条目）。"""
     root = ensure_root(oid)
     with fs.publication_lock(root):
         cached = fs.read_json(root / "index.json")
         runs = cached["runs"] if isinstance(cached, dict) and isinstance(cached.get("runs"), list) else _scan_all(oid)
         runs = [r for r in runs if r.get("run_id") != run_id]
-        if entry is not None:
-            runs.append(entry)
-        elif not entry:
-            request = fs.read_json(run_dir(oid, run_id) / "request.json")
-            status = fs.read_json(run_dir(oid, run_id) / "status.json")
-            if isinstance(status, dict):
-                runs.append(_entry(request if isinstance(request, dict) else {"ontology_id": oid, "run_id": run_id}, status))
+        request = fs.read_json(run_dir(oid, run_id) / "request.json")
+        status = fs.read_json(run_dir(oid, run_id) / "status.json")
+        if isinstance(status, dict):
+            entry = request if isinstance(request, dict) else {"ontology_id": oid, "run_id": run_id}
+            runs.append(_entry(entry, status))
         runs.sort(key=lambda e: (float(e.get("timestamp") or 0), e.get("created_at") or ""), reverse=True)
         fs.write_json(root / "index.json", {"version": 1, "updated_at": now_iso(), "runs": runs})
 
 
 def refresh_index_entry(oid: str, run_id: str) -> None:
-    upsert_index(oid, run_id, None)
+    upsert_index(oid, run_id)
 
 
 def remove_from_index(oid: str, run_id: str) -> None:

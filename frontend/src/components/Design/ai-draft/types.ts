@@ -331,7 +331,7 @@ export interface Snapshot {
   artifact_status?: ArtifactStatus;
   cancel_requested?: boolean;
   legacy_report?: Record<string, string>;
-  changes?: unknown[];
+  changes?: string[];
   conflict?: Conflict | null;
   exclusions?: Exclusion[];
   actions?: Action[];
@@ -388,9 +388,7 @@ export interface HistoryResponse {
   runs: HistoryEntry[];
   models: Record<string, string>;
   providers?: ProvidersInfo;
-  queue?: Record<string, unknown>;
   default_base_uri?: string;
-  modes?: { key: string; label: string }[];
   limits?: Limits;
 }
 
@@ -417,7 +415,6 @@ export interface HealthResponse {
   model: ProvidersInfo;
   tools: HealthTool[];
   queue?: QueueInfo;
-  offline_note?: string;
 }
 
 export interface PrecheckQuestion {

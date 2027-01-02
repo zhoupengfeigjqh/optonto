@@ -9,6 +9,7 @@ import type {
   HistoryResponse,
   PrecheckResponse,
   RunCreated,
+  RunEvent,
   Snapshot,
 } from './types';
 
@@ -221,8 +222,8 @@ export async function fetchFileText(ontologyId: string, runId: string, name: str
 }
 
 export function fetchArchivedEvents(ontologyId: string, runId: string, signal: AbortSignal) {
-  return request<import('./types').RunEvent[]>(
-    apiBase(ontologyId, '/runs/' + encodeURIComponent(runId) + '/log'),
+  return request<RunEvent[]>(
+    apiBase(ontologyId, `/runs/${encodeURIComponent(runId)}/log`),
     { signal },
   );
 }

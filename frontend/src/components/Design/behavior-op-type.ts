@@ -20,8 +20,3 @@ export function resolveOpType(behavior: Pick<Behavior, 'op_type'>): { type: OpTy
   }
   return { type: 'query', derived: true };
 }
-
-/** 是否写行为（command）——与后端「写行为必须显式 command」同口径。 */
-export function isWriteBehavior(behavior: Pick<Behavior, 'op_type'>): boolean {
-  return resolveOpType(behavior).type === 'command';
-}

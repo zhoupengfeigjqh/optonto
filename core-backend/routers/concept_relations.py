@@ -119,7 +119,7 @@ async def update_concept_relation(
         raise InvalidInputError("概念关系类型只能为 EquivalentClass 或 DisjointWith")
 
     _ensure_name_present(item.name)
-    validate_concept_relation(item, data, exclude_name=relation_name)
+    validate_concept_relation(item, data, exclude_key=(source, relation_name, target))
 
     data.concept_relations[idx] = item
     save_ontology_data(sc_name, on_name, data)

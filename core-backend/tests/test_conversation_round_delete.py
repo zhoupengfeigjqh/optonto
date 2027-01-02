@@ -20,7 +20,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from main import app  # noqa: E402
 from services import context_compactor as cc  # noqa: E402
-from services import thread_store  # noqa: E402
+from services import stage_flow, thread_store  # noqa: E402
 
 BASE = "/api/threads"
 
@@ -48,6 +48,7 @@ class RoundDeleteCase(unittest.TestCase):
                 {"role": "assistant", "content": f"第{i}答"},
             ])
             self.ids.append([added[0]["id"], added[1]["id"]])
+        stage_flow.run_action(self.tid, "start", revision=0)
 
     def data(self) -> dict:
         return thread_store.load_thread(self.tid)[0]
@@ -161,17 +162,17 @@ class DeleteRoundApiTest(RoundDeleteCase):
         self.assertEqual(self.delete(self.ids[0][0]).status_code, 200)
         # 导出已删轮次的助手消息 → 选中的内容为空 400
         r = self.client.post(f"{BASE}/{self.tid}/export", json={
-            "ontology_name": "本体", "content": "需求", "selected_indices": [1],
+            "ontology_name": "本体", "content": "需求", "selected_indices": [1], "revision": 1,
         })
         self.assertEqual(r.status_code, 400, r.text)
-        # 验证已删轮次的助手消息 → 同样视为未选中
+        # 验证已删轮次的助手消息 → 统一按不存在/已删除拒绝
         r = self.client.post(f"{BASE}/{self.tid}/validate", json={"selected_indices": [1]})
         self.assertEqual(r.status_code, 400, r.text)
-        self.assertEqual(r.json()["message"], "选中的内容为空，无法验证")
+        self.assertEqual(r.json()["message"], "所选消息不存在或已删除")
 
         # 未删轮次仍可导出
         r = self.client.post(f"{BASE}/{self.tid}/export", json={
-            "ontology_name": "本体", "content": "需求", "selected_indices": [5],
+            "ontology_name": "本体", "content": "需求", "selected_indices": [5], "revision": 1,
         })
         self.assertEqual(r.status_code, 200, r.text)
         written = (thread_store.thread_dir(self.tid) / r.json()["filename"]).read_text(encoding="utf-8")

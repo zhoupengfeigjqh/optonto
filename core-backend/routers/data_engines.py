@@ -7,7 +7,7 @@
 import json
 
 from fastapi import APIRouter
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from errors import DomainError, InternalError, NotConfiguredError, NotFoundError
 
@@ -53,14 +53,15 @@ async def delete_data_engine(ontology_id: str, engine_name: str):
 # ─── Mapping Analysis ──────────────────────────────────────────────────────────
 
 class AnalyzeMappingRequest(BaseModel):
-    onto_input_fields: list[str] = []
-    target_input_fields: list[str] = []
-    onto_output_fields: list[str] = []
-    target_output_fields: list[str] = []
+    onto_input_fields: list[str] = Field(default_factory=list)
+    target_input_fields: list[str] = Field(default_factory=list)
+    onto_output_fields: list[str] = Field(default_factory=list)
+    target_output_fields: list[str] = Field(default_factory=list)
 
 
 @router.post("/{engine_name}/analyze-mapping")
-async def analyze_mapping(ontology_id: str, engine_name: str, body: AnalyzeMappingRequest = AnalyzeMappingRequest()):
+async def analyze_mapping(ontology_id: str, engine_name: str, body: AnalyzeMappingRequest | None = None):
+    body = body or AnalyzeMappingRequest()
     sc_name, on_name = await get_ontology_names(ontology_id)
     data = load_ontology_data(sc_name, on_name)
 

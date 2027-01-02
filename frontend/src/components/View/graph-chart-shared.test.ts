@@ -9,6 +9,7 @@ import {
   GRAPH_EMPHASIS,
   GRAPH_SERIES_BASE,
   DARK_TOOLTIP_SHELL,
+  escapeHtml,
 } from './graph-chart-shared';
 
 describe('graph-chart-shared — 共享配置', () => {
@@ -42,5 +43,12 @@ describe('graph-chart-shared — 共享配置', () => {
 
   it('边界：边箭头符号为 none→arrow', () => {
     expect(GRAPH_SERIES_BASE.edgeSymbol).toEqual(['none', 'arrow']);
+  });
+
+  it('escapeHtml 转义 tooltip 中拼接的 HTML 特殊字符并处理空值', () => {
+    expect(escapeHtml('<img src=x onerror="a&b">')).toBe('&lt;img src=x onerror=&quot;a&amp;b&quot;&gt;');
+    expect(escapeHtml(undefined)).toBe('');
+    expect(escapeHtml(null)).toBe('');
+    expect(escapeHtml(1)).toBe('1');
   });
 });

@@ -12,7 +12,7 @@ import json
 
 from fastapi import APIRouter
 
-from errors import ConflictError, DomainError, InternalError, InvalidInputError, NotConfiguredError, NotFoundError
+from errors import ConflictError, DomainError, InternalError, InvalidInputError, NotConfiguredError
 
 from dependencies import get_ontology_names
 from schemas import FunctionItem
@@ -62,15 +62,15 @@ async def list_functions(ontology_id: str):
 @router.post("", status_code=201)
 async def create_function(ontology_id: str, item: FunctionItem):
     sc_name, on_name = await get_ontology_names(ontology_id)
-    data = load_ontology_data(sc_name, on_name)
-
-    ensure_unique(data.functions, item.name, "函数")
+    # 全局查重需要读取其他本体，在获取本体锁之前完成，避免跨本体锁顺序反转
     _ensure_global_unique(item.name, sc_name, on_name)
-    # 强耦合校验：关联概念必须存在（约束回溯的数据源）
-    validate_function_concepts(item, data)
-
-    data.functions.append(item)
-    save_ontology_data(sc_name, on_name, data)
+    with ontology_io(sc_name, on_name):
+        data = load_ontology_data(sc_name, on_name)
+        ensure_unique(data.functions, item.name, "函数")
+        # 强耦合校验：关联概念必须存在（约束回溯的数据源）
+        validate_function_concepts(item, data)
+        data.functions.append(item)
+        save_ontology_data(sc_name, on_name, data)
     return item
 
 
@@ -117,11 +117,7 @@ async def get_function_code(ontology_id: str, function_name: str):
     """读取函数代码（含是否存在）。"""
     sc_name, on_name = await get_ontology_names(ontology_id)
     data = load_ontology_data(sc_name, on_name)
-
-    fn = next((g for g in data.functions if g.name == function_name), None)
-    if fn is None:
-        raise NotFoundError("函数不存在")
-
+    fn = data.functions[find_index(data.functions, function_name, "函数")]
     content, exists = function_store.read_code(sc_name, on_name, function_name)
     return {"content": content, "exists": exists, "code_file": fn.code_file}
 
@@ -131,10 +127,7 @@ async def save_function_code(ontology_id: str, function_name: str, body: dict):
     """保存函数代码并同步 code_file 引用（入口静态校验不通过则不落盘）。"""
     sc_name, on_name = await get_ontology_names(ontology_id)
     data = load_ontology_data(sc_name, on_name)
-
-    idx = next((i for i, g in enumerate(data.functions) if g.name == function_name), -1)
-    if idx == -1:
-        raise NotFoundError("函数不存在")
+    fn = data.functions[find_index(data.functions, function_name, "函数")]
 
     code = body.get("code", "")
     err = validate_function_code(code)
@@ -143,10 +136,10 @@ async def save_function_code(ontology_id: str, function_name: str, body: dict):
     function_store.write_code(sc_name, on_name, function_name, code)
 
     # Update code_file reference in YAML
-    data.functions[idx].code_file = f"functions/{function_name}.py"
+    fn.code_file = f"functions/{function_name}.py"
     save_ontology_data(sc_name, on_name, data)
 
-    return {"message": "代码已保存", "code_file": data.functions[idx].code_file}
+    return {"message": "代码已保存", "code_file": fn.code_file}
 
 
 # ─── Generate Code ─────────────────────────────────────────────────────────
@@ -156,10 +149,7 @@ async def generate_function_code(ontology_id: str, function_name: str):
     """用 LLM 生成 Python 代码并落盘（生成物过同一道入口校验，不合格不落地）。"""
     sc_name, on_name = await get_ontology_names(ontology_id)
     data = load_ontology_data(sc_name, on_name)
-
-    fn = next((g for g in data.functions if g.name == function_name), None)
-    if fn is None:
-        raise NotFoundError("函数不存在")
+    fn = data.functions[find_index(data.functions, function_name, "函数")]
 
     from config import FUNCTION_CODE_SYSTEM_PROMPT, FUNCTION_CODE_PROMPT
 
@@ -183,10 +173,10 @@ async def generate_function_code(ontology_id: str, function_name: str):
         function_store.write_code(sc_name, on_name, function_name, code)
 
         # Update code_file reference in YAML
-        data.functions[data.functions.index(fn)].code_file = f"functions/{function_name}.py"
+        fn.code_file = f"functions/{function_name}.py"
         save_ontology_data(sc_name, on_name, data)
 
-        return {"code": code, "code_file": f"functions/{function_name}.py"}
+        return {"code": code, "code_file": fn.code_file}
     except DomainError:
         raise
     except Exception as e:

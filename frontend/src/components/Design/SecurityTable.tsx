@@ -1,7 +1,8 @@
 'use client';
 
 import { errorMessage } from '@/lib/values';
-import { useCallback, useEffect, useState } from 'react';
+import { useTablePagination } from '@/lib/table-pagination';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button, Input, Select, message, Space, Tag } from 'antd';
 import { EditOutlined, CheckOutlined, CloseOutlined } from '@ant-design/icons';
 import {
@@ -26,8 +27,12 @@ const CONFIRM_OPTIONS = [
   { label: '否', value: '否' },
 ];
 
-const scopeOf = (sec?: Security): string[] =>
-  sec?.scope ? (Array.isArray(sec.scope) ? sec.scope : [sec.scope]) : ['everyone'];
+const scopeOf = (sec?: Security): string[] => {
+  const scope = sec?.scope;
+  if (Array.isArray(scope)) return scope.length ? scope : ['everyone'];
+  if (typeof scope === 'string' && scope) return [scope];
+  return ['everyone'];
+};
 
 export default function SecurityTable({ ontologyId, activeTab }: Props) {
   const [securities, setSecurities] = useState<Security[]>([]);
@@ -35,6 +40,7 @@ export default function SecurityTable({ ontologyId, activeTab }: Props) {
   const [loading, setLoading] = useState(false);
   const [editingKey, setEditingKey] = useState('');
   const [editData, setEditData] = useState<Partial<Pick<Security, 'scope' | 'confirm_content'>> & { confirm?: '是' | '否' }>({});
+  const { pagination } = useTablePagination();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -48,10 +54,15 @@ export default function SecurityTable({ ontologyId, activeTab }: Props) {
 
   useEffect(() => { if (activeTab === 'securities') load(); }, [load, activeTab]);
 
+  const securityByAction = useMemo(
+    () => new Map(securities.map(s => [s.action_name, s])),
+    [securities],
+  );
+
   const isEditing = (name: string) => name === editingKey;
 
   const handleEdit = (b: Behavior) => {
-    const sec = securities.find(s => s.action_name === b.name);
+    const sec = securityByAction.get(b.name);
     const { type } = resolveOpType(b);
     setEditData({
       scope: scopeOf(sec),
@@ -64,7 +75,7 @@ export default function SecurityTable({ ontologyId, activeTab }: Props) {
   const handleCancel = () => { setEditingKey(''); setEditData({}); };
 
   const handleSave = async (b: Behavior) => {
-    const sec = securities.find(s => s.action_name === b.name);
+    const sec = securityByAction.get(b.name);
     const { type } = resolveOpType(b);
     try {
       // 全字段恒落盘：界面填什么 yaml 存什么（scope 恒数组；query 行确认锁定否）
@@ -121,17 +132,17 @@ export default function SecurityTable({ ontologyId, activeTab }: Props) {
     }},
     { title: '权限范围', key: 'scope', width: 200, render: (_: unknown, r: Behavior) => {
       if (isEditing(r.name)) {
-        return <Select size="small" mode="multiple" placeholder="选择权限范围" options={SCOPE_OPTIONS}
+        return <Select size="small" mode="multiple" aria-label="权限范围" placeholder="选择权限范围" options={SCOPE_OPTIONS}
           value={editData.scope} onChange={onScopeChange} style={{ width: '100%' }} popupClassName="!bg-dark-card" />;
       }
-      return renderScope(scopeOf(securities.find(s => s.action_name === r.name)));
+      return renderScope(scopeOf(securityByAction.get(r.name)));
     }},
     { title: '人工确认', key: 'confirm', width: 90, render: (_: unknown, r: Behavior) => {
       const { type } = resolveOpType(r);
       if (type !== 'command') return <span className="text-text-muted">否</span>;
-      const sec = securities.find(s => s.action_name === r.name);
+      const sec = securityByAction.get(r.name);
       if (isEditing(r.name)) {
-        return <Select size="small" value={editData.confirm} options={CONFIRM_OPTIONS}
+        return <Select size="small" aria-label="人工确认" value={editData.confirm} options={CONFIRM_OPTIONS}
           onChange={v => setEditData(p => ({ ...p, confirm: v }))} style={{ width: '100%' }} popupClassName="!bg-dark-card" />;
       }
       return sec?.confirm === false ? <Tag color="default">否</Tag> : <Tag color="orange">是</Tag>;
@@ -139,10 +150,10 @@ export default function SecurityTable({ ontologyId, activeTab }: Props) {
     { title: '确认内容', dataIndex: 'confirm_content', key: 'confirm_content', width: 240, ellipsis: true, render: (_: unknown, r: Behavior) => {
       const { type } = resolveOpType(r);
       if (type !== 'command') return <span className="text-text-muted">-</span>;
-      const sec = securities.find(s => s.action_name === r.name);
+      const sec = securityByAction.get(r.name);
       if (isEditing(r.name)) {
         // 人工确认=否时内容保留但不生效（置灰），重新开启时不丢
-        return <Input size="small" value={editData.confirm_content || ''} disabled={editData.confirm === '否'}
+        return <Input size="small" aria-label="确认内容" value={editData.confirm_content || ''} disabled={editData.confirm === '否'}
           placeholder="弹窗确认时展示的提示内容；留空则用通用文案"
           onChange={e => setEditData(p => ({ ...p, confirm_content: e.target.value }))}
           className="bg-dark-bg border-dark-border text-text-primary" />;
@@ -168,7 +179,7 @@ export default function SecurityTable({ ontologyId, activeTab }: Props) {
       </div>
       <p className="text-amber-400 text-xs mb-1">「全部禁用」会限制实例视图、行为执行和数据引擎调用。已发布的工具清单需重新发布才会更新。</p>
       <p className="text-text-muted text-xs mb-1">范围默认为所有用户。写入行为（command）默认需要人工确认，查询行为（query）无需确认。配置保存到 securities.yaml。</p>
-      <ResizableTable dataSource={dataSource} columns={columns} rowKey="_key" loading={loading} pagination={false} />
+      <ResizableTable dataSource={dataSource} columns={columns} rowKey="_key" loading={loading} pagination={pagination} />
     </div>
   );
 }

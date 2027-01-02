@@ -65,10 +65,6 @@ export const AUX_CATEGORIES: AuxCategory[] = [
   { key: 'constraints', label: '建模约束', field: 'aux_constraints', formats: ['.yaml', '.yml', '.txt'] },
 ];
 
-export const AUX_LABELS: Record<string, string> = Object.fromEntries(
-  AUX_CATEGORIES.map(item => [item.key, item.label]),
-);
-
 export const QUESTION_FORMATS = ['.txt', '.md', '.csv', '.json'];
 
 export const SAMPLE_CQS = [
@@ -105,7 +101,6 @@ export const MODE_LABELS: Record<string, string> = {
   custom: '自定义',
 };
 
-export const PROVIDERS = ['online', 'ollama'];
 export const PROVIDER_LABELS: Record<string, string> = {
   online: '在线 API',
   ollama: 'Ollama',

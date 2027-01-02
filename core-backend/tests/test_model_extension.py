@@ -187,7 +187,7 @@ class TestScalarMigration(unittest.TestCase):
 
 
 class TestStatusAttribute(unittest.TestCase):
-    """生命周期状态属性：至多一个、必须 string、枚举非空"""
+    """生命周期状态属性：可选；至多一个且必须 string；枚举为空不阻断保存（提示即可）"""
 
     def _attr(self, name: str, type_: str, enum: list | None) -> AttributeItem:
         c = {"unique": False, "required": False, "enum": enum or []}
@@ -210,9 +210,9 @@ class TestStatusAttribute(unittest.TestCase):
         with self.assertRaises(InvalidInputError):
             validate_status_attribute([self._attr("status", "number", [1, 2])])
 
-    def test_枚举为空报错(self) -> None:
-        with self.assertRaises(InvalidInputError):
-            validate_status_attribute([self._attr("status", "string", [])])
+    def test_枚举为空不阻断保存(self) -> None:
+        # 2027-01-02 调整：status 未填枚举只提示不阻断；状态跃迁声明时仍要求枚举非空
+        validate_status_attribute([self._attr("status", "string", [])])
 
 
 class TestBehaviorStatus(unittest.TestCase):

@@ -13,6 +13,7 @@
 import { effectiveAttributes } from '@/api/client';
 import type { Concept, OntologyData } from '@/api/client';
 import { isManyToManyCardinality } from '@/utils/cardinality';
+import { escapeHtml } from './graph-chart-shared';
 
 // ─── 属性展示名：优先中文 title，缺失回退英文属性名 ──────────────────
 
@@ -69,18 +70,18 @@ export const CONCEPT_CATEGORY = 0;
 export function formatNodeTooltip(node: GraphNode): string {
   if (node.category !== CONCEPT_CATEGORY) return '';
   let html = `<div style="font-size:13px;color:#e2e8f0">`;
-  html += `<strong style="font-size:14px">${node.title}</strong>`;
+  html += `<strong style="font-size:14px">${escapeHtml(node.title)}</strong>`;
   if (node.title !== node.name) {
-    html += `<br/><span style="color:#64748b;font-size:11px">${node.name}</span>`;
+    html += `<br/><span style="color:#64748b;font-size:11px">${escapeHtml(node.name)}</span>`;
   }
-  html += `<br/><span style="color:#94a3b8">${CATEGORY_LABELS[node.category] || ''}</span>`;
+  html += `<br/><span style="color:#94a3b8">${escapeHtml(CATEGORY_LABELS[node.category] || '')}</span>`;
   if (node.description) {
-    html += `<br/><span style="color:#94a3b8">${node.description}</span>`;
+    html += `<br/><span style="color:#94a3b8">${escapeHtml(node.description)}</span>`;
   }
   if (node.attributes && node.attributes.length > 0) {
     html += `<br/><br/><span style="color:#64748b">属性：</span>`;
     node.attributes.forEach(a => {
-      html += `<br/><span style="color:#94a3b8">  ${attrLabel(a)} (${a.type})</span>`;
+      html += `<br/><span style="color:#94a3b8">  ${escapeHtml(attrLabel(a))} (${escapeHtml(a.type)})</span>`;
     });
   }
   html += '</div>';

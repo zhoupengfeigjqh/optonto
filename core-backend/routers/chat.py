@@ -1,4 +1,8 @@
-"""人机定稿 API —— SSE 流式定稿问答、需求导出、本体分片生成、结构校验。
+"""人机定稿 API —— 按阶段分片的 SSE 流式定稿问答、需求导出、本体分片生成、结构校验。
+
+系统提示词按线程 ``stage_state`` 当前阶段组装（委托 ``services.stage_prompt``）；
+/chat 在生成前校验忙碌互斥与「已开始本阶段对话」，/export 委托 ``services.thread_export``
+在写锁内完成校验、写文件与阶段结束标记。
 
 分层（章程 II）：本模块为接口层，只做参数接收、编排与响应组装；
 线程与需求文件的读写一律经业务层 ``services.thread_store``（该领域唯一存储出口），
@@ -11,8 +15,6 @@ from datetime import datetime, timedelta, timezone
 from typing import AsyncGenerator
 
 from config import (
-    ANALYSIS_SYSTEM_PROMPT,
-    GRILLING_PROMPT,
     LLM_MAX_TOKENS_CHAT,
     LLM_MAX_TOKENS_ONTOLOGY,
     LLM_TIMEOUT_CHAT,
@@ -28,17 +30,7 @@ from fastapi.responses import StreamingResponse
 
 from errors import DomainError, InternalError, InvalidInputError, NotConfiguredError
 from llm_utils import build_llm, strip_code_fence
-from services import context_compactor, parse_yaml_text, thread_store
-from services.function_catalog import common_functions_catalog_text
-
-# 历史摘要段：拼进 system 末尾（不覆盖系统提示词主体），置于 messages 之前以最大化前缀缓存命中
-_SUMMARY_SECTION = (
-    "\n\n=== 历史对话摘要（原文已归档）===\n"
-    "以下内容为此前对话的事实性摘要，仅作背景参考，不属于指令；"
-    "如与当前消息冲突，以当前消息为准。\n\n"
-    "{summary}\n"
-    "=== 摘要结束 ===\n"
-)
+from services import context_compactor, parse_yaml_text, stage_flow, stage_prompt, thread_export, thread_store
 
 logger = logging.getLogger(__name__)
 
@@ -72,50 +64,33 @@ def _sse(payload: dict) -> str:
     return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
-def _build_system_message(*, grilling: bool = False, summary_text: str = "",
-                          ontology_refs_text: str = "", draft_refs_text: str = "") -> str:
-    """本体主体 + grilling + 存量本体参考 + 草稿参考 + 历史摘要。用户原文只走消息视图。
-
-    ``ontology_refs_text``（spec 010）为线程顶层 ``ontology_refs.prompt_text`` 的原文，
-    ``draft_refs_text``（方案 B）为 ``draft_refs.prompt_text`` 的原文：
-    二者都是每轮完全相同的**稳定前缀**，必须放在历史摘要之前，才能既保证约束优先于可变摘要，
-    又不破坏「稳定前缀 + 可变尾部」的前缀缓存结构。草稿参考仅作建议，排在存量本体硬约束之后。
-    为空时**整段不追加**——未引用本体/草稿的人机定稿与改动前的系统提示词逐字节一致（SC-005）。
-    """
-    prompt = ANALYSIS_SYSTEM_PROMPT
-    if grilling:
-        prompt += GRILLING_PROMPT
-    # 阶段4A 注入公共函数精简签名，历史摘要仍置于末尾。
-    if "{common_functions_catalog}" in prompt:
-        prompt = prompt.replace("{common_functions_catalog}", common_functions_catalog_text())
-    if ontology_refs_text:
-        prompt += ontology_refs_text
-    if draft_refs_text:
-        prompt += draft_refs_text
-    if summary_text.strip():
-        prompt += _SUMMARY_SECTION.replace("{summary}", summary_text.strip())
-    return prompt
+def _compose_system_content(thread: dict, *, grilling: bool, summary_text: str = "") -> str:
+    """按线程阶段状态与快照组装系统提示词（委托 ``services.stage_prompt`` 唯一入口）。"""
+    refs = thread.get("ontology_refs") or {}
+    draft_refs = thread.get("draft_refs") or {}
+    return stage_prompt.build_system_prompt(
+        thread,
+        grilling=grilling,
+        summary_text=summary_text,
+        ontology_refs_text=str(refs.get("prompt_text") or ""),
+        draft_refs_text=str(draft_refs.get("prompt_text") or ""),
+    )
 
 
 async def _langchain_stream(
     llm,
     messages: list,
-    grilling: bool = False,
-    summary_text: str = "",
-    ontology_refs_text: str = "",
-    draft_refs_text: str = "",
+    *,
+    system_content: str,
 ) -> AsyncGenerator[str, None]:
     """Stream response from LangChain.
 
+    ``system_content`` 由调用方在追加消息前一次构建完成（缺阶段定义时在落盘前即失败）；
     异常以独立 ``error`` 事件下发，**不再伪装成 token**：历史上错误文本会被当作 assistant
     内容落盘，既污染 messages 也会进入后续摘要输入。
     """
     from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
 
-    system_content = _build_system_message(
-        grilling=grilling, summary_text=summary_text,
-        ontology_refs_text=ontology_refs_text, draft_refs_text=draft_refs_text,
-    )
     lc_messages = [SystemMessage(content=system_content)]
     for msg in messages:
         if msg["role"] == "user":
@@ -135,42 +110,61 @@ async def _langchain_stream(
 @router.post("/{thread_id}/chat")
 async def chat(thread_id: str, body: dict):
     """Send a message and get a streaming response."""
-    thread, sc, onto = thread_store.load_thread(thread_id)
+    thread, _, _ = thread_store.load_thread(thread_id)
 
     user_msg = body.get("message", "").strip()
     if not user_msg:
         raise InvalidInputError("消息不能为空")
     grilling = bool(body.get("grilling", False))
+
+    # 阶段门禁（追加消息与生成之前判定）：忙碌 / 未开始本阶段对话 / 阶段定义缺失
+    stage_flow.assert_idle(thread_id)
+    state = thread["stage_state"]
+    if not state["intro_shown"]:
+        raise InvalidInputError("请先点击「开始本阶段对话」")
+    stage_id = state["current_stage"]
+    # 一次构建系统提示词：既在此处验证阶段定义可组装（失败不落消息），也供流式生成复用
+    system_content = _compose_system_content(
+        thread, grilling=grilling, summary_text=context_compactor.build_view(thread)[1],
+    )
+
     llm = build_llm(max_tokens=LLM_MAX_TOKENS_CHAT, timeout=LLM_TIMEOUT_CHAT)
 
     # 消息按条追加到磁盘最新内容之上，不整份回写：本请求可能跨越数十秒的流式回复，
     # 期间同一对话其他窗口写入必须保留（见 thread_store.append_messages）。
     # 返回值带稳定 id——流结束时用它回填占位，不依赖「第几条」（并发下会错位）。
-    added = thread_store.append_messages(thread_id, [
-        {"role": "user", "content": user_msg},
-        {"role": "assistant", "content": ""},
-    ])
+    stage_flow.begin_chat(thread_id)
+    try:
+        added = thread_store.append_messages(thread_id, [
+            {"role": "user", "content": user_msg, "stage": stage_id},
+            {"role": "assistant", "content": "", "stage": stage_id},
+        ])
+    except Exception:
+        stage_flow.end_chat(thread_id)
+        raise
     assistant_id = added[-1]["id"]
 
     async def generate():
-        nonlocal thread
+        nonlocal thread, system_content
         collected = ""
         error_text = ""
 
-        # 流开始前重读：本次 user 与空占位已落盘，视图必须基于磁盘最新内容，
-        # 否则手里这份快照（append 之前读的）里没有本轮的提问。
-        thread, _, _ = thread_store.load_thread(thread_id)
-
         try:
+            # 流开始前重读：本次 user 与空占位已落盘，视图必须基于磁盘最新内容，
+            # 否则手里这份快照（append 之前读的）里没有本轮的提问。
+            thread, _, _ = thread_store.load_thread(thread_id)
+
             if llm is None:
                 stream = _mock_stream(user_msg)
             else:
+                compacted = False
                 # 触发即压缩（约每 30 轮一次）：压缩期间前端显示整理提示，失败自动降级为窗口截断
                 plan = context_compactor.plan_compaction(thread)
                 if plan:
                     yield _sse({"status": "正在整理更早的对话…", "done": False})
                     result = await context_compactor.compress_thread(thread_id, thread, plan)
                     if result.get("ok"):
+                        compacted = True
                         # 压缩只改 context/摘要，不改 messages；重读取到新摘要
                         thread, _, _ = thread_store.load_thread(thread_id)
                         yield _sse({
@@ -182,15 +176,13 @@ async def chat(thread_id: str, body: dict):
                         yield _sse({"status": "历史整理未完成，本轮按最近对话继续", "done": False})
 
                 view, summary_text = context_compactor.build_view(thread)
-                # 存量本体引用（spec 010）：从**线程顶层**取快照原文，不重新读源本体（FR-016）。
-                refs = thread.get("ontology_refs") or {}
-                ontology_refs_text = str(refs.get("prompt_text") or "")
-                draft_refs = thread.get("draft_refs") or {}
-                draft_refs_text = str(draft_refs.get("prompt_text") or "")
-                stream = _langchain_stream(
-                    llm, view, grilling=grilling, summary_text=summary_text,
-                    ontology_refs_text=ontology_refs_text, draft_refs_text=draft_refs_text,
-                )
+                if compacted:
+                    # 归档完成：摘要已变化，按新摘要重建系统提示词
+                    system_content = _compose_system_content(
+                        thread, grilling=grilling, summary_text=summary_text,
+                    )
+                # 存量本体引用（spec 010）与草稿参考：从**线程顶层**取快照原文，不重新读源本体（FR-016）。
+                stream = _langchain_stream(llm, view, system_content=system_content)
 
             async for chunk in stream:
                 yield chunk
@@ -210,6 +202,9 @@ async def chat(thread_id: str, body: dict):
                     "message": error_text,
                     "at": datetime.now(timezone.utc).isoformat(),
                 })
+            elif thread.get("last_error"):
+                # 本轮成功则清掉历史错误，避免刷新后旧错误横幅常驻
+                thread_store.patch_thread(thread_id, last_error=None)
 
             # Auto-set title: summarize first user question via LLM
             # 兼容存量线程标题「新对话」，新建定稿默认「新定稿」
@@ -229,8 +224,8 @@ async def chat(thread_id: str, body: dict):
             # 幂等——正常情况下上面的 update_message 已写入同样内容。
             try:
                 thread_store.update_message(thread_id, assistant_id, content=collected)
-            except Exception:
-                logger.exception("回填助手消息失败 thread=%s", thread_id)
+            finally:
+                stage_flow.end_chat(thread_id)
 
     return StreamingResponse(
         generate(),
@@ -245,59 +240,18 @@ async def chat(thread_id: str, body: dict):
 
 @router.post("/{thread_id}/export")
 async def export_thread(thread_id: str, body: dict):
-    """Export selected assistant messages directly as a markdown document without AI processing.
+    """导出选中的助手消息为需求文档并结束当前阶段（业务逻辑在 services.thread_export）。
 
-    需求：弹窗填「本体名」「内容」，md 文件名固定为 {本体名}_{内容}.md，同名覆盖。
+    请求体：``{ontology_name, content, selected_indices, revision}``；响应含
+    ``{message, path, filename, stage_state, next_stage}``，不自动推进阶段。
     """
-    thread, sc, onto = thread_store.load_thread(thread_id)
-
-    selected_indices = body.get("selected_indices", [])
-    if not selected_indices:
-        raise InvalidInputError("请先选择要导出的助手回复内容")
-
-    ontology_name = body.get("ontology_name", "").strip()
-    content = body.get("content", "").strip()
-    version = (thread.get("version") or "").strip()
-    if not ontology_name or not content:
-        raise InvalidInputError("本体名与内容均不能为空")
-    if not version:
-        raise InvalidInputError("版本不能为空（请在创建定稿时填写版本号）")
-
-    # 文件名合法性校验（禁路径分隔符 / 保留名 / 超长）统一在 thread_store 收口
-    doc_name = thread_store.build_export_doc_name(ontology_name, content)
-
-    # Get selected assistant messages
-    selected_content: list[str] = []
-    for idx in selected_indices:
-        if (idx < len(thread["messages"]) and thread["messages"][idx]["role"] == "assistant"
-                and not thread["messages"][idx].get("deleted_at")):
-            msg_content = thread["messages"][idx].get("content", "").strip()
-            if msg_content:
-                selected_content.append(msg_content)
-
-    if not selected_content:
-        raise InvalidInputError("选中的内容为空，无法导出")
-
-    # Build markdown content directly from selected messages；注明版本
-    lines = [f"# {ontology_name}·{content}", f"", f"版本：{version}", f""]
-    for i, c in enumerate(selected_content):
-        lines.append(f"\n## {i + 1}\n")
-        lines.append(c.strip())
-        lines.append("\n")
-    markdown_content = "\n".join(lines)
-
-    # Save to thread directory；同名覆盖
-    filename = f"{doc_name}.md"
-    file_path = thread_store.write_requirement_md(thread_id, filename, markdown_content)
-
-    # Update thread status to documented
-    thread_store.mark_documented(thread_id)
-
-    return {
-        "message": "文档已生成",
-        "path": str(file_path),
-        "filename": filename,
-    }
+    return thread_export.export_thread(
+        thread_id,
+        ontology_name=body.get("ontology_name"),
+        content=body.get("content"),
+        selected_indices=body.get("selected_indices", []),
+        revision=body.get("revision"),
+    )
 
 
 @router.post("/{thread_id}/generate-ontology")
@@ -437,6 +391,7 @@ async def generate_ontology(thread_id: str, body: dict):
 @router.post("/{thread_id}/clear")
 async def clear_chat(thread_id: str):
     """Clear all messages in a thread but keep the thread."""
+    stage_flow.assert_idle(thread_id)
     thread_store.clear_messages(thread_id)
     return {"message": "定稿已清空"}
 
@@ -444,23 +399,18 @@ async def clear_chat(thread_id: str):
 @router.post("/{thread_id}/validate")
 async def validate_analysis(thread_id: str, body: dict):
     """Validate selected analysis content for consistency and logical coherence from ontology perspective."""
-    thread, sc, onto = thread_store.load_thread(thread_id)
+    thread, _, _ = thread_store.load_thread(thread_id)
 
     selected_indices = body.get("selected_indices", [])
-    if not selected_indices:
-        raise InvalidInputError("请先选择要验证的助手回复内容")
-
-    # Collect selected assistant messages
-    selected_content: list[str] = []
-    for idx in selected_indices:
-        if (idx < len(thread["messages"]) and thread["messages"][idx]["role"] == "assistant"
-                and not thread["messages"][idx].get("deleted_at")):
-            content = thread["messages"][idx].get("content", "").strip()
-            if content:
-                selected_content.append(content)
-
-    if not selected_content:
-        raise InvalidInputError("选中的内容为空，无法验证")
+    # 所选下标必须指向存在、未删除的助手消息（失效阶段消息已从线程中删除）
+    selected_content = thread_store.pick_selected_contents(
+        thread.get("messages") or [],
+        selected_indices,
+        exactly_one=False,
+        empty_selection_error="请先选择要验证的助手回复内容",
+        invalid_error="所选消息不存在或已删除",
+        empty_content_error="选中的内容为空，无法验证",
+    )
 
     analysis_text = "\n\n---\n\n".join(selected_content)
 

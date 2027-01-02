@@ -9,12 +9,11 @@
  * 实例去重合并纯靠 instanceKey 哈希（见 instance-hash.ts），visited 全程保留（累加式）。
  */
 
-import { isRecord } from '@/lib/values';
-import { errorMessage } from '@/lib/values';
+import { errorMessage, isRecord } from '@/lib/values';
 import { useState, useRef, useCallback, useMemo, memo } from 'react';
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import * as echarts from 'echarts/core';
-import { TooltipComponent, TitleComponent } from 'echarts/components';
+import { TooltipComponent } from 'echarts/components';
 import { GraphChart } from 'echarts/charts';
 import { CanvasRenderer } from 'echarts/renderers';
 import { message, Spin, Empty, Select, Button, Table, Input, InputNumber, Tag, Modal } from 'antd';
@@ -25,6 +24,7 @@ import {
 } from '@/api/client';
 import { useOntologySnapshot } from './use-ontology-snapshot';
 import { restrictedBehaviors } from '@/lib/behavior-scope';
+import { resolveOpType } from '@/components/Design/behavior-op-type';
 import { instanceKey } from './instance-hash';
 import {
   MAX_DEPTH, MAX_PER_CONCEPT, MAX_TOTAL, CONCEPT_COLORS,
@@ -32,7 +32,7 @@ import {
   type GNode, type GEdge, type Instance,
 } from './instance-graph-model';
 
-echarts.use([TooltipComponent, TitleComponent, GraphChart, CanvasRenderer]);
+echarts.use([TooltipComponent, GraphChart, CanvasRenderer]);
 
 const DEPTH_OPTIONS = Array.from({ length: MAX_DEPTH }, (_, i) => ({
   value: i + 1,
@@ -87,10 +87,10 @@ function InstanceWorkspace({ ontologyId, data, concepts }: Props & { data: Ontol
 
   const restricted = useMemo(() => restrictedBehaviors(data.securities), [data]);
 
-  /** 概念 → 查询行为（op_type=query）。permittedOnly 区分"无行为"与"无权限"。 */
+  /** 概念 → 查询行为（与后端 resolve_op_type 同口径：op_type 空值按 query 推导）。permittedOnly 区分"无行为"与"无权限"。 */
   const queryBehaviorsOf = useCallback((cName: string, permittedOnly: boolean): Behavior[] => {
     return (data?.behaviors ?? []).filter(b => {
-      if (b.op_type !== 'query' || b.related_concept !== cName) return false;
+      if (resolveOpType(b).type !== 'query' || b.related_concept !== cName) return false;
       return permittedOnly ? !restricted.has(b.name) : true;
     });
   }, [data, restricted]);

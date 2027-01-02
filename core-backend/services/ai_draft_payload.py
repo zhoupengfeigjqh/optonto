@@ -8,6 +8,7 @@ REUSE_FILES = (
     "atoms.json", "cq_terms.json", "cq_identified_terms.json",
     "cq_refined_terms.json", "axiom.json", "answer.json", "tests.json",
 )
+REUSE_KEYS = ("atomize_version", "input_fingerprint", "base_uri", "provider", "model", "mode", "options")
 
 
 def _reuse_files(oid: str, parent_run_id: str) -> dict[str, str]:
@@ -35,7 +36,7 @@ def _review_context(request):
             rule.get("kind") == "clarification" and not rule.get("target"))
         if not semantic and not note:
             continue
-        label = rule["choice_labels"].get(choice, "")
+        label = (rule.get("choice_labels") or {}).get(choice, "")
         line = f"{rule.get('question', '')} → {label} {note}".strip()
         context.setdefault(d["question_id"], []).append(line)
     return context
@@ -50,11 +51,10 @@ def build_payload(oid: str, run_id: str, request: dict, *, resume: bool) -> dict
     if reuse_source and store.valid_run_id(reuse_source):
         parent = store.read_request(oid, reuse_source) or {}
         status = store.read_status(oid, reuse_source) or {}
-        dependencies = ("atomize_version", "input_fingerprint", "base_uri", "provider", "model", "mode", "options")
         compatible = (
             status.get("status") == "succeeded" and bool(parent.get("input_fingerprint"))
             and context == _review_context(parent)
-            and all(parent.get(k) == request.get(k) for k in dependencies)
+            and all(parent.get(k) == request.get(k) for k in REUSE_KEYS)
             and (parent.get("claro_lang") or "zh") == (request.get("claro_lang") or "zh")
         )
         files = _reuse_files(oid, reuse_source) if compatible else {}

@@ -23,7 +23,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from errors import NotFoundError  # noqa: E402
 from main import app  # noqa: E402
-from services import thread_store  # noqa: E402
+from services import stage_flow, thread_store  # noqa: E402
 
 
 class ThreadCase(unittest.TestCase):
@@ -49,6 +49,8 @@ class ThreadCase(unittest.TestCase):
             version="1.0",
         )
         self.tid = self.thread["id"]
+        # 阶段门禁要求先开始本阶段对话（intro_shown=true）
+        stage_flow.run_action(self.tid, "start", revision=0)
 
     def messages(self) -> list[dict]:
         return thread_store.load_thread(self.tid)[0]["messages"]

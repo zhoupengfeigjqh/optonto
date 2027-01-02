@@ -59,6 +59,7 @@ export default function ConnectTestModal({
 }: Props) {
   // 统一信封：业务失败是 success=false + error（调用方 catch 的异常则只有 error 字段）
   const failed = result && (result.success === false || (result.error != null));
+  const note = failureNote(result?.error);
   return (
     <Modal
       title={engine ? `连接测试 - ${behaviorLabel}` : '连接测试'}
@@ -107,8 +108,8 @@ export default function ConnectTestModal({
                     {typeof result.error === 'string' ? result.error : (result.error?.message || '调用失败')}
                     {/* 事务失败：第几步 / 是否回滚 / 能否重试（普通失败没有这些键，不渲染）
                         用 text-secondary 而非 text-muted：这是排障关键信息，3.4:1 的弱对比读不清 */}
-                    {typeof result.error === 'object' && failureNote(result.error) && (
-                      <span className="block text-text-secondary mt-1">{failureNote(result.error)}</span>
+                    {note && (
+                      <span className="block text-text-secondary mt-1">{note}</span>
                     )}
                   </span>
                 ) : (

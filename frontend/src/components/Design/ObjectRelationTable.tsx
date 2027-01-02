@@ -10,10 +10,11 @@ import { errorMessage } from '@/lib/values';
 import { useEffect, useState } from 'react';
 import { AutoComplete, Button, Input, Select, Modal, message, Space } from 'antd';
 import { PlusOutlined, DeleteOutlined, EditOutlined, CheckOutlined, CloseOutlined } from '@ant-design/icons';
-import { getObjectRelations, createObjectRelation, updateObjectRelation, deleteObjectRelation, getConcepts, effectiveAttributes, relationKey, ObjectRelation, Concept } from '@/api/client';
+import { getObjectRelations, createObjectRelation, updateObjectRelation, deleteObjectRelation, getConcepts, relationKey, ObjectRelation, Concept } from '@/api/client';
 import { CARDINALITY_PRESETS, DEFAULT_CARDINALITY, isValidCardinality } from '@/utils/cardinality';
 import ResizableTable from '@/components/ResizableTable';
 import { useTablePagination } from '@/lib/table-pagination';
+import { attrOptionList, attrTypeOf, conceptOptionList, linkAttrTextOf } from './relation-helpers';
 
 interface Props { ontologyId: string; activeTab?: string; }
 
@@ -52,15 +53,7 @@ export default function ObjectRelationTable({ ontologyId, activeTab }: Props) {
 
   // 行标识用三元组：关系名允许重复，name 单值无法唯一确定一行
   const isEditing = (record: ObjectRelation) => relationKey(record) === editingKey;
-  const conceptOptions = concepts.map(c => ({ label: c.title || c.name, value: c.name }));
-
-  // 概念的属性下拉选项（关联概念属性列用）。spec 005：继承属性同样可作关系端点。
-  const attrOptions = (conceptName?: string) =>
-    effectiveAttributes(concepts.find(c => c.name === conceptName))
-      .map(a => ({ label: `${a.title || a.name}（${a.type}）`, value: a.name }));
-  // 属性类型查询（类型一致性校验用）
-  const attrType = (conceptName?: string, attrName?: string) =>
-    effectiveAttributes(concepts.find(c => c.name === conceptName)).find(a => a.name === attrName)?.type;
+  const conceptOptions = conceptOptionList(concepts);
 
   const handleAdd = () => { setEditData({ name: '', title: '', source: undefined, target: undefined, cardinality: DEFAULT_CARDINALITY, relation_type: [], source_attr: undefined, target_attr: undefined, description: '' }); setEditingKey('__new__'); goToRow(objectRelations.length); };
   const handleEdit = (r: ObjectRelation) => { setEditData({ name: r.name, title: r.title || '', source: r.source, target: r.target, cardinality: r.cardinality, relation_type: r.relation_type || [], source_attr: r.source_attr || undefined, target_attr: r.target_attr || undefined, description: r.description }); setEditingKey(relationKey(r)); };
@@ -77,8 +70,8 @@ export default function ObjectRelationTable({ ontologyId, activeTab }: Props) {
       return;
     }
     // 关联两端属性类型必须一致，否则报警拦截
-    const sType = attrType(editData.source, editData.source_attr);
-    const tType = attrType(editData.target, editData.target_attr);
+    const sType = attrTypeOf(concepts, editData.source, editData.source_attr);
+    const tType = attrTypeOf(concepts, editData.target, editData.target_attr);
     if (sType && tType && sType !== tType) {
       message.warning(`关联属性类型不一致：${editData.source}.${editData.source_attr}（${sType}）≠ ${editData.target}.${editData.target_attr}（${tType}），请重新选择`);
       return;
@@ -169,8 +162,8 @@ export default function ObjectRelationTable({ ontologyId, activeTab }: Props) {
     if (dataIndex === 'link_attr') {
       return (
         <Space.Compact block>
-          <Select size="small" placeholder="源属性" options={attrOptions(editData.source)} value={editData.source_attr} onChange={v => setEditData(p => ({...p, source_attr: v}))} disabled={!editData.source} style={{width:"50%"}} popupClassName="!bg-dark-card" />
-          <Select size="small" placeholder="目标属性" options={attrOptions(editData.target)} value={editData.target_attr} onChange={v => setEditData(p => ({...p, target_attr: v}))} disabled={!editData.target} style={{width:"50%"}} popupClassName="!bg-dark-card" />
+          <Select size="small" placeholder="源属性" options={attrOptionList(concepts, editData.source)} value={editData.source_attr} onChange={v => setEditData(p => ({...p, source_attr: v}))} disabled={!editData.source} style={{width:"50%"}} popupClassName="!bg-dark-card" />
+          <Select size="small" placeholder="目标属性" options={attrOptionList(concepts, editData.target)} value={editData.target_attr} onChange={v => setEditData(p => ({...p, target_attr: v}))} disabled={!editData.target} style={{width:"50%"}} popupClassName="!bg-dark-card" />
         </Space.Compact>
       );
     }
@@ -182,16 +175,6 @@ export default function ObjectRelationTable({ ontologyId, activeTab }: Props) {
   if (editingKey === '__new__') dataSource.push({ _key: '__new__', name: '__new__', title: '', source: '', target: '', cardinality: DEFAULT_CARDINALITY, relation_type: [], source_attr: '', target_attr: '', description: '' });
 
   // 展示：源.源属性 = 目标.目标属性（中文展示名，yaml 仍存英文名）
-  const linkAttrText = (r: ObjectRelation) => {
-    if (!r.source_attr || !r.target_attr) return '-';
-    const conceptName = (n: string) => concepts.find(c => c.name === n)?.title || n;
-    const attrName = (cn: string, an: string) => {
-      const a = effectiveAttributes(concepts.find(c => c.name === cn)).find(x => x.name === an);
-      return a?.title || an;
-    };
-    return `${conceptName(r.source)}.${attrName(r.source, r.source_attr)} = ${conceptName(r.target)}.${attrName(r.target, r.target_attr)}`;
-  };
-
   const columns = [
     { title: '英文名称', dataIndex: 'name', key: 'name', width: 100, render: (v: string, r: ObjectRelation) => renderCell(v, r, 'name') },
     { title: '中文名称', dataIndex: 'title', key: 'title', width: 100, render: (v: string, r: ObjectRelation) => renderCell(v, r, 'title', (v2: string) => v2 || '-') },
@@ -199,7 +182,7 @@ export default function ObjectRelationTable({ ontologyId, activeTab }: Props) {
     { title: '目标概念', dataIndex: 'target', key: 'target', width: 100, render: (v: string, r: ObjectRelation) => renderCell(v, r, 'target', (v2: string) => concepts.find(c => c.name === v2)?.title || v2 || '-') },
     { title: '基数', dataIndex: 'cardinality', key: 'cardinality', width: 150, render: (v: string, r: ObjectRelation) => renderCell(v, r, 'cardinality', (v2: string) => <span className="text-accent-blue">{v2}</span>) },
     { title: '关系类型', dataIndex: 'relation_type', key: 'relation_type', width: 150, ellipsis: true, render: (v: string[], r: ObjectRelation) => renderCell(v, r, 'relation_type', (list: string[]) => list?.length ? list.join(', ') : '-') },
-    { title: '关联概念属性', dataIndex: 'link_attr', key: 'link_attr', width: 220, ellipsis: true, render: (v: string, r: ObjectRelation) => renderCell(v, r, 'link_attr', () => linkAttrText(r)) },
+    { title: '关联概念属性', dataIndex: 'link_attr', key: 'link_attr', width: 220, ellipsis: true, render: (v: string, r: ObjectRelation) => renderCell(v, r, 'link_attr', () => linkAttrTextOf(concepts, r)) },
     { title: '描述', dataIndex: 'description', key: 'description', width: 200, ellipsis: true, render: (v: string, r: ObjectRelation) => renderCell(v, r, 'description') },
     {
       title: '操作', key: 'actions', width: 100,

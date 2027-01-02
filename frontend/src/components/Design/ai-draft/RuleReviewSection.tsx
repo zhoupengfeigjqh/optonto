@@ -7,7 +7,7 @@ import { choiceLabel, choicesFor, isPendingRule, reviewLabels, reviewGroup, isRu
 import { ToneTag } from './ui';
 import type { Question, Rule } from './types';
 
-export function ruleNote(rule: Rule, draftChoice: string): string {
+function ruleNote(rule: Rule, draftChoice: string): string {
   if (draftChoice === 'review' || draftChoice === 'uncertain') {
     return rule.kind === 'clarification'
       ? '暂不确定：保留澄清问题待确认，不写入对应关系'

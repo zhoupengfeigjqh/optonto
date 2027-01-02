@@ -13,7 +13,7 @@ export function originLabel(origin?: string): string {
   return origin || '来源未记录';
 }
 
-export function isLockedOrigin(origin?: string): boolean {
+function isLockedOrigin(origin?: string): boolean {
   return LOCKED_ORIGINS.includes(origin || '');
 }
 

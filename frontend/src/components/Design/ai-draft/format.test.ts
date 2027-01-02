@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildSummaryText, checkGlyph, checkKindLabel, claroLabel, colKey, colLabel, deliveryMeta, durShort, eventMeta,
-  eventSeverity, flagLabel, fmtClock, fmtDateTime, fmtDur, formatBytes, isActiveStatus, latestCheck,
-  latestChecks, modeLabel, modeTagClass, providerLabel, runBanner, scopeSummary,
+  eventSeverity, flagLabel, fmtClock, fmtDateTime, fmtDur, formatBytes, isActiveStatus,
+  latestChecks, matrixColumns, modeLabel, modeTagClass, providerLabel, runBanner, scopeSummary,
   stageLabel, stageStateLabel, statusDotClass, statusShortLabel, toolLabel,
-  toolRunsForMatrix,
 } from './format';
 import type { Check, Snapshot } from './types';
 
@@ -125,13 +124,9 @@ describe('format 事件与检查映射', () => {
     const skipped: Check = { tool: 'themis_test', kind: 'skipped', round: 1, phase: 'loop', attempt: 1 };
     expect(latestChecks(null)).toEqual({});
     expect(Object.keys(latestChecks([first, skipped, second])).sort()).toEqual(['syntax_check', 'themis_test']);
-    expect(latestCheck([first, second], 'syntax_check')?.kind).toBe('pass');
-    expect(latestCheck(undefined, 'syntax_check')).toBeNull();
-    expect(latestCheck([{ ...skipped, tool: '' } as unknown as Check], 'syntax_check')).toBeNull();
-    const { keys, tools } = toolRunsForMatrix([first, second, skipped]);
-    expect(keys).toEqual(['R1·1', 'V2']);
-    expect(tools).toHaveLength(6);
-    expect(toolRunsForMatrix(undefined).keys).toEqual([]);
+    expect(latestChecks([{ ...skipped, tool: '' } as unknown as Check])).toEqual({});
+    expect(matrixColumns([first, second, skipped])).toEqual(['R1·1', 'V2']);
+    expect(matrixColumns(undefined)).toEqual([]);
   });
 
   it('把未解决标记转为中文说明', () => {

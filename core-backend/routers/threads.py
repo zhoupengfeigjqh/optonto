@@ -1,5 +1,8 @@
 """人机定稿线程 API（本体定稿链路）—— 定稿会话与需求文档。
 
+线程详情恒返回服务端归一后的 ``stage_state`` 与 11 项 ``stages`` 阶段元数据
+（阶段顺序与文案唯一来源 ``prompts.stages``）；阶段动作见 ``routers.stage``。
+
 分层（章程 II）：本模块为接口层，只做参数接收与响应组装；
 所有文件读写与领域规则经业务层 ``services.thread_store``（该领域唯一存储出口），
 **不直连 repositories**，也不再从其他 router 借私有函数。
@@ -8,7 +11,8 @@
 from fastapi import APIRouter, Body
 
 from errors import InvalidInputError
-from services import draft_refs, ontology_refs, thread_store
+from prompts.stages import serialize_stage_definitions
+from services import draft_refs, ontology_refs, stage_flow, thread_store
 
 router = APIRouter(prefix="/api/threads", tags=["人机定稿"])
 
@@ -78,8 +82,13 @@ async def create_thread(body: dict):
 
 @router.get("/{thread_id}")
 async def get_thread(thread_id: str, scenario: str = "", ontology: str = ""):
-    """线程详情（含全部消息）；给定场景/本体时校验归属。"""
-    return thread_store.get_thread(thread_id, scenario, ontology)
+    """线程详情（含全部消息）；给定场景/本体时校验归属。
+
+    响应附带归一后的 ``stage_state`` 与 11 项 ``stages`` 元数据（前端不硬编码阶段文案）。
+    """
+    thread = thread_store.get_thread(thread_id, scenario, ontology)
+    thread["stages"] = serialize_stage_definitions()
+    return thread
 
 
 @router.delete("/{thread_id}")
@@ -92,6 +101,7 @@ async def delete_thread(thread_id: str):
 @router.delete("/{thread_id}/messages/{message_id}")
 async def delete_round(thread_id: str, message_id: str):
     """软删除该消息所在的一整轮对话（不再进入后续模型上下文），返回更新后的线程详情。"""
+    stage_flow.assert_idle(thread_id)
     return thread_store.delete_round(thread_id, message_id)
 
 
@@ -112,7 +122,7 @@ async def list_requirements(scenario: str = "", ontology: str = ""):
 
 
 @router.get("/{thread_id}/requirements/{filename}")
-async def get_requirement_file(thread_id: str, filename: str, scenario: str = "", ontology: str = ""):
+async def get_requirement_file(thread_id: str, filename: str):
     """读取需求文档内容。"""
     return thread_store.get_requirement_file(thread_id, filename)
 

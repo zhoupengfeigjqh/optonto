@@ -21,6 +21,52 @@ export interface ThreadMessage {
   timestamp: string;
   /** 软删除时间：有值表示该消息所属轮次已删除，不再展示/不再进入后续上下文 */
   deleted_at?: string;
+  /** 消息所属阶段 id（创建时写入当前阶段） */
+  stage?: string;
+}
+
+/** 服务端阶段状态（随线程持久化） */
+export interface StageState {
+  current_stage: string;
+  done_stages: string[];
+  invalidated_stages: string[];
+  /** 已跳过的阶段（skip 动作落盘；重做/回退后由服务端归一移除），仅作展示标识 */
+  skipped_stages?: string[];
+  intro_shown: boolean;
+  exported_current: boolean;
+  revision: number;
+}
+
+/** 阶段元数据（顺序即阶段顺序，前端不硬编码阶段文案） */
+export interface StageDefinition {
+  id: string;
+  name: string;
+  unit: string;
+  goal: string;
+  entry: string;
+  exit: string;
+}
+
+export type StageAction = 'start' | 'advance' | 'skip' | 'modify';
+
+export interface StageActionPayload {
+  action: StageAction;
+  revision: number;
+  from_stage?: string;
+  stage?: string;
+}
+
+export interface StageActionResult {
+  stage_state: StageState;
+  next_stage: string | null;
+}
+
+export interface ExportThreadResult {
+  message: string;
+  path: string;
+  filename: string;
+  stage_state: StageState;
+  next_stage: string | null;
 }
 
 /** 上下文归档状态：早期对话被压缩成摘要后注入系统提示词（messages 全量仍在后端） */
@@ -100,6 +146,10 @@ export interface Thread {
   ontology_refs?: OntologyRefSnapshot;
   /** 本体草稿参考快照；未引用时**不出现该键** */
   draft_refs?: DraftRefSnapshot;
+  /** 服务端归一后的阶段状态（GET 恒返回；新建线程即带初始状态） */
+  stage_state: StageState;
+  /** 11 项阶段元数据（GET 恒返回，顺序固定） */
+  stages: StageDefinition[];
 }
 
 export const getNextThreadVersion = (scenario: string, ontology: string) =>
@@ -167,14 +217,36 @@ export const generateOntology = (threadId: string, filename: string, sections: s
 export const getOntologyTemplateSections = () =>
   request<{ sections: string[] }>('/api/threads/ontology-template/sections');
 
-export const exportThread = (id: string, ontologyName: string, content: string, selectedIndices: number[] = []) =>
-  request<{ message: string; path: string; filename: string }>(`/api/threads/${id}/export`, { method: 'POST', body: JSON.stringify({ ontology_name: ontologyName, content, selected_indices: selectedIndices }) });
+export const exportThread = (
+  id: string,
+  ontologyName: string,
+  content: string,
+  selectedIndices: number[],
+  revision: number,
+) =>
+  request<ExportThreadResult>(`/api/threads/${id}/export`, {
+    method: 'POST',
+    body: JSON.stringify({ ontology_name: ontologyName, content, selected_indices: selectedIndices, revision }),
+  });
 
-export const chatStream = (threadId: string, message: string, grilling: boolean = false): Promise<Response> =>
+/** 显式阶段动作：开始本阶段对话 / 顺序推进 / 修改已完成阶段（使后续失效） */
+export const stageAction = (threadId: string, payload: StageActionPayload) =>
+  request<StageActionResult>(`/api/threads/${threadId}/stage`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+
+export const chatStream = (
+  threadId: string,
+  message: string,
+  grilling: boolean = false,
+  signal?: AbortSignal,
+): Promise<Response> =>
   fetch(`/api/threads/${threadId}/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ message, grilling }),
+    signal,
   });
 
 // ─── Requirement Files ───────────────────────────────────────────────────
@@ -205,14 +277,10 @@ export const listRequirements = (scenario?: string, ontology?: string) => {
   return request<RequirementItem[]>(url);
 };
 
-export const getRequirementFile = (threadId: string, filename: string, scenario?: string, ontology?: string) => {
-  let url = `/api/threads/${threadId}/requirements/${filename}`;
-  const params: string[] = [];
-  if (scenario) params.push(`scenario=${encodeURIComponent(scenario)}`);
-  if (ontology) params.push(`ontology=${encodeURIComponent(ontology)}`);
-  if (params.length) url += '?' + params.join('&');
-  return request<{ content: string; filename: string; thread_id: string }>(url);
-};
+export const getRequirementFile = (threadId: string, filename: string) =>
+  request<{ content: string; filename: string; thread_id: string }>(
+    `/api/threads/${threadId}/requirements/${filename}`,
+  );
 
 export const saveRequirementFile = (threadId: string, filename: string, content: string) =>
   request<{ message: string }>(`/api/threads/${threadId}/requirements/${filename}`, { method: 'PUT', body: JSON.stringify({ content }) });

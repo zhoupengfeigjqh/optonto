@@ -148,7 +148,8 @@ def _check_concepts(data: OntologyData, lookup: OntologyData, errors: list[str])
 
 def _check_concept_relations(data: OntologyData, lookup: OntologyData, errors: list[str]) -> None:
     for relation in data.concept_relations:
-        _check(errors, validate_concept_relation, relation, lookup, exclude_name=relation.name)
+        exclude_key = (relation.source, relation.name, relation.target)
+        _check(errors, validate_concept_relation, relation, lookup, exclude_key=exclude_key)
         if relation.relation_type != "SubClassOf":
             continue
         if not (relation.source_attr and relation.target_attr):

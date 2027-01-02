@@ -16,10 +16,10 @@ import {
   fmtClock,
   fmtDur,
   latestChecks,
+  matrixColumns,
   stageLabel,
   stageStateLabel,
   toolLabel,
-  toolRunsForMatrix,
 } from './format';
 import { Btn, PanelCard, SpinDot, ToneTag } from './ui';
 import type { Check, RunEvent, Stage, TermCall } from './types';
@@ -176,14 +176,14 @@ function StageDetail({
         {!!stage.retries && (
           <div>
             <dt className="inline text-text-muted">重试次数：</dt>
-            <dd className="inline text-text-secondary">{stage.retries ?? 0}</dd>
+            <dd className="inline text-text-secondary">{stage.retries}</dd>
           </div>
         )}
         {stage.reused_from && (
           <div>
             <dt className="inline text-text-muted">复用来源：</dt>
             <dd className="inline text-text-secondary">
-              {stage.reused_from ? `${stage.reused_from}（复用已完成阶段产物，未重新执行）` : '无'}
+              {stage.reused_from}（复用已完成阶段产物，未重新执行）
             </dd>
           </div>
         )}
@@ -191,7 +191,7 @@ function StageDetail({
           <div className="sm:col-span-2">
             <dt className="inline text-text-muted">详情：</dt>
             <dd className="inline whitespace-pre-wrap break-words text-text-secondary">
-              {stage.detail || '—'}
+              {stage.detail}
             </dd>
           </div>
         )}
@@ -419,7 +419,7 @@ function Matrix({
   checks: Check[];
   onOpen: (detail: { check: Check; col: string }) => void;
 }) {
-  const { keys } = toolRunsForMatrix(checks);
+  const keys = matrixColumns(checks);
   if (!checks.length) {
     return <div className="px-2.5 py-6 text-center text-xs text-text-muted">暂无检查记录</div>;
   }

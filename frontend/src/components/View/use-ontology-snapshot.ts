@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { getOntologyData, getConcepts, type OntologyData, type Concept } from '@/api/client';
+import { errorMessage } from '@/lib/values';
 import { message } from 'antd';
 
 /** 图谱共享本体原始数据和可继承属性。仅当前可见视图接收最新一轮加载结果。 */
@@ -21,7 +22,7 @@ export function useOntologySnapshot(ontologyId: string, active: boolean) {
           return { data, concepts, revision: (prev?.revision ?? 0) + 1 };
         });
       })
-      .catch(e => { if (!cancelled) message.error('本体加载失败，视图未更新：' + e.message); })
+      .catch(e => { if (!cancelled) message.error('本体加载失败，视图未更新：' + errorMessage(e)); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [active, ontologyId, refresh]);

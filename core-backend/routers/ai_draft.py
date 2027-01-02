@@ -14,10 +14,26 @@ from services.draft_contract import contract
 router = APIRouter(prefix="/api/ontologies/{oid}/ai-draft", tags=["AI 初稿"])
 
 
-async def _read_upload(value, limit: int) -> tuple[str, bytes]:
+async def _read_upload(value) -> tuple[str, bytes]:
     filename = str(getattr(value, "filename", "") or "未命名文件")
-    raw = await value.read(limit + 1)
+    raw = await value.read(contract.MAX_FILE_BYTES + 1)
     return filename, raw
+
+
+def _is_json(request: Request) -> bool:
+    return (request.headers.get("content-type") or "").lower().startswith("application/json")
+
+
+async def _json_body(request: Request, *, strict: bool) -> dict:
+    if not _is_json(request):
+        return {}
+    try:
+        data = await request.json()
+    except Exception:
+        if strict:
+            raise UnprocessableError("请求体不是有效 JSON") from None
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 def _idempotency_key(form, request: Request) -> str:
@@ -27,9 +43,7 @@ def _idempotency_key(form, request: Request) -> str:
 
 async def _form_payload(request: Request) -> dict:
     """读取 multipart 表单或兼容旧版 JSON 提交，统一为服务层普通参数。"""
-    content_type = (request.headers.get("content-type") or "").lower()
-    limit = contract.MAX_FILE_BYTES
-    if content_type.startswith("application/json"):
+    if _is_json(request):
         try:
             data = await request.json()
         except Exception:
@@ -65,7 +79,7 @@ async def _form_payload(request: Request) -> dict:
     cqs_file = None
     upload = form.get("cqs")
     if upload is not None and not isinstance(upload, str) and getattr(upload, "filename", None):
-        filename, raw = await _read_upload(upload, limit)
+        filename, raw = await _read_upload(upload)
         if cached or raw:
             cqs_file = (filename, raw)
     elif cached and isinstance(upload, str):
@@ -79,7 +93,7 @@ async def _form_payload(request: Request) -> dict:
                 continue
             if isinstance(value, str) or not getattr(value, "filename", None):
                 continue
-            filename, raw = await _read_upload(value, limit)
+            filename, raw = await _read_upload(value)
             if cached or raw:
                 aux_files.append({"category": category, "filename": filename, "bytes": raw})
     return {
@@ -122,7 +136,7 @@ async def create_run(oid: str, request: Request):
     payload = await _form_payload(request)
     if payload.get("snapshot") or payload.get("previous_input_id"):
         raise UnprocessableError("提交时请使用输入快照编号")
-    return ai_draft.create_run(oid, payload)
+    return await asyncio.to_thread(ai_draft.create_run, oid, payload)
 
 
 @router.get("/runs")
@@ -190,18 +204,11 @@ def download_zip(oid: str, run_id: str):
 
 @router.post("/runs/{run_id}/rerun", status_code=202)
 async def rerun(oid: str, run_id: str, request: Request):
-    payload: dict = {}
-    if (request.headers.get("content-type") or "").lower().startswith("application/json"):
-        try:
-            body = await request.json()
-            if isinstance(body, dict):
-                payload = body
-        except Exception:
-            payload = {}
+    payload = await _json_body(request, strict=False)
     key = str(payload.get("idempotency_key") or "").strip() or request.headers.get("idempotency-key", "").strip()
     if key:
         payload["idempotency_key"] = key
-    return ai_draft.rerun(oid, run_id, payload)
+    return await asyncio.to_thread(ai_draft.rerun, oid, run_id, payload)
 
 
 @router.post("/runs/{run_id}/cancel")
@@ -211,18 +218,12 @@ def cancel(oid: str, run_id: str):
 
 @router.put("/runs/{run_id}")
 async def rename_run(oid: str, run_id: str, request: Request):
-    payload = {}
-    if (request.headers.get("content-type") or "").lower().startswith("application/json"):
-        try:
-            data = await request.json()
-            if isinstance(data, dict):
-                payload = data
-        except Exception:
-            raise UnprocessableError("请求体不是有效 JSON") from None
+    if _is_json(request):
+        payload = await _json_body(request, strict=True)
     else:
         form = await request.form()
         payload = {"name": form.get("name")}
-    return ai_draft.rename_run(oid, run_id, payload.get("name"))
+    return await asyncio.to_thread(ai_draft.rename_run, oid, run_id, payload.get("name"))
 
 
 @router.delete("/runs/{run_id}")

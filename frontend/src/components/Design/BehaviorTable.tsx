@@ -135,8 +135,6 @@ export default function BehaviorTable({ ontologyId, activeTab }: Props) {
     if (dataIndex === 'name') return <Input size="small" value={editData.name || ''} onChange={setText('name')} className="bg-dark-bg border-dark-border text-text-primary" />;
     if (dataIndex === 'title') return <Input size="small" value={editData.title || ''} onChange={setText('title')} className="bg-dark-bg border-dark-border text-text-primary" />;
     if (dataIndex === 'description') return <Input size="small" value={editData.description || ''} onChange={setText('description')} className="bg-dark-bg border-dark-border text-text-primary" />;
-    if (dataIndex === 'params') return <Button size="small" icon={<CodeOutlined />} onClick={openParamsEditor}>编辑</Button>;
-    if (dataIndex === 'response') return <Button size="small" icon={<CodeOutlined />} onClick={openResponseEditor}>编辑</Button>;
     if (dataIndex === 'related_concept') {
       // 行为关联概念唯一（标量）：切换概念时清空状态跃迁（旧状态枚举已失效）
       return <Select size="small" allowClear placeholder="选" value={editData.related_concept || undefined}

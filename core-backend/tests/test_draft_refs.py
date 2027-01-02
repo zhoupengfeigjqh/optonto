@@ -7,10 +7,9 @@ from fastapi.testclient import TestClient
 
 import services as services_pkg
 from errors import DomainError
-from routers.chat import _build_system_message
 from routers.ontology_refs import router as refs_router
 from routers.threads import router as threads_router
-from services import context_compactor, draft_refs, draft_store as store, thread_store
+from services import context_compactor, draft_refs, draft_store as store, stage_prompt, stage_state, thread_store
 
 TTL = """@prefix owl: <http://www.w3.org/2002/07/owl#> .
 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
@@ -173,11 +172,16 @@ def test_thread_snapshot_and_prompt_order(client, env):
     store.remove_from_index("demo", "run-ok")
     assert thread_store.get_thread(created["id"])["draft_refs"]["prompt_text"] == thread["draft_refs"]["prompt_text"]
 
-    base = _build_system_message()
-    assert _build_system_message(draft_refs_text="") == base  # 空引用时逐字节一致
-    combined = _build_system_message(summary_text="可变摘要MARKER",
-                                     ontology_refs_text="存量硬约束MARKER",
-                                     draft_refs_text=thread["draft_refs"]["prompt_text"])
+    state = stage_state.initial_state()
+    base = stage_prompt.build_system_prompt({"stage_state": state})
+    assert stage_prompt.build_system_prompt(
+        {"stage_state": state}, draft_refs_text="",
+    ) == base  # 空引用时逐字节一致
+    combined = stage_prompt.build_system_prompt(
+        {"stage_state": state}, summary_text="可变摘要MARKER",
+        ontology_refs_text="存量硬约束MARKER",
+        draft_refs_text=thread["draft_refs"]["prompt_text"],
+    )
     assert combined.startswith(base)
     assert (combined.index("存量硬约束MARKER") < combined.index(draft_refs.SECTION_HEAD)
             < combined.index("可变摘要MARKER"))
@@ -191,7 +195,7 @@ def test_compaction_budget_counts_draft_refs(env):
     thread = {"messages": messages, "context": {"covered_until": 0, "summary": ""}}
     draft_text = draft_refs.SECTION_HEAD + "\n" + ("参考内容" * 80) + "\n" + draft_refs.SECTION_TAIL
     # 固定触发条件为轮数规则，保证 tokens_before 的差值只来自草稿段
-    with mock.patch.object(context_compactor, "_system_prompt_tokens", return_value=100), \
+    with mock.patch.object(stage_prompt, "estimate_system_prompt_tokens", return_value=100), \
          mock.patch.object(context_compactor, "CONTEXT_TRIGGER_ROUNDS", 5), \
          mock.patch.object(context_compactor, "CONTEXT_KEEP_ROUNDS", 8):
         plan_plain = context_compactor.plan_compaction(thread)

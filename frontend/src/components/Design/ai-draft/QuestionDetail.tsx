@@ -8,7 +8,7 @@ import { claroLabel } from './format';
 import { ToneTag } from './ui';
 import type { Question } from './types';
 
-export function AxisTags({ question }: { question: Question }) {
+function AxisTags({ question }: { question: Question }) {
   const statuses = (question.statuses || {}) as Record<string, boolean | undefined>;
   return (
     <span className="inline-flex flex-wrap gap-1">

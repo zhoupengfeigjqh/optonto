@@ -115,7 +115,9 @@ export default function TargetConfigModal({ open, behaviorLabel, initialTarget, 
     setTestState('testing');
     setTestError('');
     try {
-      const r = await listMCPTools(target, headers, MCP_TEST_TIMEOUT_S);
+      // 平台固定业务 MCP 无鉴权：无论历史是否残留请求头，都不发送
+      const effectiveHeaders = isBusinessServer(target) ? undefined : headers;
+      const r = await listMCPTools(target, effectiveHeaders, MCP_TEST_TIMEOUT_S);
       if (r.success) {
         setMcpTools(r.tools);
         setTestState('ok');
@@ -155,13 +157,18 @@ export default function TargetConfigModal({ open, behaviorLabel, initialTarget, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  /** 地址或请求头变更 → 之前测出的工具清单作废，必须重新测试 */
-  const handleUrlChange = (value: string) => {
-    setServerUrl(value);
+  /** 地址/请求头变更或手动重测前：作废旧工具清单与测试结论，强制重新选择工具 */
+  const resetProbe = () => {
     setMcpTools([]);
     setSelectedToolName('');
     setTestState('idle');
     setTestError('');
+  };
+
+  /** 地址变更 → 之前测出的工具清单作废，必须重新测试 */
+  const handleUrlChange = (value: string) => {
+    setServerUrl(value);
+    resetProbe();
   };
 
   const handleManualTest = () => {
@@ -170,8 +177,7 @@ export default function TargetConfigModal({ open, behaviorLabel, initialTarget, 
       message.warning(parsed.error);
       return;
     }
-    // 地址改了就要重选工具：清空旧选择，避免"测的是新地址、存的还是旧工具"
-    setSelectedToolName('');
+    resetProbe();
     void runTest(serverUrl, parsed.headers);
   };
 
@@ -192,6 +198,7 @@ export default function TargetConfigModal({ open, behaviorLabel, initialTarget, 
   const handleTrial = async () => {
     let args: Record<string, unknown>;
     try { args = JSON.parse(trialArgs || '{}'); } catch { message.warning('样例参数 JSON 格式错误'); return; }
+    if (!isRecord(args)) { message.warning('样例参数必须是 JSON 对象'); return; }
     const parsedHeaders = parseHeaders(headersText);
     if (parsedHeaders.error) { message.warning(parsedHeaders.error); return; }
     // 固定服务无鉴权；外部服务的鉴权头来自上方输入
@@ -283,11 +290,7 @@ export default function TargetConfigModal({ open, behaviorLabel, initialTarget, 
               placeholder={'{"Authorization": "Bearer xxx"}'}
               onChange={e => {
                 setHeadersText(e.target.value);
-                // 请求头变了，之前的测试结果不再可信
-                setTestState('idle');
-                setTestError('');
-                setMcpTools([]);
-                setSelectedToolName('');
+                resetProbe();
               }}
               className="bg-dark-bg border-dark-border text-text-primary font-mono text-xs"
             />

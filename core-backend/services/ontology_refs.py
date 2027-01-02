@@ -16,13 +16,12 @@
 纯函数部分（提取 / 渲染 / 冲突）无 I/O，可直接单测。
 """
 
-from datetime import datetime, timezone
-
 from config import ONTOLOGY_REF_MAX_COUNT, ONTOLOGY_REF_MAX_TOKENS
 from errors import InvalidInputError, NotFoundError
 from services.context_compactor import estimate_tokens
 from services.inheritance import effective_map
 from services.ontology_summary import format_constraint
+from services.ref_utils import clean_ref_text, now_iso
 
 # ─── 常量 ───────────────────────────────────────────────────────────────────────
 
@@ -48,24 +47,8 @@ _RULES = (
 
 # ─── 基础工具 ───────────────────────────────────────────────────────────────────
 
-def _clean(value) -> str:
-    """控制字符折叠为单个空格；其余可见字符原样保留（不转义、不改写）。"""
-    text = "" if value is None else str(value)
-    out: list[str] = []
-    prev_space = False
-    for ch in text:
-        if ch in "\r\n\t":
-            if not prev_space:
-                out.append(" ")
-                prev_space = True
-            continue
-        out.append(ch)
-        prev_space = ch == " "
-    return "".join(out).strip()
-
-
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+_clean = clean_ref_text
+_now_iso = now_iso
 
 
 # ─── 提取 ───────────────────────────────────────────────────────────────────────

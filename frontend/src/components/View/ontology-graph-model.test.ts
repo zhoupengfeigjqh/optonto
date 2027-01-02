@@ -274,6 +274,24 @@ describe('formatNodeTooltip — 仅概念节点显示悬停信息', () => {
     expect(formatNodeTooltip(byId('rule:r1'))).toBe('');
     expect(formatNodeTooltip(byId('function:f1'))).toBe('');
   });
+
+  it('防御：节点标题/描述/属性中的 HTML 字符被转义', () => {
+    const html = formatNodeTooltip({
+      id: 'concept:X',
+      name: 'X',
+      title: '<img src=x onerror="alert(1)">',
+      category: CONCEPT_CATEGORY,
+      symbolSize: 55,
+      description: '<script>alert(2)</script>',
+      attributes: [{ name: 'a', type: '<b>', title: '名&称' }],
+    });
+    expect(html).not.toContain('<img');
+    expect(html).not.toContain('<script');
+    expect(html).toContain('&lt;img src=x onerror=&quot;alert(1)&quot;&gt;');
+    expect(html).toContain('&lt;script&gt;alert(2)&lt;/script&gt;');
+    expect(html).toContain('名&amp;称');
+    expect(html).toContain('&lt;b&gt;');
+  });
 });
 
 // ─── P0：类型过滤 / 搜索定位 ───────────────────────────────────────────────

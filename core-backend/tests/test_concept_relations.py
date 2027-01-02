@@ -221,6 +221,37 @@ class TestValidateConceptRelation(unittest.TestCase):
                 data,
             )
 
+    def test_同名不同概念对的对称关系仍拦截重复(self) -> None:
+        data = _data()
+        data.concept_relations.extend([
+            ConceptRelationItem(
+                name="sameName", relation_type="DisjointWith",
+                source="DraftOrder", target="PurchaseOrder",
+            ),
+            ConceptRelationItem(
+                name="sameName", relation_type="DisjointWith",
+                source="PurchaseOrder", target="SalesOrder",
+            ),
+        ])
+        with self.assertRaises(InvalidInputError):
+            validate_concept_relation(
+                ConceptRelationItem(
+                    name="sameName", relation_type="DisjointWith",
+                    source="SalesOrder", target="PurchaseOrder",
+                ),
+                data,
+                exclude_key=("DraftOrder", "sameName", "PurchaseOrder"),
+            )
+        # 排除自身后，同名但属于不同概念对的已有行不误判
+        validate_concept_relation(
+            ConceptRelationItem(
+                name="sameName", relation_type="DisjointWith",
+                source="DraftOrder", target="PurchaseOrder",
+            ),
+            data,
+            exclude_key=("DraftOrder", "sameName", "PurchaseOrder"),
+        )
+
     def test_关联属性单端填写拒绝(self) -> None:
         with self.assertRaises(InvalidInputError):
             validate_concept_relation(

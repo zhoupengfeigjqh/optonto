@@ -192,3 +192,132 @@ describe('renderMarkdown — 边界与容错', () => {
     expect(html).not.toContain('<table');
   });
 });
+
+// ─── ⑤ JSON 列折叠（阶段3/4B/6 行为与函数总表的 输入参数/返回结构） ─────────
+
+describe('renderMarkdown — JSON 列折叠（输入参数/返回结构）', () => {
+  const buildTable = (header: string, cell: string, extraHeader = '英文名', extraCell = 'QueryA') =>
+    `| ${extraHeader} | ${header} |\n| --- | --- |\n| ${extraCell} | ${cell} |`;
+
+  it('输入参数列的 JSON 单元格折叠为 details，摘要含列名与顶层字段数，展开为美化 JSON', () => {
+    const html = renderMarkdown(buildTable('输入参数', '{"supplierId":{"type":"string"},"itemLines":{"type":"array"}}'));
+    expect(html).toContain('<details');
+    expect(html).toContain('<summary');
+    expect(html).toContain('输入参数 · 2 项');
+    expect(html).toContain('<pre');
+    // 美化缩进（原单元格是单行 JSON）
+    expect(html).toContain('\n  "supplierId"');
+  });
+
+  it('返回结构列同样折叠', () => {
+    const html = renderMarkdown(buildTable('返回结构', '{"affected_rows":{"type":"integer"}}'));
+    expect(html).toContain('<details');
+    expect(html).toContain('返回结构 · 1 项');
+  });
+
+  it('非目标列的 JSON 不折叠；目标列的非 JSON 内容也不折叠', () => {
+    const jsonElsewhere = renderMarkdown(buildTable('备注', '{"a":1}'));
+    expect(jsonElsewhere).not.toContain('<details');
+    const nonJsonTarget = renderMarkdown(buildTable('输入参数', '无'));
+    expect(nonJsonTarget).not.toContain('<details');
+    expect(nonJsonTarget).toContain('>无<');
+  });
+
+  it('JSON 单元格内容经转义，防线不因折叠旁路', () => {
+    const html = renderMarkdown(buildTable('输入参数', '{"note":"<script>alert(1)</script>"}'));
+    expect(html).toContain('<details');
+    expect(html).not.toContain('<script>');
+    expect(html).toContain('&lt;script&gt;');
+  });
+
+  it('非法 JSON 按原文折叠展示，不抛错、不丢内容', () => {
+    const html = renderMarkdown(buildTable('输入参数', '{"a":1,,}'));
+    expect(html).toContain('<details');
+    expect(html).toContain('<pre');
+    expect(html).toContain('{"a":1,,}');
+  });
+
+  it('同一表格多行：仅目标列逐格折叠，普通列仍走行内渲染', () => {
+    const md = [
+      '| 英文名 | 输入参数 |',
+      '| --- | --- |',
+      '| QueryA | {"supplierId":{"type":"string"}} |',
+      '| QueryB | 无 |',
+    ].join('\n');
+    const html = renderMarkdown(md);
+    expect((html.match(/<details/g) || []).length).toBe(1);
+    expect(html).toContain('QueryB');
+  });
+
+  it('表格结束后表头记忆随之重置，不影响后续普通表格', () => {
+    const md = [
+      '| 英文名 | 输入参数 |',
+      '| --- | --- |',
+      '| QueryA | {"a":1} |',
+      '',
+      '| 名称 | 数量 |',
+      '| --- | --- |',
+      '| 甲 | {"b":2} |',
+    ].join('\n');
+    const html = renderMarkdown(md);
+    expect((html.match(/<details/g) || []).length).toBe(1);
+    expect(html).toContain('{"b":2}');
+  });
+});
+
+// ─── ⑥ 非表格 JSON 折叠（独立代码块：输入参数/返回结构有时不走表格输出） ──────
+
+describe('renderMarkdown — 非表格 JSON 折叠（代码块）', () => {
+  const jsonBlock = '{\n  "supplierId": {\n    "type": "string"\n  }\n}';
+
+  it('```json 代码块整体为 JSON 对象时折叠，徽标取前置标题的「输入参数」', () => {
+    const html = renderMarkdown(`### 输入参数\n\n\`\`\`json\n${jsonBlock}\n\`\`\``);
+    expect(html).toContain('<details');
+    expect(html).toContain('输入参数 · 1 项');
+    expect(html).toContain('<pre');
+  });
+
+  it('前置标题含「返回结构」时徽标为「返回结构」；无上下文时用「JSON」', () => {
+    const withReturn = renderMarkdown(`#### 返回结构\n\n\`\`\`\n${jsonBlock}\n\`\`\``);
+    expect(withReturn).toContain('返回结构 · 1 项');
+    const withoutContext = renderMarkdown(`\`\`\`json\n${jsonBlock}\n\`\`\``);
+    expect(withoutContext).toContain('JSON · 1 项');
+    expect(withoutContext).not.toContain('输入参数');
+  });
+
+  it('前置标题与代码块之间隔空行仍能取到上下文；隔表格则重置', () => {
+    const afterBlank = renderMarkdown(`### 输入参数\n\n\`\`\`json\n${jsonBlock}\n\`\`\``);
+    expect(afterBlank).toContain('输入参数 · 1 项');
+    const afterTable = renderMarkdown(
+      `### 输入参数\n\n| 名称 | 数量 |\n| --- | --- |\n| 甲 | 1 |\n\n\`\`\`json\n${jsonBlock}\n\`\`\``,
+    );
+    expect(afterTable).toContain('JSON · 1 项');
+  });
+
+  it('非 JSON 代码块与其他语言代码块保持原有 <pre> 展示', () => {
+    const sql = renderMarkdown('```sql\nSELECT 1\n```');
+    expect(sql).not.toContain('<details');
+    expect(sql).toContain('<code>SELECT 1</code>');
+    const text = renderMarkdown('```\n这是普通文本\n```');
+    expect(text).not.toContain('<details');
+    const notObject = renderMarkdown('```json\n[1, 2, 3]\n```');
+    expect(notObject).not.toContain('<details');
+    expect(notObject).toContain('<code>[1, 2, 3]</code>');
+  });
+
+  it('JSON 代码块内容经转义，防线不因折叠旁路', () => {
+    const html = renderMarkdown('```json\n{"note":"<script>alert(1)</script>"}\n```');
+    expect(html).toContain('<details');
+    expect(html).not.toContain('<script>');
+    expect(html).toContain('&lt;script&gt;');
+  });
+
+  it('未闭合代码块按同一规则渲染（JSON 折叠、非 JSON 原样）', () => {
+    const json = renderMarkdown('```json\n{"a":1}');
+    expect(json).toContain('<details');
+    expect(json).toContain('JSON · 1 项');
+    const text = renderMarkdown('```\n未闭合的代码');
+    expect(text).not.toContain('<details');
+    expect(text).toContain('未闭合的代码');
+  });
+});

@@ -14,10 +14,11 @@ import { Button, Input, Select, Modal, message, Space } from 'antd';
 import { PlusOutlined, DeleteOutlined, EditOutlined, CheckOutlined, CloseOutlined } from '@ant-design/icons';
 import {
   getConceptRelations, createConceptRelation, updateConceptRelation, deleteConceptRelation,
-  getConcepts, effectiveAttributes, relationKey, Concept, ConceptRelation,
+  getConcepts, relationKey, Concept, ConceptRelation,
 } from '@/api/client';
 import ResizableTable from '@/components/ResizableTable';
 import { useTablePagination } from '@/lib/table-pagination';
+import { attrOptionList, attrTypeOf, conceptOptionList, linkAttrTextOf } from './relation-helpers';
 
 interface Props { ontologyId: string; activeTab?: string; }
 
@@ -54,13 +55,7 @@ export default function ConceptRelationTable({ ontologyId, activeTab }: Props) {
 
   // 行标识用三元组：关系名允许重复（不再要求名称唯一）
   const isEditing = (record: ConceptRelation) => relationKey(record) === editingKey;
-  const conceptOptions = concepts.map(c => ({ label: c.title || c.name, value: c.name }));
-
-  const attrOptions = (conceptName?: string) =>
-    effectiveAttributes(concepts.find(c => c.name === conceptName))
-      .map(a => ({ label: `${a.title || a.name}（${a.type}）`, value: a.name }));
-  const attrType = (conceptName?: string, attrName?: string) =>
-    effectiveAttributes(concepts.find(c => c.name === conceptName)).find(a => a.name === attrName)?.type;
+  const conceptOptions = conceptOptionList(concepts);
 
   const handleAdd = () => {
     setEditData({
@@ -96,10 +91,11 @@ export default function ConceptRelationTable({ ontologyId, activeTab }: Props) {
       message.warning('关联概念属性必须两端同时填写，或同时留空');
       return false;
     }
-    // 对称关系：同一概念对（含反向）只允许一条，避免后端 400
+    // 对称关系：同一概念对（含反向）只允许一条，避免后端 400；按三元组排除正在编辑的自身行
     if (!derived) {
+      const currentKey = editingKey === '__new__' ? undefined : editingKey;
       const duplicated = relations.some(r =>
-        r.name !== record.name
+        relationKey(r) !== currentKey
         && r.relation_type === editData.relation_type
         && ((r.source === editData.source && r.target === editData.target)
           || (r.source === editData.target && r.target === editData.source)));
@@ -109,8 +105,8 @@ export default function ConceptRelationTable({ ontologyId, activeTab }: Props) {
       }
     }
     if (editData.source_attr && editData.target_attr) {
-      const sType = attrType(editData.source, editData.source_attr);
-      const tType = attrType(editData.target, editData.target_attr);
+      const sType = attrTypeOf(concepts, editData.source, editData.source_attr);
+      const tType = attrTypeOf(concepts, editData.target, editData.target_attr);
       if (sType && tType && sType !== tType) {
         message.warning(`关联属性类型不一致：${editData.source}.${editData.source_attr}（${sType}）≠ ${editData.target}.${editData.target_attr}（${tType}），请重新选择`);
         return false;
@@ -167,15 +163,7 @@ export default function ConceptRelationTable({ ontologyId, activeTab }: Props) {
     });
   };
 
-  const linkAttrText = (r: ConceptRelation) => {
-    if (!r.source_attr || !r.target_attr) return '-';
-    const conceptName = (n: string) => concepts.find(c => c.name === n)?.title || n;
-    const attrName = (cn: string, an: string) => {
-      const a = effectiveAttributes(concepts.find(c => c.name === cn)).find(x => x.name === an);
-      return a?.title || an;
-    };
-    return `${conceptName(r.source)}.${attrName(r.source, r.source_attr)} = ${conceptName(r.target)}.${attrName(r.target, r.target_attr)}`;
-  };
+  const linkAttrText = (r: ConceptRelation) => linkAttrTextOf(concepts, r);
 
   const renderCell = <V extends React.ReactNode,>(val: V, record: ConceptRelation, dataIndex: string, render?: (v: V) => React.ReactNode) => {
     const derived = isSubClass(record);
@@ -196,8 +184,8 @@ export default function ConceptRelationTable({ ontologyId, activeTab }: Props) {
     if (dataIndex === 'link_attr') {
       return (
         <Space.Compact block>
-          <Select size="small" placeholder="源属性" options={attrOptions(editData.source)} value={editData.source_attr} onChange={v => setEditData(p => ({...p, source_attr: v}))} disabled={!editData.source} style={{width:"50%"}} popupClassName="!bg-dark-card" />
-          <Select size="small" placeholder="目标属性" options={attrOptions(editData.target)} value={editData.target_attr} onChange={v => setEditData(p => ({...p, target_attr: v}))} disabled={!editData.target} style={{width:"50%"}} popupClassName="!bg-dark-card" />
+          <Select size="small" placeholder="源属性" options={attrOptionList(concepts, editData.source)} value={editData.source_attr} onChange={v => setEditData(p => ({...p, source_attr: v}))} disabled={!editData.source} style={{width:"50%"}} popupClassName="!bg-dark-card" />
+          <Select size="small" placeholder="目标属性" options={attrOptionList(concepts, editData.target)} value={editData.target_attr} onChange={v => setEditData(p => ({...p, target_attr: v}))} disabled={!editData.target} style={{width:"50%"}} popupClassName="!bg-dark-card" />
         </Space.Compact>
       );
     }

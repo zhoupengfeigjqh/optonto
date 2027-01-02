@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Body
 
 from errors import InvalidInputError, NotFoundError
 
@@ -14,6 +14,7 @@ from services import concept_relations as cr
 from services.entity_crud import ensure_unique, find_index
 from services.inheritance import (
     clear_parent_references,
+    effective_map,
     inherited_of,
     normalized_restrictions,
     prune_restrictions,
@@ -30,9 +31,10 @@ async def list_concepts(ontology_id: str):
     """概念列表：自有属性 + 派生继承属性（spec 005，继承项只读）。"""
     sc_name, on_name = await get_ontology_names(ontology_id)
     data = load_ontology_data(sc_name, on_name)
-    inherited = inherited_of(data.concepts)
+    effective = effective_map(data.concepts)
+    inherited = inherited_of(data.concepts, effective)
     # 收窄读时自愈：父概念后续收窄后，子概念存量收窄自动交集/钳制，前端拿到的永远合法
-    normalized = normalized_restrictions(data.concepts)
+    normalized = normalized_restrictions(data.concepts, effective)
     return [
         ConceptView(
             **{**c.model_dump(), "attribute_restrictions": normalized.get(c.name, {})},
@@ -50,7 +52,7 @@ async def list_concepts(ontology_id: str):
 
 
 @router.put("/{concept_name}/attributes")
-async def update_attributes(ontology_id: str, concept_name: str, body: Any):
+async def update_attributes(ontology_id: str, concept_name: str, body: Any = Body(...)):
     """Update the attribute list of a concept.
 
     兼容两种请求体：
@@ -101,6 +103,7 @@ async def update_concept(ontology_id: str, concept_name: str, item: ConceptItem)
     ensure_unique(data.concepts, item.name, "概念", exclude_name=concept_name)
 
     validate_sub_class_of(item, data, old_name=concept_name)
+    validate_status_attribute(item.attributes)
     validate_restrictions(item, data)
     strip_conflicting_attributes(item, data.concepts)
     prune_restrictions(item, data.concepts)
@@ -130,6 +133,7 @@ async def create_concept(ontology_id: str, item: ConceptItem):
     ensure_unique(data.concepts, item.name, "概念")
 
     validate_sub_class_of(item, data)
+    validate_status_attribute(item.attributes)
     validate_restrictions(item, data)
     strip_conflicting_attributes(item, data.concepts)
     prune_restrictions(item, data.concepts)

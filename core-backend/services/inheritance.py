@@ -41,7 +41,7 @@ class ResolvedAttribute:
         return self.attribute.name
 
 
-def _enum_key(value: any) -> str:
+def _enum_key(value: object) -> str:
     """枚举比较键：容忍 YAML 里 "1" 与 1 的形态差异，输出仍保留父定义的原始值。"""
     return str(value)
 
@@ -141,11 +141,15 @@ def effective_map(concepts: Iterable[ConceptItem]) -> dict[str, list[ResolvedAtt
     return memo
 
 
-def inherited_of(concepts: Iterable[ConceptItem]) -> dict[str, list[ResolvedAttribute]]:
+def inherited_of(
+    concepts: Iterable[ConceptItem],
+    effective: dict[str, list[ResolvedAttribute]] | None = None,
+) -> dict[str, list[ResolvedAttribute]]:
     """概念名 → 仅继承来的属性（不含自有）。"""
+    resolved = effective if effective is not None else effective_map(concepts)
     out: dict[str, list[ResolvedAttribute]] = {}
-    for name, resolved in effective_map(concepts).items():
-        out[name] = [ra for ra in resolved if ra.inherited_from != name]
+    for name, items in resolved.items():
+        out[name] = [ra for ra in items if ra.inherited_from != name]
     return out
 
 
@@ -177,6 +181,7 @@ def _restriction_delta(base: AttributeItem, applied: AttributeItem) -> Attribute
 
 def normalized_restrictions(
     concepts: Iterable[ConceptItem],
+    effective: dict[str, list[ResolvedAttribute]] | None = None,
 ) -> dict[str, dict[str, AttributeRestriction]]:
     """概念名 → 规范化后的收窄（按父概念有效范围自动交集/钳制/丢弃失效项）。
 
@@ -184,7 +189,7 @@ def normalized_restrictions(
     前端拿到的永远是合法声明；写侧仍强校验（显式新增越界值 → 400）。
     """
     concepts = list(concepts)
-    effective = effective_map(concepts)
+    resolved_map = effective if effective is not None else effective_map(concepts)
     out: dict[str, dict[str, AttributeRestriction]] = {}
     for c in concepts:
         restrictions = c.attribute_restrictions or {}
@@ -192,7 +197,7 @@ def normalized_restrictions(
             out[c.name] = {}
             continue
         parent = (c.sub_class_of or "").strip()
-        base = {ra.attribute.name: ra.attribute for ra in effective.get(parent, [])}
+        base = {ra.attribute.name: ra.attribute for ra in resolved_map.get(parent, [])}
         normalized: dict[str, AttributeRestriction] = {}
         for name, r in restrictions.items():
             b = base.get(name)

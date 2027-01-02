@@ -243,6 +243,8 @@ def test_local_cancel_branches(env):
     assert result["status"] == "cancelled" and result["delivery_status"] is None
     assert result["stages"][0]["status"] == "finish" and result["stages"][1]["status"] == "skip"
     assert result["artifacts"][0]["name"] == "report.md"
+    report = fs.read_text(store.run_dir("demo", "rc1") / "report.md")
+    assert result["artifacts"][0]["size"] == len(report.encode("utf-8"))
     again = local.finalize_local_cancel("demo", "rc1", {})
     assert again["status"] == "cancelled" and again["finished_at"] == result["finished_at"]
     _write_run("demo", "rc2", {"status": "succeeded", "delivery_status": "passed_auto"})

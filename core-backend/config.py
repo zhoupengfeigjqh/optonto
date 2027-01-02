@@ -72,7 +72,7 @@ LLM_TIMEOUT_SUMMARY = _env_int("LLM_TIMEOUT_SUMMARY", 60)
 # ─── LLM Prompts ──────────────────────────────────────────────────────────────
 # 提示词已拆分至 prompts.py，此处再导出以保持 from config import X 兼容
 from prompts import (  # noqa: E402,F401
-    ANALYSIS_SYSTEM_PROMPT,
+    ANALYSIS_STABLE_PROMPT,
     VALIDATION_SYSTEM_PROMPT,
     VALIDATION_PROMPT_TEMPLATE,
     TITLE_SUMMARIZE_PROMPT,
@@ -88,4 +88,10 @@ from prompts import (  # noqa: E402,F401
     GRILLING_PROMPT,
     CONTEXT_SUMMARY_SYSTEM_PROMPT,
     CONTEXT_SUMMARY_PROMPT_TEMPLATE,
+    RULE_OBJECT_DIRECTION,
+    RULE_BEHAVIOR_PARAMS,
+    RULE_INHERITANCE_CHAIN,
+    RULE_CQ_COVERAGE,
+    SHARED_RULES,
+    compose_rules,
 )

@@ -1,11 +1,13 @@
 """需求线程（threads/demand）存储层 —— 该领域**唯一**的文件读写出口。
 
-分层（章程 II）：接口层（``routers.threads`` / ``routers.chat`` / ``routers.deploy``）一律经本模块，
-不再直连 ``repositories``；三个 router 也不再互相 import 私有函数。
+分层（章程 II）：接口层（``routers.threads`` / ``routers.chat`` / ``routers.stage`` /
+``routers.deploy``）一律经本模块，不再直连 ``repositories``；各 router 也不再互相 import 私有函数。
+写锁内读-改-写统一入口 ``mutate_thread``（阶段动作与导出复用，异常不改写磁盘）；
+``load_thread`` 加载时经 ``stage_state.normalize_thread`` 归一并在变化时原子落盘。
 
 目录布局：``.data/onto_market/{场景名}/{本体名}/versions/threads/{thread_id}/``
 （按本体分开保存；不再区分 agent / demand 层级）
-- ``.data.json``：线程元数据（id / title / status / version / messages / 身份四元组）
+- ``.data.json``：线程元数据（id / title / status / version / messages / stage_state / 身份四元组）
 - ``{本体名}_{内容}.md``：需求文档（导出产物）
 - ``{本体名}_{内容}.yaml``：由该需求生成的本体分片（生成产物；部署时合并）
 
@@ -23,6 +25,8 @@ from errors import InternalError, InvalidInputError, NotFoundError
 from prompts import ONTOLOGY_TEMPLATE_YAML
 from repositories import fs_store
 from repositories.metadata import ontology_identity_by_name
+from services import stage_state
+from services.message_rounds import round_spans
 from version_paths import THREADS_DIR_NAME
 
 # 需求文档保留名：与线程元数据文件冲突
@@ -150,12 +154,19 @@ def find_thread(thread_id: str) -> tuple[Path, str, str]:
 
 
 def load_thread(thread_id: str) -> tuple[dict, str, str]:
-    """读取线程完整数据：返回 (data, 场景名, 本体名)。"""
-    tdir, sc, onto = find_thread(thread_id)
-    data = fs_store.read_json(tdir / ".data.json")
-    if not isinstance(data, dict):
-        raise InternalError("对话数据损坏")
-    return data, sc, onto
+    """读取线程完整数据：返回 (data, 场景名, 本体名)。
+
+    加载时归一阶段状态与消息字段；归一产生变化时立即原子落盘（不改变 updated_at）。
+    """
+    with _write_lock:
+        tdir, sc, onto = find_thread(thread_id)
+        data = fs_store.read_json(tdir / ".data.json")
+        if not isinstance(data, dict):
+            raise InternalError("对话数据损坏")
+        data, changed = stage_state.normalize_thread(data)
+        if changed:
+            fs_store.write_json(tdir / ".data.json", data)
+        return data, sc, onto
 
 
 def save_thread(data: dict) -> None:
@@ -183,6 +194,21 @@ def save_thread(data: dict) -> None:
 # 需替换为跨进程文件锁——本模块是唯一改动点。
 
 _write_lock = threading.RLock()
+
+
+def mutate_thread(thread_id: str, mutator) -> object:
+    """写锁内「读取归一 → 调 mutator → 有变化才写回」；异常不改写磁盘。
+
+    ``mutator(thread) -> (result, changed)``：在锁内原地修改线程字典，返回结果与是否变更；
+    幂等重放等无变化场景返回 ``changed=False``，不写盘（避免 updated_at 与磁盘抖动）。
+    """
+    with _write_lock:
+        data, _, _ = load_thread(thread_id)
+        result, changed = mutator(data)
+        if changed:
+            data["updated_at"] = datetime.now(timezone.utc).isoformat()
+            save_thread(data)
+        return result
 
 
 def append_messages(thread_id: str, messages: list[dict]) -> list[dict]:
@@ -296,6 +322,7 @@ def create_thread(*, title: str, scenario_name: str, ontology_name: str, version
         "created_at": now,
         "updated_at": now,
         "messages": [],
+        "stage_state": stage_state.initial_state(),
         "scenario_name": scenario_name,
         "scenario_id": scenario_id,
         "ontology_name": ontology_name,
@@ -383,21 +410,43 @@ def update_thread(thread_id: str, *, title=None, status=None) -> dict:
         return data
 
 
-def _is_visible_round_user(msg) -> bool:
-    """可切轮的用户消息：非空、未软删（与 context_compactor.round_spans 同口径）。"""
-    return (
-        isinstance(msg, dict)
-        and msg.get("role") == "user"
-        and bool(str(msg.get("content") or "").strip())
-        and not msg.get("deleted_at")
-    )
+def pick_selected_contents(
+    messages: list,
+    selected_indices,
+    *,
+    exactly_one: bool,
+    empty_selection_error: str,
+    invalid_error: str,
+    empty_content_error: str,
+) -> list[str]:
+    """校验选中消息下标（存在、未软删、助手角色）并返回正文列表（供 /validate 与 /export 共用）。"""
+    if not isinstance(selected_indices, list) or not selected_indices:
+        raise InvalidInputError(empty_selection_error)
+    if exactly_one and len(selected_indices) != 1:
+        raise InvalidInputError(empty_selection_error)
+    contents: list[str] = []
+    for idx in selected_indices:
+        if (not isinstance(idx, int) or isinstance(idx, bool)
+                or idx < 0 or idx >= len(messages)):
+            raise InvalidInputError(invalid_error)
+        msg = messages[idx]
+        if (not isinstance(msg, dict) or msg.get("role") != "assistant"
+                or msg.get("deleted_at")):
+            raise InvalidInputError(invalid_error)
+        content = str(msg.get("content") or "").strip()
+        if content:
+            contents.append(content)
+    if not contents:
+        raise InvalidInputError(empty_content_error)
+    return contents
 
 
 def delete_round(thread_id: str, message_id: str) -> dict:
     """软删除指定消息所在的一整轮对话，返回更新后的线程完整数据。
 
     规则（spec 017）：
-    - 轮 = 目标消息之前最近一条可用 user 消息起，至下一条可用 user 消息之前；
+    - 轮 = 目标消息所在区间（目标消息之前最近一条可用 user 消息起，至下一条可用 user 之前），
+      与上下文压缩共用 ``services.message_rounds.round_spans`` 同源口径；
     - 只打 ``deleted_at`` 标记、不删数组元素，保证 ``/export`` ``/validate`` 的
       ``selected_indices`` 下标基准不漂移；
     - 已归档轮次（起始下标 < ``context.covered_until``）禁止删除，避免摘要残留原文内容；
@@ -413,24 +462,16 @@ def delete_round(thread_id: str, message_id: str) -> dict:
         )
         if target_idx is None or messages[target_idx].get("deleted_at"):
             raise NotFoundError("消息不存在或已删除")
-        start = None
-        for i in range(target_idx, -1, -1):
-            if _is_visible_round_user(messages[i]):
-                start = i
-                break
-        if start is None:
+        span = next(((s, e) for s, e in round_spans(messages) if s <= target_idx < e), None)
+        if span is None:
             raise InvalidInputError("该消息不属于任何对话轮次")
+        start, end = span
         try:
             covered = int((data.get("context") or {}).get("covered_until") or 0)
         except (TypeError, ValueError):
             covered = 0
         if start < covered:
             raise InvalidInputError("已归档的对话轮次不支持删除")
-        end = len(messages)
-        for i in range(start + 1, len(messages)):
-            if _is_visible_round_user(messages[i]):
-                end = i
-                break
         now = datetime.now(timezone.utc).isoformat()
         for msg in messages[start:end]:
             if isinstance(msg, dict):
@@ -446,12 +487,14 @@ def clear_messages(thread_id: str) -> None:
 
     上下文摘要与要素清单必须同时清掉：否则「清空对话」后模型仍能从摘要里读到旧内容，
     属于数据一致性问题（摘要只是 messages 的派生物，不能比原文活得更久）。
+    最近一次验证结果同样基于旧消息，一并与删除轮次同口径清掉。
     """
     with _write_lock:
         data, _, _ = load_thread(thread_id)
         data["messages"] = []
         data.pop("context", None)
         data.pop("digest", None)
+        data.pop("validate_result", None)
         data["updated_at"] = datetime.now(timezone.utc).isoformat()
         save_thread(data)
 
@@ -557,6 +600,13 @@ def save_requirement_file(thread_id: str, filename: str, content: str) -> None:
     fs_store.write_text(tdir / filename, content)
 
 
+def _remove_doc_files(tdir: Path, filename: str) -> None:
+    """删除需求 md 及同名本体分片 yaml（若存在）；文件缺失不报错。"""
+    if filename.endswith(".md"):
+        fs_store.delete_file(tdir / f"{filename[:-3]}.yaml")
+    fs_store.delete_file(tdir / filename)
+
+
 def delete_requirement_file(thread_id: str, filename: str) -> None:
     """删除需求文档，并连带删除同目录下由它生成的本体 yaml（若存在）。
 
@@ -566,9 +616,23 @@ def delete_requirement_file(thread_id: str, filename: str) -> None:
     path = tdir / filename
     if not fs_store.exists(path):
         raise NotFoundError("文件不存在")
-    if filename.endswith(".md"):
-        fs_store.delete_file(tdir / f"{filename[:-3]}.yaml")
-    fs_store.delete_file(path)
+    _remove_doc_files(tdir, filename)
+
+
+def delete_stage_doc(thread_id: str, filename: str) -> None:
+    """删除阶段导出文档及同名本体 yaml（幂等：文件缺失不报错）。"""
+    if not filename or "/" in filename or "\\" in filename or Path(filename).name != filename:
+        return
+    tdir, _, _ = find_thread(thread_id)
+    _remove_doc_files(tdir, filename)
+
+
+def delete_requirement_md_quietly(thread_id: str, filename: str) -> None:
+    """只删除线程目录内的需求 md（幂等：文件缺失不报错；供导出失败回滚使用）。"""
+    if not filename or "/" in filename or "\\" in filename or Path(filename).name != filename:
+        return
+    tdir, _, _ = find_thread(thread_id)
+    fs_store.delete_file(tdir / filename)
 
 
 def write_generated_yaml(thread_id: str, yaml_filename: str, doc: dict) -> Path:

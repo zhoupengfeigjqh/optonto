@@ -16,6 +16,16 @@ export const DARK_TOOLTIP_SHELL = {
   textStyle: { color: '#e2e8f0' },
 };
 
+/** tooltip HTML 文本转义：节点/实例值来自可编辑本体与业务数据，禁止直接拼入 innerHTML。 */
+export function escapeHtml(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 /** 统一力布局参数（取两图折中值） */
 export const FORCE_LAYOUT: {
   repulsion: number;

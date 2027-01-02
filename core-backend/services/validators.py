@@ -8,6 +8,9 @@
 处理器返回 422，会造成 400/422 契约分裂。
 """
 
+import ast
+import re
+
 from errors import ConflictError, InvalidInputError
 from schemas import (
     CONCEPT_RELATION_TYPES,
@@ -48,7 +51,11 @@ def status_enum_of(data: OntologyData, concept_name: str) -> list:
 
 
 def validate_status_attribute(attributes: list) -> None:
-    """概念属性级校验：至多一个 ``status`` 属性；若存在则必须 string 类型且枚举非空。"""
+    """概念属性级校验：``status`` 属性可选（未定义放行）；存在时至多一个且必须 string 类型。
+
+    枚举为空不阻断保存（前端提示即可）：没有状态流转的概念可以不填枚举，
+    声明行为状态跃迁时由 ``validate_behavior_status`` 再要求枚举非空。
+    """
     status_attrs = [a for a in attributes if getattr(a, "name", "") == STATUS_ATTR_NAME]
     if len(status_attrs) > 1:
         raise InvalidInputError("概念只能有一个 status（生命周期状态）属性")
@@ -59,9 +66,6 @@ def validate_status_attribute(attributes: list) -> None:
         raise InvalidInputError(
             f"status（生命周期状态）属性的类型必须是 string，当前为「{attr.type or '空'}」"
         )
-    enum = getattr(attr.constraint, "enum", None) or []
-    if not enum:
-        raise InvalidInputError("status（生命周期状态）属性必须填写枚举值（即该对象的生命周期状态集合）")
 
 
 def validate_sub_class_of(concept: ConceptItem, data: OntologyData, old_name: str | None = None) -> None:
@@ -121,8 +125,6 @@ def _validate_one_restriction(attr, name: str, r: AttributeRestriction) -> None:
             raise InvalidInputError(f"属性「{name}」的取值范围最小值不能大于最大值")
 
     if r.pattern is not None and attr.type in PATTERN_TYPES and r.pattern:
-        import re
-
         try:
             re.compile(r.pattern)
         except re.error as e:
@@ -291,8 +293,6 @@ def validate_function_code(code: str) -> str | None:
     exec 后按 "run" 取符号、整包传参。注册名（YAML name / 文件名）只作标识，
     不再要求代码内函数同名——改名/迁移不影响代码。
     """
-    import ast
-
     try:
         tree = ast.parse(code)
     except SyntaxError as e:
@@ -408,11 +408,14 @@ def validate_link_attributes(
 
 
 def validate_concept_relation(
-    relation: ConceptRelationItem, data: OntologyData, exclude_name: str | None = None
+    relation: ConceptRelationItem, data: OntologyData,
+    exclude_key: tuple[str, str, str] | None = None,
 ) -> None:
     """概念关系校验（类级公理）：类型、端点、对称去重、继承链矛盾、关联属性。
 
     值域类非法值已在 Pydantic 层归一为空串，这里统一转 400（跨字段强耦合）。
+    更新已有行时以 ``exclude_key=(source, name, target)`` 排除自身：关系名允许重复，
+    只按名称排除会漏掉同名但不同概念对的重复检查。
     """
     if relation.relation_type not in CONCEPT_RELATION_TYPES:
         raise InvalidInputError(
@@ -431,22 +434,19 @@ def validate_concept_relation(
     if relation.source == relation.target:
         raise InvalidInputError("概念关系不能指向概念自身")
 
-    if relation.relation_type == EQUIVALENT_CLASS:
-        if is_ancestor(data, relation.source, relation.target) or is_ancestor(
-            data, relation.target, relation.source
-        ):
+    if relation.relation_type in (EQUIVALENT_CLASS, DISJOINT_WITH) and (
+        is_ancestor(data, relation.source, relation.target)
+        or is_ancestor(data, relation.target, relation.source)
+    ):
+        if relation.relation_type == EQUIVALENT_CLASS:
             raise InvalidInputError("等价关系不能建立在祖先-后代概念之间（与继承关系矛盾）")
-    if relation.relation_type == DISJOINT_WITH:
-        if is_ancestor(data, relation.source, relation.target) or is_ancestor(
-            data, relation.target, relation.source
-        ):
-            raise InvalidInputError("互斥关系不能建立在祖先-后代概念之间")
+        raise InvalidInputError("互斥关系不能建立在祖先-后代概念之间")
 
     # 对称关系（等价/互斥）：同一无序概念对只允许登记一条，反向重复直接拒绝
     if relation.relation_type in (EQUIVALENT_CLASS, DISJOINT_WITH):
         pair = frozenset((relation.source, relation.target))
         for other in data.concept_relations:
-            if other.name == exclude_name:
+            if exclude_key is not None and (other.source, other.name, other.target) == exclude_key:
                 continue
             if other.relation_type != relation.relation_type:
                 continue

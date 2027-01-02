@@ -255,7 +255,7 @@ export default function RuleDesignModal({
                 <Select
                   size="small" style={{ width: 80 }}
                   value={design.combine || 'and'}
-                  onChange={v => setDesign(prev => (prev ? { ...prev, combine: v } : prev))}
+                  onChange={v => mutate(prev => (prev ? { ...prev, combine: v } : prev))}
                   options={[{ value: 'and', label: 'AND' }, { value: 'or', label: 'OR' }]}
                   popupClassName="!bg-dark-card"
                 />

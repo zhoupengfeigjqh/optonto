@@ -44,8 +44,9 @@ def apply_analysis(scenario: str, ontology: str, expected_engine: DataEngineItem
     if isinstance(result, dict) and result.get("status") == "error":
         return result
     keys = ("input_mapping", "output_mapping")
+    issues = result.get("issues", []) if isinstance(result, dict) else None
     if (not isinstance(result, dict) or result.get("status", "ok") not in ("ok", "warning")
-            or not isinstance(result.get("issues", []), list)
+            or not isinstance(issues, list) or any(not isinstance(issue, str) for issue in issues)
             or any(not isinstance(result.get(key), dict) or
                    any(not isinstance(v, str) for v in result[key].values()) for key in keys)):
         return {"status": "error", "message": "智能映射结果不完整，已保留原映射", "issues": []}
@@ -60,5 +61,5 @@ def apply_analysis(scenario: str, ontology: str, expected_engine: DataEngineItem
         result["output_mapping"], fields.onto_output_fields, fields.target_output_fields)
     save_ontology_data(scenario, ontology, data)
     return {**result, "input_mapping": engine.input_mapping, "output_mapping": engine.output_mapping,
-            "issues": result.get("issues", []) + incoming + outgoing,
+            "issues": issues + incoming + outgoing,
             "status": "warning" if incoming or outgoing else result.get("status", "ok")}

@@ -13,7 +13,7 @@ import {
 } from './api';
 import type { ComposeSeed } from './ComposeForm';
 import { isActiveStatus } from './format';
-import type { Decision, Snapshot } from './types';
+import type { Decision, RunCreated, Snapshot } from './types';
 
 export interface RunActionsOptions {
   ontologyId: string;
@@ -23,6 +23,14 @@ export interface RunActionsOptions {
   refreshHistory: () => Promise<unknown>;
   selectRun: (runId: string) => void;
   openCompose: (seed: ComposeSeed | null) => void;
+}
+
+/** 新建/重跑/修改稿创建成功的统一提示（重复打开、排队位次与普通成功）。 */
+export function notifyRunCreated(created: RunCreated, successText: string): void {
+  if (created.duplicate) message.info('已打开正在处理的相同任务');
+  else if (created.queue_position && created.queue_position > 1)
+    message.success(`已加入队列（第 ${created.queue_position} 位）`);
+  else message.success(successText);
 }
 
 export function useRunActions({
@@ -140,10 +148,7 @@ export function useRunActions({
     setBusy(true);
     try {
       const created = await rerunRun(ontologyId, snapshot.run_id, makeIdempotencyKey());
-      if (created.duplicate) message.info('已打开正在处理的相同任务');
-      else if (created.queue_position && created.queue_position > 1)
-        message.success(`已加入队列（第 ${created.queue_position} 位）`);
-      else message.success('已提交相同输入的新任务，原任务保持不变');
+      notifyRunCreated(created, '已提交相同输入的新任务，原任务保持不变');
       await refreshHistory();
       selectRun(created.run_id);
     } catch (error) {

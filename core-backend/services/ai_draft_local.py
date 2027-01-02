@@ -51,12 +51,25 @@ def default_stages() -> list[dict]:
              "reused_from": None, "outputs": []} for key in contract.STAGE_KEYS]
 
 
+def _finish_local(oid: str, run_id: str, snapshot: dict, *, report: str,
+                  event_stage: str, event_type: str, message: str,
+                  event_data: dict | None = None) -> dict:
+    """取消/失败共用的本地终态落盘：诊断报告、事件、状态与索引。"""
+    store.append_synthetic_event(oid, run_id, event_stage, event_type, "AI初稿队列", "failed",
+                                 message, data=event_data)
+    fs.write_text(store.run_dir(oid, run_id) / "report.md", report)
+    snapshot["artifacts"] = [{"name": "report.md", "size": len(report.encode("utf-8")),
+                              "kind": "md", "deliverable": False, "available": False}]
+    snapshot["last_event_id"] = store.last_event_seq(oid, run_id)
+    store.write_status(oid, run_id, snapshot)
+    store.refresh_index_entry(oid, run_id)
+    return snapshot
+
+
 def finalize_local_cancel(oid: str, run_id: str, status: dict, note: str | None = None) -> dict:
     """排队中/引擎工作区缺失时本地落盘取消终态（与完成互斥）。"""
     current = store.read_status(oid, run_id) or status
-    if current.get("status") in contract.TERMINAL_STATUSES and current.get("status") != "cancelled":
-        return current
-    if current.get("status") == "cancelled":
+    if current.get("status") in contract.TERMINAL_STATUSES:
         return current
     stages = [stage_skip(s, "任务已取消") for s in (current.get("stages") or default_stages())]
     snapshot = {
@@ -69,15 +82,9 @@ def finalize_local_cancel(oid: str, run_id: str, status: dict, note: str | None 
         "error": None, "artifacts": [],
     }
     message = note or "任务已取消，未生成初稿"
-    store.append_synthetic_event(oid, run_id, "input", "run.cancelled", "AI初稿队列", "failed", message)
-    fs.write_text(store.run_dir(oid, run_id) / "report.md",
-                  diagnostic_report({**snapshot, "status": "cancelled"}, message, None))
-    snapshot["artifacts"] = [{"name": "report.md", "size": len(message.encode("utf-8")),
-                              "kind": "md", "deliverable": False, "available": False}]
-    snapshot["last_event_id"] = store.last_event_seq(oid, run_id)
-    store.write_status(oid, run_id, snapshot)
-    store.refresh_index_entry(oid, run_id)
-    return snapshot
+    report = diagnostic_report({**snapshot, "status": "cancelled"}, message, None)
+    return _finish_local(oid, run_id, snapshot, report=report,
+                         event_stage="input", event_type="run.cancelled", message=message)
 
 
 def finalize_local_failed(oid: str, run_id: str, status: dict, code: str, message: str) -> dict:
@@ -100,13 +107,7 @@ def finalize_local_failed(oid: str, run_id: str, status: dict, code: str, messag
         "finished_at": store.now_iso(), "updated_at": store.now_iso(), "queue_position": None,
         "error": error, "artifacts": [],
     }
-    store.append_synthetic_event(oid, run_id, "package", "run.failed", "AI初稿队列", "failed",
-                                 f"运行失败：{message}", data={"code": code})
-    fs.write_text(store.run_dir(oid, run_id) / "report.md",
-                  diagnostic_report(snapshot, "任务执行失败，仅提供诊断。", error))
-    snapshot["artifacts"] = [{"name": "report.md", "size": len(message.encode("utf-8")),
-                              "kind": "md", "deliverable": False, "available": False}]
-    snapshot["last_event_id"] = store.last_event_seq(oid, run_id)
-    store.write_status(oid, run_id, snapshot)
-    store.refresh_index_entry(oid, run_id)
-    return snapshot
+    report = diagnostic_report(snapshot, "任务执行失败，仅提供诊断。", error)
+    return _finish_local(oid, run_id, snapshot, report=report,
+                         event_stage="package", event_type="run.failed",
+                         message=f"运行失败：{message}", event_data={"code": code})

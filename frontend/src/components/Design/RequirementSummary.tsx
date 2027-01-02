@@ -1,6 +1,7 @@
 'use client';
 
 import { errorMessage } from '@/lib/values';
+import { useTablePagination } from '@/lib/table-pagination';
 import { useEffect, useMemo, useState } from 'react';
 import { Button, Table, Modal, message, Tag, Space, Tooltip, Select } from 'antd';
 import { EyeOutlined, DeleteOutlined } from '@ant-design/icons';
@@ -15,17 +16,18 @@ import {
   resolveSelectionAfterChange,
 } from './requirement-version-filter';
 
-interface Props { ontologyId: string; activeTab?: string; scenarioName?: string; ontologyName?: string; }
+interface Props { scenarioName?: string; ontologyName?: string; }
 
 const ALL_EMPTY_TEXT = '暂无导出的需求文档，请先在对话中导出文档';
 const UNSET_EMPTY_TEXT = '没有未填写版本的需求文档';
 const VERSION_EMPTY_TEXT = '该版本下暂无需求文档';
 
-export default function RequirementSummary({ ontologyId: _oid, activeTab, scenarioName, ontologyName }: Props) {
+export default function RequirementSummary({ scenarioName, ontologyName }: Props) {
   const [items, setItems] = useState<RequirementItem[]>([]);
   const [loading, setLoading] = useState(false);
-  const [viewing, setViewing] = useState<{ threadId: string; filename: string; scenarioName?: string; ontologyName?: string } | null>(null);
+  const [viewing, setViewing] = useState<{ threadId: string; filename: string } | null>(null);
   const [selectedVersion, setSelectedVersion] = useState<string>(ALL_VERSIONS);
+  const { pagination } = useTablePagination();
 
   const load = async () => {
     setLoading(true);
@@ -37,10 +39,9 @@ export default function RequirementSummary({ ontologyId: _oid, activeTab, scenar
 
   // 切换场景/本体时重新加载，并把筛选重置为「全部」（旧上下文的版本号在此无意义）
   useEffect(() => {
-    if (activeTab !== 'requirement-summary') return;
     setSelectedVersion(ALL_VERSIONS);
     load();
-  }, [activeTab, scenarioName, ontologyName]);
+  }, [scenarioName, ontologyName]);
 
   const options: VersionOption[] = useMemo(() => buildVersionOptions(items), [items]);
 
@@ -76,7 +77,7 @@ export default function RequirementSummary({ ontologyId: _oid, activeTab, scenar
   };
 
   if (viewing) {
-    return <RequirementViewer threadId={viewing.threadId} filename={viewing.filename} onBack={() => { setViewing(null); load(); }} scenarioName={viewing.scenarioName} ontologyName={viewing.ontologyName} />;
+    return <RequirementViewer threadId={viewing.threadId} filename={viewing.filename} onBack={() => { setViewing(null); load(); }} />;
   }
 
   const columns = [
@@ -106,7 +107,7 @@ export default function RequirementSummary({ ontologyId: _oid, activeTab, scenar
       title: '操作', key: 'actions', width: 140,
       render: (_: unknown, r: RequirementItem) => (
         <Space>
-          <Button type="link" size="small" icon={<EyeOutlined />} onClick={() => setViewing({ threadId: r.thread_id, filename: r.filename, scenarioName: r.scenario_name, ontologyName: r.ontology_name })}>查看</Button>
+          <Button type="link" size="small" icon={<EyeOutlined />} onClick={() => setViewing({ threadId: r.thread_id, filename: r.filename })}>查看</Button>
           <Button type="link" size="small" danger icon={<DeleteOutlined />} onClick={() => handleDelete(r.thread_id, r.filename)} />
         </Space>
       ),
@@ -139,7 +140,7 @@ export default function RequirementSummary({ ontologyId: _oid, activeTab, scenar
         rowKey={(r) => `${r.thread_id}_${r.filename}`}
         loading={loading}
         locale={{ emptyText }}
-        pagination={false}
+        pagination={pagination}
         className="bg-transparent"
       />
     </div>

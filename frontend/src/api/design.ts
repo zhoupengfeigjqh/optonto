@@ -373,8 +373,5 @@ export const getSecurities = (ontologyId: string) =>
 export const createSecurity = (ontologyId: string, data: Security) =>
   request<Security>(`/api/ontologies/${ontologyId}/securities`, { method: 'POST', body: JSON.stringify(data) });
 
-export const deleteSecurity = (ontologyId: string, action_name: string) =>
-  request<{ message: string }>(`/api/ontologies/${ontologyId}/securities/${encodeURIComponent(action_name)}`, { method: 'DELETE' });
-
 export const updateSecurity = (ontologyId: string, action_name: string, data: Security) =>
   request<Security>(`/api/ontologies/${ontologyId}/securities/${encodeURIComponent(action_name)}`, { method: 'PUT', body: JSON.stringify(data) });

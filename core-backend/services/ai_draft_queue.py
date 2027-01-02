@@ -12,6 +12,7 @@ import asyncio
 import json
 import logging
 import hashlib
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -94,16 +95,20 @@ def _status_key(snapshot: dict) -> str:
 
 
 def _sync_events(oid: str, run_id: str, archived_seq: int, target: int | None = None) -> int:
+    empty = 0
     for _ in range(50):
         data = engine_client.events(run_id, archived_seq)
         rows = (data or {}).get("events") or []
-        if rows:
-            store.append_events(oid, run_id, rows)
-            archived_seq = max(archived_seq, max(int(e.get("seq") or 0) for e in rows))
-        if target is not None and archived_seq < target:
-            continue
         if not rows:
+            # 引擎已无新事件但游标未达目标：短暂等待重试，避免无间隔连续请求
+            if target is not None and archived_seq < target and empty < 2:
+                empty += 1
+                time.sleep(0.05)
+                continue
             break
+        empty = 0
+        store.append_events(oid, run_id, rows)
+        archived_seq = max(archived_seq, max(int(e.get("seq") or 0) for e in rows))
     return archived_seq
 
 
@@ -206,14 +211,8 @@ async def _finalize_from_engine(oid: str, run_id: str, snapshot: dict, request: 
     final = {
         **existing,
         **snapshot,
+        **request_meta(oid, request, existing),
         "run_id": run_id, "ontology_id": oid, "legacy": False,
-        "topic": request.get("topic") or existing.get("topic") or "",
-        "created_at": request.get("created_at") or existing.get("created_at") or "",
-        "timestamp": request.get("timestamp") or existing.get("timestamp") or 0,
-        "input_fingerprint": request.get("input_fingerprint") or "",
-        "parent_run_id": request.get("parent_run_id"),
-        "rerun_of": request.get("rerun_of"),
-        "warnings": request.get("warnings") or existing.get("warnings") or [],
         "queue_position": None,
         "updated_at": store.now_iso(),
     }
@@ -387,16 +386,17 @@ async def _execute_job(oid: str, run_id: str) -> None:
         lock.release()
 
 
-def request_meta(oid: str, request: dict) -> dict:
+def request_meta(oid: str, request: dict, existing: dict | None = None) -> dict:
+    existing = existing or {}
     return {
-        "run_id": request.get("run_id"), "ontology_id": oid,
-        "topic": request.get("topic") or "",
-        "created_at": request.get("created_at") or "",
-        "timestamp": request.get("timestamp") or 0,
-        "input_fingerprint": request.get("input_fingerprint") or "",
-        "parent_run_id": request.get("parent_run_id"),
-        "rerun_of": request.get("rerun_of"),
-        "warnings": request.get("warnings") or [],
+        "run_id": request.get("run_id") or existing.get("run_id"), "ontology_id": oid,
+        "topic": request.get("topic") or existing.get("topic") or "",
+        "created_at": request.get("created_at") or existing.get("created_at") or "",
+        "timestamp": request.get("timestamp") or existing.get("timestamp") or 0,
+        "input_fingerprint": request.get("input_fingerprint") or existing.get("input_fingerprint") or "",
+        "parent_run_id": request.get("parent_run_id", existing.get("parent_run_id")),
+        "rerun_of": request.get("rerun_of", existing.get("rerun_of")),
+        "warnings": request.get("warnings") or existing.get("warnings") or [],
         "legacy": False,
     }
 

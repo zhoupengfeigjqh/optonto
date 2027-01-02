@@ -267,6 +267,15 @@ def test_queue_sync_helpers(env, monkeypatch):
     assert not (store.run_dir("demo", "s2") / "inputs.txt").exists()
 
 
+def test_queue_sync_events_stops_retrying_empty_target(env, monkeypatch):
+    calls = []
+    monkeypatch.setattr(engine_client, "events",
+                        lambda run_id, after=0: calls.append(after) or {"events": []})
+    monkeypatch.setattr(queue.time, "sleep", lambda _seconds: None)
+    assert queue._sync_events("demo", "s-empty", 0, target=5) == 0
+    assert calls == [0, 0, 0]
+
+
 def test_queue_locks(env):
     first = queue._try_lock("demo", "lock-run")
     assert first is not None

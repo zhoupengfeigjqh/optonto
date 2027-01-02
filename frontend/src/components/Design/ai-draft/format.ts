@@ -4,9 +4,8 @@ import {
   MODE_LABELS,
   PROVIDER_LABELS,
   STAGE_LABELS,
-  TOOL_KEYS,
-  TOOL_LABELS,
   TOOLS,
+  TOOL_LABELS,
   VALIDATION_ORDER,
   type Tone,
 } from './constants';
@@ -202,10 +201,6 @@ export function latestChecks(checks?: Check[] | null): Record<string, Check> {
   return latest;
 }
 
-export function latestCheck(checks: Check[] | undefined | null, tool: string): Check | null {
-  return latestChecks(checks)[tool] || null;
-}
-
 export function flagLabel(flag: string): string {
   if (flag === 'pending_confirmation') return '存在待确认项';
   if (flag === 'missing_coverage') return '部分问题覆盖不足';
@@ -363,13 +358,13 @@ export function isActiveStatus(status?: string | null): boolean {
   return status === 'queued' || status === 'running';
 }
 
-export function toolRunsForMatrix(checks?: Check[] | null): { keys: string[]; tools: typeof TOOLS } {
+export function matrixColumns(checks?: Check[] | null): string[] {
   const keys: string[] = [];
   for (const check of checks || []) {
     const key = colKey(check);
     if (!keys.includes(key)) keys.push(key);
   }
-  return { keys, tools: TOOLS.filter((tool) => TOOL_KEYS.includes(tool.key)) };
+  return keys;
 }
 
 /** 快速模式不执行 Themis 测试。报告与检查矩阵共用统计范围。 */

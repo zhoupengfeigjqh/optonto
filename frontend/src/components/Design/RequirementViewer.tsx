@@ -19,11 +19,9 @@ interface Props {
   threadId: string;
   filename: string;
   onBack: () => void;
-  scenarioName?: string;
-  ontologyName?: string;
 }
 
-export default function RequirementViewer({ threadId, filename, onBack, scenarioName, ontologyName }: Props) {
+export default function RequirementViewer({ threadId, filename, onBack }: Props) {
   const [content, setContent] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -67,7 +65,7 @@ export default function RequirementViewer({ threadId, filename, onBack, scenario
   const load = async () => {
     setLoading(true);
     try {
-      const result = await getRequirementFile(threadId, filename, scenarioName, ontologyName);
+      const result = await getRequirementFile(threadId, filename);
       setContent(result.content);
       setDirty(false);
     } catch (e) {
@@ -126,7 +124,7 @@ export default function RequirementViewer({ threadId, filename, onBack, scenario
     setOntologyDoc(null);
     setActiveKey(ALL);
     try {
-      const file = await getRequirementFile(threadId, yamlFilename, scenarioName, ontologyName);
+      const file = await getRequirementFile(threadId, yamlFilename);
       setOntologyDoc(splitDoc(file.content));
     } catch (e) {
       // 404 = 还没生成；其他（网络/500）必须报错，否则会把「加载失败」误报成「尚未生成」

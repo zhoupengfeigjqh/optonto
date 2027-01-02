@@ -52,7 +52,7 @@ const docs = [
 
 function renderSummary() {
   return render(
-    <RequirementSummary ontologyId="1" activeTab="requirement-summary" scenarioName="生产调度" ontologyName="原材料采购和库存" />,
+    <RequirementSummary scenarioName="生产调度" ontologyName="原材料采购和库存" />,
   );
 }
 
