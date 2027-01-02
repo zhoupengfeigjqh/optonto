@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>人机定稿提示词 · 分片加载 Demo</title>
+<style>
+  :root{
+    --bg:#0a0a0f; --card:#111118; --hover:#171724; --border:#1e1e2a;
+    --text:#e2e8f0; --text2:#a5b4c8; --muted:#64748b;
+    --blue:#3b82f6; --blue-soft:rgba(59,130,246,.12);
+    --green:#10b981; --green-soft:rgba(16,185,129,.12);
+    --amber:#f59e0b; --amber-soft:rgba(245,158,11,.12);
+    --red:#ef4444; --red-soft:rgba(239,68,68,.12);
+    --purple:#a78bfa; --purple-soft:rgba(167,139,250,.12);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);
+    font:14px/1.65 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Microsoft YaHei',sans-serif}
+  .wrap{max-width:1240px;margin:0 auto;padding:28px 24px 64px}
+  h1{font-size:24px;font-weight:650;margin:0 0 6px}
+  h2{font-size:16px;font-weight:600;margin:0 0 4px}
+  .sub{color:var(--muted);font-size:13px;margin:0 0 20px}
+  code{font-family:Consolas,Menlo,Monaco,monospace;font-size:12px;color:#cfe1ff;
+    background:rgba(59,130,246,.09);padding:1px 5px;border-radius:4px;border:1px solid rgba(59,130,246,.16)}
+  .panel{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin-bottom:16px}
+  .panel-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;flex-wrap:wrap}
+  .hint{color:var(--muted);font-size:12px}
+
+  .modes{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:16px}
+  .mode{cursor:pointer;border:1px solid var(--border);border-radius:9px;padding:13px 15px;background:#0e0e16;transition:.15s}
+  .mode:hover{border-color:#38527a}
+  .mode.active{border-color:var(--blue);background:var(--blue-soft)}
+  .mode .t{font-size:14px;font-weight:600;color:var(--text)}
+  .mode .d{font-size:12px;color:var(--muted);margin-top:3px}
+  .mode .tag{display:inline-block;margin-top:8px;font-size:11px;padding:1px 7px;border-radius:999px;
+    border:1px solid var(--border);color:var(--text2)}
+
+  .stages{display:flex;flex-wrap:wrap;gap:7px}
+  .stage-btn{cursor:pointer;border:1px solid var(--border);background:#0e0e16;color:var(--text2);
+    border-radius:6px;padding:5px 11px;font-size:12px;font-family:inherit;transition:.15s}
+  .stage-btn:hover{border-color:#38527a;color:var(--text)}
+  .stage-btn.active{background:var(--green-soft);border-color:#1d4b3f;color:#6ee7b7;font-weight:600}
+
+  .metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
+  .metric{background:#0e0e16;border:1px solid var(--border);border-radius:9px;padding:14px 16px}
+  .metric .v{font-size:24px;font-weight:650;line-height:1.25}
+  .metric .v.blue{color:#93c5fd}.metric .v.green{color:#6ee7b7}.metric .v.red{color:#fca5a5}.metric .v.amber{color:#fcd34d}
+  .metric .l{font-size:12px;color:var(--muted);margin-top:3px}
+
+  .viz{display:flex;flex-direction:column;gap:6px}
+  .bar{display:flex;align-items:center;gap:10px;border-radius:6px;padding:7px 11px;font-size:12px;border:1px solid transparent}
+  .bar .nm{width:230px;flex-shrink:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .bar .tk{flex:1;height:8px;background:#1a1a26;border-radius:4px;overflow:hidden}
+  .bar .tk > i{display:block;height:100%;border-radius:4px}
+  .bar .num{width:76px;text-align:right;font-family:Consolas,monospace;color:var(--muted)}
+  .bar.stable{background:var(--blue-soft);border-color:#243d63}
+  .bar.stable i{background:linear-gradient(90deg,#3b82f6,#60a5fa)}
+  .bar.focus{background:var(--amber-soft);border-color:#4a3a1a}
+  .bar.focus i{background:linear-gradient(90deg,#f59e0b,#fbbf24)}
+  .bar.current{background:var(--green-soft);border-color:#1d4b3f;color:#d1fae5}
+  .bar.current i{background:linear-gradient(90deg,#10b981,#34d399)}
+  .bar.idle{background:transparent;border-color:var(--border);color:var(--muted);opacity:.52}
+  .bar.idle i{background:#3a3a4a}
+
+  .legend{display:flex;gap:16px;flex-wrap:wrap;margin-top:12px;color:var(--muted);font-size:12px}
+  .legend span{display:flex;align-items:center;gap:6px}
+  .dot{width:9px;height:9px;border-radius:2px;display:inline-block}
+
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .codebox{background:#0b0b12;border:1px solid var(--border);border-radius:8px;padding:14px 16px;
+    font-family:Consolas,Menlo,Monaco,monospace;font-size:12px;line-height:1.85;color:var(--text2);
+    white-space:pre-wrap;word-break:break-word;min-height:230px}
+  .codebox .hl{color:#6ee7b7}
+  .codebox .dim{color:#5b6472}
+  .codebox .st{color:#93c5fd}
+  .codebox .fw{color:#fcd34d}
+  .callout{border-left:3px solid var(--amber);background:var(--amber-soft);
+    padding:11px 14px;border-radius:0 8px 8px 0;color:#fde68a;font-size:13px;margin-top:14px}
+  .callout.blue{border-left-color:var(--blue);background:var(--blue-soft);color:#bfdbfe}
+  .footer{color:var(--muted);font-size:12px;text-align:center;margin-top:26px}
+  @media(max-width:900px){.modes,.metrics,.two{grid-template-columns:1fr}.bar .nm{width:150px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <h1>人机定稿提示词 · 分片加载 Demo</h1>
+  <p class="sub">静态交互原型 · 数据取自当前 <code>core-backend/prompts/analysis.py</code>（14,042 tokens，第一档去重后） · 仅演示组装方式，未改动后端代码</p>
+
+  <div class="modes" id="modes">
+    <div class="mode active" data-mode="current">
+      <div class="t">① 现状：全量常驻</div>
+      <div class="d">每轮发全部 11 个阶段 + 全局约束 + 附录</div>
+      <span class="tag">14,042 tok / 轮</span>
+    </div>
+    <div class="mode" data-mode="light">
+      <div class="t">② 轻量第一步：全量 + 焦点短块</div>
+      <div class="d">提示词不变，尾部追加当前阶段焦点；前端零改动</div>
+      <span class="tag">约 14,162 tok / 轮</span>
+    </div>
+    <div class="mode" data-mode="sharded">
+      <div class="t">③ 完整分片：稳定前缀 + 当前阶段</div>
+      <div class="d">只发总则 + 当前阶段片段，需状态外置、前后端同改</div>
+      <span class="tag">约 3.8K ~ 6.3K tok / 轮</span>
+    </div>
+  </div>
+
+  <section class="panel">
+    <div class="panel-head"><h2>选择当前阶段</h2><span class="hint">点击切换，观察每轮 system 内容如何变化</span></div>
+    <div class="stages" id="stages"></div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>本轮指标</h2><span class="hint">估算口径同 services.context_compactor.estimate_tokens；不含拷问模式、公共函数清单与历史摘要等可变尾部</span></div>
+    <div class="metrics">
+      <div class="metric"><div class="v blue" id="m-total">14,042</div><div class="l">本轮 system 基础 tokens</div></div>
+      <div class="metric"><div class="v red" id="m-idle">10,596</div><div class="l">其中与当前阶段无关的 tokens</div></div>
+      <div class="metric"><div class="v green" id="m-save">0%</div><div class="l">相对现状节省</div></div>
+      <div class="metric"><div class="v amber" id="m-cache">稳定</div><div class="l">前缀缓存友好度</div></div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>本轮 system 组装视图</h2><span class="hint">按真实章节体量绘制，颜色代表该块在本轮的角色</span></div>
+    <div class="viz" id="viz"></div>
+    <div class="legend">
+      <span><i class="dot" style="background:#3b82f6"></i>稳定前缀（每轮逐字节不变）</span>
+      <span><i class="dot" style="background:#10b981"></i>当前阶段片段</span>
+      <span><i class="dot" style="background:#f59e0b"></i>动态焦点短块（约 120 tok）</span>
+      <span><i class="dot" style="background:#3a3a4a"></i>无关阶段（本轮不发送）</span>
+    </div>
+    <div class="callout blue" id="cache-note"></div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>本轮发送给模型的结构（示意）</h2><span class="hint">展示的是块结构与焦点内容，非完整 14K 正文</span></div>
+    <div class="two">
+      <div>
+        <div style="font-size:12px;color:var(--muted);margin-bottom:6px">system 消息构成</div>
+        <div class="codebox" id="outline"></div>
+      </div>
+      <div>
+        <div style="font-size:12px;color:var(--muted);margin-bottom:6px">尾部「当前焦点」短块示例（轻量第一步 / 完整分片）</div>
+        <div class="codebox" id="focus"></div>
+      </div>
+    </div>
+    <div class="callout">
+      <b>固定尾部（三种模式相同）：</b>拷问模式约 806 tok、公共函数清单约 1,617 tok、存量本体引用 ≤20K、草稿引用 ≤8K、历史摘要 ≤12K，均拼在稳定前缀之后，不受分片影响。
+    </div>
+  </section>
+
+  <div class="footer">人机定稿提示词分片加载 Demo · 2026-12-31 · 静态原型，供方案评审</div>
+</div>
+
+<script>
+const STABLE = [
+  {name:'角色与核心目标', tokens:160},
+  {name:'全局约束与输出纪律', tokens:2183},
+  {name:'命名规范', tokens:394},
+  {name:'附录：参数/返回结构参考格式', tokens:708}
+];
+const STAGES = [
+  {id:'阶段0', name:'阶段0：领域聚焦', tokens:334, focus:'业务场景与候选能力问题（CQ）确认；若引用草稿原始 CQ，以其为需求基准逐条覆盖。'},
+  {id:'阶段1A', name:'阶段1A：概念清单确认', tokens:542, focus:'概念总表与父子研判；初始状态枚举置首，结论=不建须写明排除理由。'},
+  {id:'阶段1B', name:'阶段1B：属性确认', tokens:965, focus:'本概念自有属性表、跨概念同名属性比对、实例标签与「候选连接键」确认。'},
+  {id:'阶段2A', name:'阶段2A：概念关系确认（类级）', tokens:927, focus:'一轮一个候选概念对；SubClassOf 回显不重议；等价/互斥中文名固定，只登记一条。'},
+  {id:'阶段2B', name:'阶段2B：对象关系确认（实例级）', tokens:1836, focus:'一轮一对概念；连接键从阶段1B候选选用；方向约定、基数推导、每轮校验表与未定义关系复核。'},
+  {id:'阶段3', name:'阶段3：行为确认', tokens:865, focus:'按概念梳理读写行为；params 必须取自概念有效属性；返回结构按附录。'},
+  {id:'阶段4A', name:'阶段4A：候选函数清单', tokens:927, focus:'公共函数清单已注入；优先复用公共能力，函数全局唯一、口径可复现。'},
+  {id:'阶段4B', name:'阶段4B：函数确认', tokens:585, focus:'一轮一个函数的输入参数与返回结构；VALIDATION 必须含 pass/reason。'},
+  {id:'阶段5A', name:'阶段5A：候选规则清单', tokens:295, focus:'按绑定行为归类候选规则；每项只给五列，校验点须指出所依据函数。'},
+  {id:'阶段5B', name:'阶段5B：规则确认', tokens:661, focus:'一轮一条规则；只能依据关联函数返回值判断，不输出参数映射与条件树。'},
+  {id:'阶段6', name:'阶段6：全局检查与汇总', tokens:2659, focus:'7 个逻辑章节分批输出；列名固定，7 条检查项逐条核对，不得遗漏或改动已确认值。'},
+  {id:'定稿轮', name:'阶段定稿轮（独立一轮）', tokens:0, focus:'只输出当前阶段聚焦内容的明细本身；禁止进度行、标题、解释、建议与确认请求。'}
+];
+const BASE_TOTAL = 14042;
+const FOCUS_TOKENS = 120;
+const STABLE_TOKENS = STABLE.reduce((a,b)=>a+b.tokens,0); // 3445
+
+let mode = 'current';
+let stageIdx = 4; // 默认阶段2B
+
+const $ = id => document.getElementById(id);
+
+function renderStages(){
+  $('stages').innerHTML = STAGES.map((s,i)=>
+    `<button class="stage-btn ${i===stageIdx?'active':''}" data-i="${i}">${s.name.split('：')[0]}</button>`
+  ).join('');
+  document.querySelectorAll('.stage-btn').forEach(b=>{
+    b.onclick = () => { stageIdx = +b.dataset.i; renderAll(); };
+  });
+}
+
+function renderModes(){
+  document.querySelectorAll('.mode').forEach(el=>{
+    el.classList.toggle('active', el.dataset.mode === mode);
+    el.onclick = () => { mode = el.dataset.mode; renderAll(); };
+  });
+}
+
+function bar(name, tokens, cls, pct){
+  const max = 3400;
+  const w = Math.min(100, Math.round(tokens / max * 100));
+  return `<div class="bar ${cls}"><div class="nm">${name}</div>
+    <div class="tk"><i style="width:${w}%"></i></div>
+    <div class="num">${tokens ? tokens.toLocaleString()+' tok' : '—'}</div></div>`;
+}
+
+function renderAll(){
+  renderStages(); renderModes();
+  const st = STAGES[stageIdx];
+  const isFinal = st.id === '定稿轮';
+  const stageTokens = isFinal ? 0 : st.tokens;
+  const idleTokens = BASE_TOTAL - STABLE_TOKENS - stageTokens;
+  let total, idle, savePct, cacheText, note;
+
+  if (mode === 'current'){
+    total = BASE_TOTAL; idle = idleTokens; savePct = 0;
+    cacheText = '稳定';
+    note = '当前模式：11 个阶段全部载入，前缀稳定、缓存命中良好，但每轮都为已结束和未开始的阶段付费。';
+  } else if (mode === 'light'){
+    total = BASE_TOTAL + FOCUS_TOKENS; idle = idleTokens; savePct = 0;
+    cacheText = '稳定（尾部追加）';
+    note = '轻量第一步：稳定前缀与阶段正文完全不动，仅在尾部追加「当前焦点」短块；前端与 SSE 均零改动，可随时回滚。收益是注意力聚焦，不是 token 节省。';
+  } else {
+    total = STABLE_TOKENS + stageTokens + FOCUS_TOKENS; idle = 0;
+    savePct = Math.round((BASE_TOTAL - total) / BASE_TOTAL * 100);
+    cacheText = '稳定（尾部换页）';
+    note = '完整分片：稳定前缀逐字节不变、尾部按阶段换页，前缀缓存仍命中；需服务端维护阶段状态，并处理存量线程回退、删轮次与并发一致性。';
+  }
+
+  $('m-total').textContent = total.toLocaleString();
+  $('m-idle').textContent = idle.toLocaleString();
+  $('m-save').textContent = savePct ? `-${savePct}%` : '0%';
+  $('m-cache').textContent = cacheText;
+  $('cache-note').textContent = note;
+
+  // 组装视图
+  let html = '';
+  STABLE.forEach(s => html += bar('稳定 · '+s.name, s.tokens, 'stable'));
+  if (mode !== 'sharded'){
+    STAGES.forEach(s => {
+      if (s.tokens === 0) return;
+      const cur = (s.id === st.id);
+      html += bar((cur ? '当前 · ' : '无关 · ') + s.name, s.tokens, cur ? 'current' : 'idle');
+    });
+  } else {
+    html += bar('当前 · '+(isFinal ? '定稿轮（规则已在全局约束）' : st.name), stageTokens, 'current');
+    STAGES.forEach(s => {
+      if (s.tokens === 0 || s.id === st.id) return;
+      html += bar('不发 · '+s.name, 0, 'idle');
+    });
+  }
+  if (mode !== 'current'){
+    html += bar('尾部 · 当前焦点短块', FOCUS_TOKENS, 'focus');
+  }
+  $('viz').innerHTML = html;
+
+  // 结构示意
+  let outline = '<span class="st">[SystemMessage]</span>\n';
+  outline += '<span class="st">├─ 稳定前缀（每轮不变）</span>\n';
+  STABLE.forEach(s => outline += `│   ├─ ${s.name}  <span class="dim">${s.tokens} tok</span>\n`);
+  if (mode === 'sharded'){
+    outline += `<span class="hl">├─ 当前阶段片段：${isFinal ? '无（规则已在全局约束）' : st.name}  ${stageTokens} tok</span>\n`;
+    outline += '<span class="dim">│   └─ 其余 10 个阶段本轮不发送</span>\n';
+  } else {
+    STAGES.forEach(s => {
+      if (s.tokens === 0) return;
+      const cur = s.id === st.id;
+      outline += `${cur?'<span class="hl">':'<span class="dim">'}│   ├─ ${s.name}  ${s.tokens} tok${cur?'（当前）':''}</span>\n`;
+    });
+  }
+  outline += mode === 'current'
+    ? '<span class="dim">└─ 历史摘要 / 存量本体与草稿参考 / 公共函数清单 / 拷问模式</span>'
+    : '<span class="fw">├─ 当前焦点短块（约 120 tok）</span>\n<span class="dim">└─ 历史摘要 / 存量本体与草稿参考 / 公共函数清单 / 拷问模式</span>';
+  $('outline').innerHTML = outline;
+
+  // 焦点短块示例
+  const f = `<span class="fw">=== 当前焦点（服务端注入，仅作背景，不覆盖全局约束）===</span>\n`
+    + `当前阶段：<span class="hl">${st.name}</span>\n`
+    + `当前任务：${st.focus}\n`
+    + `输出纪律：按《全局约束·阶段定稿与输出纪律》执行进度行与定稿轮规则；\n`
+    + `          历史已确认字段值以对话原文为准，不得凭摘要重建。\n`
+    + `<span class="fw">=== 焦点结束 ===</span>\n\n`
+    + `<span class="dim">${
+      mode === 'current'
+        ? '当前模式不注入本短块；开启「轻量第一步」或「完整分片」后注入。'
+        : mode === 'light'
+          ? '轻量第一步：全量提示词 + 本短块，模型注意力更聚焦。'
+          : '完整分片：稳定前缀 + 当前阶段片段 + 本短块。'
+    }</span>`;
+  $('focus').innerHTML = f;
+}
+
+renderAll();
+</script>
+</body>
+</html>

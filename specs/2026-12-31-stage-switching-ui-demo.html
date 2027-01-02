@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>人机定稿 · 第二档阶段切换前端 Demo</title>
+<style>
+  :root{
+    --bg:#0a0a0f; --card:#111118; --hover:#171724; --border:#1e1e2a;
+    --text:#e2e8f0; --text2:#a5b4c8; --muted:#64748b;
+    --blue:#3b82f6; --blue-soft:rgba(59,130,246,.12);
+    --green:#10b981; --green-soft:rgba(16,185,129,.12);
+    --amber:#f59e0b; --amber-soft:rgba(245,158,11,.12);
+    --red:#ef4444; --red-soft:rgba(239,68,68,.12);
+    --purple:#a78bfa; --purple-soft:rgba(167,139,250,.12);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);
+    font:13px/1.65 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Microsoft YaHei',sans-serif}
+  .wrap{max-width:1380px;margin:0 auto;padding:22px 22px 48px}
+  h1{font-size:21px;font-weight:650;margin:0 0 4px}
+  .sub{color:var(--muted);font-size:12px;margin:0 0 16px}
+  code{font-family:Consolas,Menlo,Monaco,monospace;font-size:11px;color:#cfe1ff;
+    background:rgba(59,130,246,.09);padding:1px 5px;border-radius:4px;border:1px solid rgba(59,130,246,.16)}
+  .btn{cursor:pointer;border:1px solid var(--border);background:var(--card);color:var(--text2);
+    border-radius:5px;padding:4px 11px;font-size:12px;font-family:inherit;transition:.15s}
+  .btn:hover{border-color:var(--blue);color:var(--blue)}
+  .btn.primary{background:var(--blue);border-color:var(--blue);color:#fff;font-weight:600}
+  .btn.primary:hover{filter:brightness(1.12);color:#fff}
+  .btn.green{background:var(--green);border-color:var(--green);color:#04231a;font-weight:600}
+  .btn.green:hover{filter:brightness(1.1);color:#04231a}
+  .btn.red{background:var(--red);border-color:var(--red);color:#fff;font-weight:600}
+  .btn.red:hover{filter:brightness(1.12);color:#fff}
+  .btn:disabled{opacity:.4;cursor:not-allowed}
+  .btn:disabled:hover{border-color:var(--border);color:var(--text2)}
+
+  .layout{max-width:980px;margin:0 auto}
+  .frame{background:var(--card);border:1px solid var(--border);border-radius:10px;overflow:hidden}
+  .frame-head{display:flex;align-items:center;justify-content:space-between;gap:10px;
+    padding:12px 16px;border-bottom:1px solid var(--border);flex-wrap:wrap}
+  .frame-title{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .pill{display:inline-block;font-size:11px;padding:2px 8px;border-radius:999px;border:1px solid var(--border)}
+  .pill.now{color:#6ee7b7;border-color:#1d4b3f;background:var(--green-soft)}
+  .pill.done{color:#93c5fd;border-color:#243d63;background:var(--blue-soft)}
+  .pill.warn{color:#fcd34d;border-color:#4a3a1a;background:var(--amber-soft)}
+  .pill.muted{color:var(--muted)}
+
+  .stepper{display:flex;gap:4px;padding:10px 16px;border-bottom:1px solid var(--border);flex-wrap:wrap;background:#0d0d15}
+  .step{cursor:pointer;border:1px solid var(--border);background:#14141e;color:var(--muted);
+    border-radius:5px;padding:4px 8px;font-size:11px;white-space:nowrap;transition:.15s}
+  .step:hover{border-color:#38527a;color:var(--text)}
+  .step.done{color:#93c5fd;border-color:#243d63;background:var(--blue-soft)}
+  .step.now{color:#6ee7b7;border-color:#1d4b3f;background:var(--green-soft);font-weight:600}
+  .step.viewing{color:#fde68a;border-color:#6b5220;background:var(--amber-soft);font-weight:600}
+  .step.invalid{color:#fca5a5;border-style:dashed;border-color:#5b2323;background:var(--red-soft);
+    text-decoration:line-through;cursor:not-allowed;opacity:.8}
+  .step.locked{opacity:.38;cursor:not-allowed}
+  .step.locked:hover{border-color:var(--border);color:var(--muted)}
+
+  .chat{height:520px;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:12px;background:#0b0b12}
+  .msg{display:flex;gap:9px;align-items:flex-start}
+  .msg .av{width:26px;height:26px;border-radius:6px;display:flex;align-items:center;justify-content:center;
+    font-size:11px;font-weight:700;flex-shrink:0}
+  .msg.user .av{background:#243d63;color:#93c5fd}
+  .msg.ai .av{background:#1d4b3f;color:#6ee7b7}
+  .msg.sys .av{background:#3a2f55;color:#c4b5fd}
+  .bubble{position:relative;max-width:82%;border:1px solid var(--border);border-radius:8px;padding:9px 12px;white-space:pre-wrap}
+  .sel-btn{position:absolute;right:-10px;bottom:-10px;width:22px;height:22px;border-radius:50%;
+    background:#0a0a0f;border:1px solid #2c3550;color:#64748b;cursor:pointer;font-size:12px;
+    display:flex;align-items:center;justify-content:center;padding:0;line-height:1}
+  .sel-btn:hover{border-color:var(--blue);color:var(--blue)}
+  .sel-btn.on{border-color:var(--blue);color:var(--blue)}
+  .msg.user .bubble{background:#162033;border-color:#243d63}
+  .msg.ai .bubble{background:#121922;border-color:#1e3240}
+  .msg.sys .bubble{background:rgba(167,139,250,.07);border-color:#3c2f55;color:#c4b5fd;font-size:12px}
+  .msg.invalid .bubble{opacity:.45;text-decoration:line-through}
+  .msg.invalid .av{opacity:.45}
+  .invalid-tag{display:inline-block;font-size:10px;color:#fca5a5;background:var(--red-soft);
+    border:1px solid #5b2323;border-radius:4px;padding:0 5px;margin-left:6px;text-decoration:none;vertical-align:middle}
+  .progress{font-family:Consolas,monospace;font-size:11px;color:#93c5fd;
+    border-bottom:1px dashed #243d63;padding-bottom:5px;margin-bottom:6px}
+  .final-table{width:100%;border-collapse:collapse;font-size:11px;margin-top:4px}
+  .final-table th,.final-table td{border:1px solid #243d63;padding:4px 7px;text-align:left}
+  .final-table th{background:#162033;color:#cfe1ff}
+  .final-table td{color:var(--text2)}
+
+  .card{margin-left:35px;border:1px solid #4a3a1a;background:var(--amber-soft);
+    border-radius:8px;padding:11px 13px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+  .card .t{color:#fde68a;font-size:12px;flex:1;min-width:200px}
+  .card .t b{display:block;font-size:13px;margin-bottom:2px}
+  .card.green{border-color:#1d4b3f;background:var(--green-soft)}
+  .card.green .t{color:#a7f3d0}
+  .card.purple{border-color:#3c2f55;background:var(--purple-soft)}
+  .card.purple .t{color:#ddd6fe}
+
+  .intro{margin-left:35px;border:1px solid #243d63;background:linear-gradient(180deg,#131c2c,#101622);
+    border-radius:8px;padding:13px 15px}
+  .intro .intro-h{color:#cfe1ff;font-weight:600;font-size:13px;margin-bottom:8px;
+    display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .intro dl{display:grid;grid-template-columns:68px 1fr;gap:5px 10px;margin:0 0 11px;font-size:12px}
+  .intro dt{color:#93c5fd;font-weight:600}
+  .intro dd{margin:0;color:var(--text2)}
+  .intro .intro-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
+    border-top:1px solid #1e2f4a;padding-top:9px}
+  .intro .note{font-size:11px;color:var(--muted)}
+
+  .composer{border-top:1px solid var(--border);padding:10px 14px;display:flex;gap:8px;align-items:center;background:#0e0e16}
+  .composer input{flex:1;background:#0a0a0f;border:1px solid var(--border);border-radius:5px;
+    color:var(--text);padding:7px 10px;font:12px inherit;outline:none}
+  .composer input:focus{border-color:var(--blue)}
+  .composer input:disabled{opacity:.45;cursor:not-allowed}
+  .switch{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--muted);white-space:nowrap}
+  .lock-hint{font-size:11px;color:#fcd34d;white-space:nowrap}
+  .select-hint{display:none;text-align:center;color:var(--muted);font-size:11px;
+    padding:6px 14px 0;background:#0e0e16}
+
+  .footer{color:var(--muted);font-size:12px;text-align:center;margin-top:22px}
+  .mask{position:fixed;inset:0;background:rgba(4,4,8,.78);display:none;align-items:center;justify-content:center;z-index:50;padding:20px}
+  .mask.open{display:flex}
+  .dialog{width:min(480px,100%);background:#14141e;border:1px solid #2c3550;border-radius:10px;
+    padding:18px 20px;box-shadow:0 18px 50px rgba(0,0,0,.6)}
+  .dialog h3{margin:0 0 8px;font-size:15px;color:#e2e8f0}
+  .dialog .body{font-size:12px;color:var(--text2);line-height:1.75}
+  .dialog .body ul{margin:8px 0 0;padding-left:18px;color:#fca5a5}
+  .dialog .body li{margin-bottom:3px}
+  .dialog .body label{display:block;color:var(--text2);font-size:12px;margin:10px 0 4px}
+  .dialog .body input{width:100%;background:#0a0a0f;border:1px solid var(--border);border-radius:5px;
+    color:var(--text);padding:7px 10px;font:12px inherit;outline:none}
+  .dialog .body input:focus{border-color:var(--blue)}
+  .dialog .body input[readonly]{opacity:.7}
+  .dialog .body .hint{color:var(--muted);font-size:11px;margin-top:10px}
+  .dialog .btns{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+  .toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:#1d2436;
+    border:1px solid #38527a;color:#cfe1ff;padding:7px 14px;border-radius:6px;font-size:12px;
+    display:none;z-index:60;box-shadow:0 8px 24px rgba(0,0,0,.5)}
+  .toast.open{display:block}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>人机定稿 · 第二档阶段切换前端 Demo</h1>
+  <p class="sub">可交互原型 · 基于现有 <code>ConversationChat.tsx</code> 布局演进 · 阶段说明前置 / 严格顺序 / 只读回退+保存失效 / 导出需求触发切阶段弹窗</p>
+
+  <div class="layout">
+    <div class="frame">
+      <div class="frame-head">
+        <div class="frame-title">
+          <span style="font-size:15px;font-weight:600">订单排程本体 · 定稿</span>
+          <span class="pill now" id="p-stage">阶段1B · 属性确认</span>
+          <span class="pill muted" id="p-unit">单元：采购订单 · 第 3/5 个概念</span>
+        </div>
+        <div style="display:flex;gap:6px;align-items:center">
+          <button class="btn" id="btn-validate">验证</button>
+          <button class="btn primary" id="btn-export">导出需求</button>
+          <button class="btn" id="btn-legacy">模拟旧会话</button>
+          <button class="btn" id="btn-reset">重置演示</button>
+        </div>
+      </div>
+
+      <div class="stepper" id="stepper"></div>
+      <div class="chat" id="chat"></div>
+      <div class="select-hint" id="select-hint"></div>
+
+      <div class="composer">
+        <span class="switch"><input type="checkbox" id="grilling" checked /> 拷问模式</span>
+        <input id="input" placeholder="输入对本单元的需求或确认意见，Enter 发送…" />
+        <span class="lock-hint" id="lock-hint"></span>
+        <button class="btn primary" id="send">发送</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer">静态交互原型 · 仅演示前端对话与阶段切换机制，尚未改动业务代码</div>
+</div>
+
+<div class="mask" id="mask">
+  <div class="dialog">
+    <h3 id="dlg-title"></h3>
+    <div class="body" id="dlg-body"></div>
+    <div class="btns" id="dlg-btns"></div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const STAGES = [
+  {id:'阶段0', name:'领域聚焦'},
+  {id:'阶段1A', name:'概念清单确认'},
+  {id:'阶段1B', name:'属性确认'},
+  {id:'阶段2A', name:'概念关系确认（类级）'},
+  {id:'阶段2B', name:'对象关系确认（实例级）'},
+  {id:'阶段3', name:'行为确认'},
+  {id:'阶段4A', name:'候选函数清单'},
+  {id:'阶段4B', name:'函数确认'},
+  {id:'阶段5A', name:'候选规则清单'},
+  {id:'阶段5B', name:'规则确认'},
+  {id:'阶段6', name:'全局检查与汇总'}
+];
+const STAGE_UNIT = {
+  '阶段0':'业务场景与候选 CQ', '阶段1A':'全部概念与父子研判', '阶段1B':'采购订单 · 第 3/5 个概念',
+  '阶段2A':'候选概念对等价/互斥', '阶段2B':'采购订单 → 采购订单行', '阶段3':'按概念梳理读写行为',
+  '阶段4A':'候选函数清单', '阶段4B':'逐函数参数与返回', '阶段5A':'候选规则清单',
+  '阶段5B':'逐条规则判定逻辑', '阶段6':'第 2 条 · 概念关系总表'
+};
+// 与 core-backend/prompts/analysis.py 各阶段「任务目标 / 进入条件」同口径
+const STAGE_INFO = {
+  '阶段0':{
+    goal:'把业务范围和业务问题梳理清楚，并列出候选能力问题（CQ）。',
+    entry:'新建定稿会话（无前置阶段）',
+    exit:'业务场景与候选 CQ 清单经用户确认，并导出需求'
+  },
+  '阶段1A':{
+    goal:'确定本业务场景涉及的全部概念并确保语义统一，并研判概念间父子关系（继承）。',
+    entry:'阶段0 已获用户确认并导出需求',
+    exit:'完整概念清单总表与父子研判结论均已确认，并导出需求'
+  },
+  '阶段1B':{
+    goal:'为阶段1A 确认的每个概念定义其属性，并确保跨概念同名属性口径清晰（不强求一致）；同时确认「候选连接键」。',
+    entry:'阶段1A 的完整概念清单总表与父子研判结论均已获用户确认',
+    exit:'全部概念属性与候选连接键已确认，并导出需求'
+  },
+  '阶段2A':{
+    goal:'确认概念之间的类级关系：SubClassOf（是一种）、EquivalentClass（等价）、DisjointWith（互斥）。',
+    entry:'阶段1B 的全部概念属性已获用户确认（含父子研判结论）',
+    exit:'概念关系全表已确认，并导出需求'
+  },
+  '阶段2B':{
+    goal:'确认概念之间的对象关系（实例间的有向边），确保概念之间可导航、可推理。',
+    entry:'阶段2A 的概念关系已全部确认',
+    exit:'对象关系全表已确认，并导出需求'
+  },
+  '阶段3':{
+    goal:'确认业务领域内的行为（原子级业务动作），输入参数严格取自关联概念的有效属性英文名。',
+    entry:'阶段2B 的对象关系已全部确认',
+    exit:'行为清单已确认，并导出需求'
+  },
+  '阶段4A':{
+    goal:'基于阶段1B 的概念-属性信息，围绕核心业务逻辑，梳理出本业务场景需要的候选函数。',
+    entry:'阶段3 的行为已全部确认',
+    exit:'候选函数清单已确认，并导出需求'
+  },
+  '阶段4B':{
+    goal:'逐个确认阶段4A 清单中每个函数的输入参数与返回结构。',
+    entry:'阶段4A 的候选清单已获用户确认',
+    exit:'全部函数参数与返回结构已确认，并导出需求'
+  },
+  '阶段5A':{
+    goal:'基于阶段3 的行为与阶段4B 的函数，梳理出本业务场景的候选规则。',
+    entry:'阶段4B 的函数已全部确认',
+    exit:'候选规则清单已确认，并导出需求'
+  },
+  '阶段5B':{
+    goal:'逐个确认阶段5A 清单中每条规则的判定逻辑。',
+    entry:'阶段5A 的候选清单已获用户确认',
+    exit:'全部规则判定逻辑已确认，并导出需求'
+  },
+  '阶段6':{
+    goal:'按约定列名与口径汇总阶段1A 至阶段5B 的全部输出，并逐条完成全局检查（含 CQ 覆盖检查）。',
+    entry:'阶段5B 的规则已全部确认',
+    exit:'全局检查与汇总已确认，并导出需求（全流程结束）'
+  }
+};
+
+function initState(){
+  return {
+    current_stage:'阶段1B',
+    intro_shown:false,
+    exported_current:false,
+    viewing_stage:null,
+    selected_idx:null,
+    done:['阶段0','阶段1A'],
+    invalidated:[],
+    legacy_mode:false,
+    _msgs:[
+      {role:'sys', content:'已确认「阶段0 · 领域聚焦」「阶段1A · 概念清单确认」，两次需求已导出。'+
+        '当前进入「阶段1B · 属性确认」，请先阅读阶段说明，再开始本阶段对话。'}
+    ]
+  };
+}
+let state = initState();
+
+function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+function addMsg(role, content, opts){ state._msgs.push(Object.assign({role:role, content:content}, opts||{})); }
+function idxOf(id){ return STAGES.findIndex(s=>s.id===id); }
+function nextStage(id){ const i=idxOf(id); return i>=0 && i<STAGES.length-1 ? STAGES[i+1] : null; }
+function laterThan(id){ return STAGES.filter(s=>idxOf(s.id)>idxOf(id)).map(s=>s.id); }
+function toast(t){ const el=document.getElementById('toast'); el.textContent=t; el.classList.add('open');
+  clearTimeout(toast._t); toast._t=setTimeout(()=>el.classList.remove('open'),2200); }
+function isMsgInvalid(m){ return !!(m && m.stage && state.invalidated.includes(m.stage)); }
+function hasSelected(){
+  const i = state.selected_idx;
+  if (i === null || i < 0 || i >= state._msgs.length) return false;
+  const m = state._msgs[i];
+  return !!(m && m.role === 'ai' && !isMsgInvalid(m));
+}
+function toggleSelect(idx){
+  state.selected_idx = state.selected_idx === idx ? null : idx;
+  render();
+}
+function showModal(title, bodyHtml, buttons){
+  document.getElementById('dlg-title').textContent = title;
+  document.getElementById('dlg-body').innerHTML = bodyHtml;
+  const box = document.getElementById('dlg-btns');
+  box.innerHTML = '';
+  buttons.forEach(b=>{
+    const el = document.createElement('button');
+    el.className = 'btn ' + (b.cls||'');
+    el.textContent = b.text;
+    el.onclick = () => { document.getElementById('mask').classList.remove('open'); if(b.fn) b.fn(); };
+    box.appendChild(el);
+  });
+  document.getElementById('mask').classList.add('open');
+}
+
+function renderStepper(){
+  const ci = idxOf(state.current_stage);
+  document.getElementById('stepper').innerHTML = STAGES.map((s,i)=>{
+    let cls='locked', label=s.id;
+    if (state.invalidated.includes(s.id)) { cls='invalid'; label='✕ '+s.id; }
+    else if (state.viewing_stage === s.id) { cls='viewing'; label='◎ '+s.id; }
+    else if (i === ci) { cls='now'; label='● '+s.id; }
+    else if (state.done.includes(s.id) || (i < ci && !state.legacy_mode)) { cls='done'; label='✓ '+s.id; }
+    const tip = cls==='invalid' ? '已失效，需按顺序重做'
+      : cls==='viewing' ? '只读查看中'
+      : cls==='done' ? '已完成 · 点击选择仅查看或修改'
+      : cls==='now' ? '当前阶段'
+      : '尚未解锁：只能按顺序执行，不能跳跃';
+    return `<button class="step ${cls}" data-idx="${i}" title="${s.name}｜${tip}">${label}</button>`;
+  }).join('');
+  document.querySelectorAll('.step').forEach(b=>{
+    b.onclick = () => {
+      const i = +b.dataset.idx, id = STAGES[i].id;
+      if (state.legacy_mode) { toast('旧会话处于全量模式，阶段状态未启用'); return; }
+      if (state.invalidated.includes(id)) { toast('「'+id+'」已失效，需按当前阶段顺序重新执行'); return; }
+      if (i === ci) { toast('已在当前阶段'); return; }
+      if (i > ci) { toast('只能按顺序执行，不能跳跃：请先完成「'+state.current_stage+'」并导出需求'); return; }
+      if (state.exported_current && nextStage(state.current_stage)) { toast('当前阶段已导出结束，请先进入下一阶段'); return; }
+      askStageMode(id);
+    };
+  });
+}
+
+function renderHeader(){
+  const shownStage = state.viewing_stage || state.current_stage;
+  document.getElementById('p-stage').textContent = shownStage + ' · ' + STAGES[idxOf(shownStage)].name;
+  document.getElementById('p-unit').textContent = '单元：' + STAGE_UNIT[shownStage];
+}
+
+function renderChat(){
+  const chat = document.getElementById('chat');
+  let html = state._msgs.map((m,idx)=>{
+    const av = m.role==='user'?'我':m.role==='ai'?'AI':'系';
+    let body = esc(m.content);
+    if (m.opts && m.opts.progress) body = '<div class="progress">'+esc(m.opts.progress)+'</div>' + body;
+    if (m.opts && m.opts.table) body = '<table class="final-table"><thead><tr><th>属性英文名</th><th>属性中文名</th><th>类型</th><th>约束</th></tr></thead><tbody>'+
+      '<tr><td>purchaseOrderId</td><td>订单编号</td><td>string</td><td>唯一、非空</td></tr>'+
+      '<tr><td>supplierId</td><td>供应商编号</td><td>string</td><td>非空</td></tr>'+
+      '<tr><td>status</td><td>订单状态</td><td>string</td><td>非空；枚举 草稿/已下达/已完工</td></tr>'+
+      '<tr><td>totalAmount</td><td>总金额</td><td>number</td><td>可空</td></tr>'+
+      '<tr><td>orderDate</td><td>下单日期</td><td>string</td><td>非空</td></tr>'+
+      '</tbody></table>';
+    const invalid = isMsgInvalid(m);
+    const tag = invalid ? '<span class="invalid-tag">'+esc(m.stage)+' 已失效</span>' : '';
+    const selectable = m.role==='ai' && !invalid;
+    const isSel = state.selected_idx === idx;
+    const selBtn = selectable
+      ? '<button type="button" class="sel-btn'+(isSel?' on':'')+'" aria-label="选择第 '+(idx+1)+' 条消息中的助手回复" aria-pressed="'+isSel+'" onclick="toggleSelect('+idx+')" title="选中后点击「导出需求」">'+(isSel?'✓':'○')+'</button>'
+      : '';
+    return '<div class="msg '+m.role+(invalid?' invalid':'')+'"><div class="av">'+av+'</div><div class="bubble">'+body+tag+selBtn+'</div></div>';
+  }).join('');
+
+  if (state.legacy_mode){
+    html += '<div class="card purple"><div class="t"><b>旧会话 · 全量模式</b>无 <code>stage_state</code>，沿用全量提示词；阶段条只读，不触发阶段切换。</div></div>';
+  } else if (state.viewing_stage){
+    const v = state.viewing_stage;
+    const later = laterThan(v).filter(id=>!state.invalidated.includes(id));
+    html += '<div class="card"><div class="t"><b>只读查看 · '+v+' · '+STAGES[idxOf(v)].name+'</b>'+
+      '此查看不改变阶段状态，输入已锁定。若改为修改，后续 '+later.length+' 个阶段将全部失效，并重新从「'+v+'」开始。</div>'+
+      '<div style="display:flex;gap:6px"><button class="btn" onclick="backToCurrent()">返回当前阶段</button>'+
+      (later.length ? '<button class="btn red" onclick="confirmModify(\''+v+'\')">修改本阶段（后续阶段将失效）</button>' : '')+
+      '</div></div>';
+  } else if (!state.intro_shown){
+    const s = state.current_stage, info = STAGE_INFO[s];
+    html += '<div class="intro"><div class="intro-h">阶段说明 · '+s+' · '+STAGES[idxOf(s)].name+
+      ' <span class="pill warn">对话尚未开始</span></div>'+
+      '<dl><dt>要做啥</dt><dd>'+esc(info.goal)+'</dd>'+
+      '<dt>进入条件</dt><dd>'+esc(info.entry)+'</dd>'+
+      '<dt>单元划分</dt><dd>'+esc(STAGE_UNIT[s])+'</dd>'+
+      '<dt>退出条件</dt><dd>'+esc(info.exit)+'</dd></dl>'+
+      '<div class="intro-foot"><span class="note">文案由服务端从 <code>analysis.py</code> 阶段定义下发；未点开始前禁止发送对话，也禁止切换提示词分片。</span>'+
+      '<button class="btn primary" onclick="startStage()">开始本阶段对话</button></div></div>';
+  } else if (state.exported_current){
+    const n = nextStage(state.current_stage);
+    html += '<div class="card green"><div class="t"><b>需求已导出 · '+state.current_stage+' 已结束</b>'+
+      (n ? '导出后弹窗已询问是否进入下一阶段；当前选择为「留在当前阶段」，可随时点右侧按钮继续。'
+         : '已到最终阶段「阶段6」，全流程结束；仍可点上方已完成阶段只读查看或修改。')+'</div>'+
+      (n ? '<button class="btn green" onclick="advanceStage()">进入下一阶段 · '+n.id+'</button>' : '')+'</div>';
+  }
+
+  chat.innerHTML = html;
+  chat.scrollTop = chat.scrollHeight;
+}
+
+function renderComposer(){
+  const input = document.getElementById('input');
+  const btn = document.getElementById('send');
+  const hint = document.getElementById('lock-hint');
+  let locked = false, why = '';
+  if (state.legacy_mode) { why=''; }
+  else if (state.viewing_stage) { locked=true; why='只读查看 · 输入锁定'; }
+  else if (!state.intro_shown) { locked=true; why='请先点「开始本阶段对话」'; }
+  else if (state.exported_current) { locked=true; why=nextStage(state.current_stage) ? '本阶段已导出结束' : '全流程已结束 · 可回看历史阶段'; }
+  input.disabled = locked;
+  btn.disabled = locked;
+  hint.textContent = why;
+  input.placeholder = locked ? why : '输入对本单元的需求或确认意见，Enter 发送…';
+  const sel = hasSelected();
+  const exportBtn = document.getElementById('btn-export');
+  exportBtn.disabled = !!state.viewing_stage || !state.intro_shown || state.exported_current || !sel;
+  exportBtn.title = sel ? '将选中的助手回复导出为需求文档（保存到需求汇总）' : '请先点击助手回复右下角的 ○ 选中内容';
+  const valBtn = document.getElementById('btn-validate');
+  valBtn.disabled = !sel;
+  valBtn.title = sel ? '对选中的助手回复做一致性和逻辑自洽性检查' : '请先点击助手回复右下角的 ○ 选中内容';
+  const anySelectable = state._msgs.some(m=>m.role==='ai' && !isMsgInvalid(m));
+  const hintEl = document.getElementById('select-hint');
+  hintEl.textContent = (anySelectable && !sel && !locked) ? '点击助手回复右下角的 ○ 选中内容，然后点击「导出需求」' : '';
+  hintEl.style.display = hintEl.textContent ? 'block' : 'none';
+}
+
+function render(){ renderHeader(); renderStepper(); renderChat(); renderComposer(); }
+
+function startStage(){
+  state.intro_shown = true;
+  addMsg('sys','已展示「'+state.current_stage+'」说明并解锁对话；本轮起 system 尾部切换为「稳定前缀 + '+state.current_stage+'片段 + 当前焦点」。');
+  render();
+}
+
+function viewStage(id){
+  state.viewing_stage = id;
+  addMsg('sys','正在只读查看「'+id+' · '+STAGES[idxOf(id)].name+'」，阶段状态未改变。');
+  render();
+}
+
+function backToCurrent(){
+  state.viewing_stage = null;
+  addMsg('sys','已返回当前阶段「'+state.current_stage+'」。');
+  render();
+}
+
+function askStageMode(id){
+  const later = laterThan(id).filter(x=>!state.invalidated.includes(x));
+  showModal('已完成阶段 · '+id+' · '+STAGES[idxOf(id)].name,
+    '<b>仅查看</b>：只读回看该阶段对话与确认表，不改变阶段状态。<br/>'+
+    '<b>修改</b>：后续 '+later.length+' 个阶段将<b>全部失效</b>，确认后立刻回到「'+id+'」重新逐阶段执行；历史消息保留但标记「已失效」。',
+    [
+      {text:'取消'},
+      {text:'仅查看', cls:'primary', fn:()=>viewStage(id)},
+      {text:'修改（后续阶段失效）', cls:'red', fn:()=>confirmModify(id)}
+    ]);
+}
+
+function confirmModify(id){
+  const later = laterThan(id);
+  showModal('确认修改「'+id+'」？',
+    '确认后，'+later.length+' 个后续阶段<b>全部失效</b>，并重新从「'+id+'」开始：'+
+    '<ul>'+later.map(x=>'<li>'+x+' · '+STAGES[idxOf(x)].name+'</li>').join('')+'</ul>'+
+    '历史消息原文保留，对应阶段消息统一标记「已失效」。',
+    [
+      {text:'取消'},
+      {text:'确认修改并回到该阶段', cls:'red', fn:()=>{
+        state.invalidated = Array.from(new Set(state.invalidated.concat(later)));
+        state.done = state.done.filter(x=>idxOf(x) <= idxOf(id));
+        state.current_stage = id;
+        state.viewing_stage = null;
+        state.selected_idx = null;
+        state.intro_shown = false;
+        state.exported_current = false;
+        addMsg('sys','已确认修改「'+id+'」；'+later.join('、')+' 全部失效，现重新从「'+id+'」开始，请先阅读阶段说明。');
+        render();
+      }}
+    ]);
+}
+
+function exportModalBody(content){
+  return '<label for="exp-onto">本体名</label>'+
+    '<input id="exp-onto" value="订单排程" readonly />'+
+    '<label for="exp-content">内容</label>'+
+    '<input id="exp-content" placeholder="例如：行为" value="'+esc(content||'')+'" />'+
+    '<label for="exp-version">版本</label>'+
+    '<input id="exp-version" value="v1" readonly />'+
+    '<p class="hint">已选中 1 条助手回复 · 同名文件将覆盖 · 导出后请到需求汇总查看</p>';
+}
+
+function openExportModal(content){
+  if (!hasSelected()) { toast('请先点击助手回复右下角的 ○ 选中内容'); return; }
+  showModal('导出需求文档', exportModalBody(content), [
+    {text:'取消'},
+    {text:'确认导出', cls:'primary', fn:()=>{
+      const el = document.getElementById('exp-content');
+      const c = el ? el.value.trim() : '';
+      if (!c) { toast('请输入内容'); openExportModal(c); return; }
+      if (c.toLowerCase() === 'data') { toast('内容不能使用保留名 data'); openExportModal(c); return; }
+      if (('订单排程_' + c).length > 120) { toast('本体名+内容过长（超过120字符）'); openExportModal(c); return; }
+      runExport(c);
+    }}
+  ]);
+}
+
+function runExport(content){
+  const finished = state.current_stage;
+  const n = nextStage(finished);
+  const filename = '订单排程_' + content + '.md';
+  state.exported_current = true;
+  state.selected_idx = null;
+  addMsg('sys','文档已生成：'+filename+'；「'+finished+'」需求已导出，按规则视为该阶段结束。');
+  toast('文档已生成: '+filename);
+  render();
+  if (!n){
+    showModal('需求已导出 · 全流程结束',
+      '「'+finished+' · '+STAGES[idxOf(finished)].name+'」需求已导出，已是最终阶段，无下一阶段。',
+      [{text:'留在阶段6', cls:'primary'}]);
+    return;
+  }
+  showModal('需求已导出 · 是否进入下一阶段？',
+    '「'+finished+' · '+STAGES[idxOf(finished)].name+'」已结束。<br/>下一阶段为「'+n.id+' · '+n.name+'」，进入后将先展示该阶段说明再开始对话。<br/>选择「留在当前阶段」则保持 '+finished+' 不变，可在对话区手动点「进入下一阶段」。',
+    [
+      {text:'留在当前阶段', fn:()=>{
+        addMsg('sys','已选择留在「'+finished+'」，未推进阶段；可随时点「进入下一阶段 · '+n.id+'」。');
+        render();
+      }},
+      {text:'确认进入下一阶段', cls:'green', fn:advanceStage}
+    ]);
+}
+
+function advanceStage(){
+  const finished = state.current_stage;
+  const n = nextStage(finished);
+  if (!n) { toast('阶段6 已是最终阶段'); return; }
+  const redo = state.invalidated.includes(n.id);
+  state.invalidated = state.invalidated.filter(id => id !== n.id);
+  if (!state.done.includes(finished)) state.done.push(finished);
+  state.current_stage = n.id;
+  state.intro_shown = false;
+  state.exported_current = false;
+  state.viewing_stage = null;
+  addMsg('sys','已逐阶段推进：'+finished+' → '+n.id+(redo ? '（该阶段已失效，开始重做）' : '')+'。请先阅读下方的阶段说明，再开始本阶段对话。');
+  render();
+}
+
+function send(){
+  const el = document.getElementById('input');
+  if (el.disabled) return;
+  const text = el.value.trim();
+  if (!text) return;
+  el.value = '';
+  const grilling = document.getElementById('grilling').checked;
+  const scope = state.current_stage;
+  addMsg('user', text, {stage:scope});
+  if (state.legacy_mode){
+    addMsg('ai','旧会话沿用全量提示词，未启用阶段状态。',{progress:'【进度】'+state.current_stage+' · - (-/-) · 待确认'}, {stage:scope});
+  } else {
+    addMsg('ai','【进度】'+scope+' · '+STAGE_UNIT[scope].split(' · ')[0]+' · 待确认\n已收到：「'+text+'」。'+
+      (grilling ? '【自检】无遗漏、无矛盾、无冲突\n【无需拷问】关键事实已明确，展示确认表。' : ''),
+      {stage:scope});
+  }
+  render();
+}
+
+document.getElementById('send').onclick = send;
+document.getElementById('input').onkeydown = e => { if (e.key === 'Enter') send(); };
+document.getElementById('btn-export').onclick = () => openExportModal('');
+document.getElementById('btn-validate').onclick = () => toast('对选中的助手回复做一致性和逻辑自洽性检查（保持现有验证流程，不依赖阶段状态）。');
+document.getElementById('btn-legacy').onclick = () => {
+  state.legacy_mode = !state.legacy_mode;
+  addMsg('sys', state.legacy_mode ? '已切换为「旧会话 · 全量模式」演示：无 stage_state，回退全量提示词，阶段条只读。' : '已返回分片模式演示。');
+  render();
+};
+document.getElementById('btn-reset').onclick = () => { state = initState(); render(); };
+document.getElementById('mask').onclick = e => { if (e.target.id === 'mask') e.currentTarget.classList.remove('open'); };
+
+render();
+</script>
+</body>
+</html>
